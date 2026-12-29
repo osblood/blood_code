@@ -1,6 +1,6 @@
 # The window
 
-`code_app` shows the service `blood_code` of this Hero. `make run` starts that service, `make app-run` opens the window.
+`hcode_ui` shows the service `blood_code` of this Hero. `make run` starts that service, `make ui-run` opens the window.
 
 It has the pages of hero_code, without Slides: Repositories, IDE, Diffs, Skills, MCPs, Contexts, Books, Scratchpads, WebDAV,
 Schemas, Terminal, Jobs, Logs, Docs and System. New here are **Today** (open work, commits of half a year),
@@ -32,9 +32,9 @@ again, with `--file`. `⌘B` makes the bar at the left slim, `⌘⇧B` takes the
 | `CODE_PREFS` | another file for the chosen theme. Beside it are `.bar` and `.show`, for the bar and the kinds of repositories |
 | `CODE_POLL` | milliseconds between two looks at what runs, 3000 without it, 0 for never |
 
-`make app-test PICTURES=<folder>` does the main work in windows that are not on the screen.
-`desktop/test/languages.py target/code_app <folder>` takes a picture of a file in each language.
-`desktop/test/tour.py target/code_app <folder>` takes a picture of every page: dark, light and narrow.
+`make ui-test PICTURES=<folder>` does the main work in windows that are not on the screen.
+`ui/test/languages.py target/hcode_ui <folder>` takes a picture of a file in each language.
+`ui/test/tour.py target/hcode_ui <folder>` takes a picture of every page: dark, light and narrow.
 
 ## Repositories in git and in Foundry
 

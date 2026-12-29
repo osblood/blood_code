@@ -1,5 +1,5 @@
-/// `code_app`: the workbench of this Hero in a window.
-namespace code_app
+/// `hcode_ui`: the workbench of this Hero in a window. Its service is `blood_code`, run by `hcode --server`.
+namespace code_ui
 
 priv const WAYS: u64 = 2
 
@@ -39,7 +39,7 @@ priv fn zone() -> i64 needs { std.sys.Process } {
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
-        if command_line.standard(command_line.About { name: "code_app", version: workbench.VERSION, line: "The workbench of this Hero: repositories, files, changes, jobs, skills and more", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
+        if command_line.standard(command_line.About { name: "hcode_ui", version: workbench.VERSION, line: "The workbench of this Hero: repositories, files, changes, jobs, skills and more", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
         let home = std.sys.Env.var("HOME") ?? ""
         let folder = "${std.sys.Env.var("PATH_VAR") ?? "$home/hero/var"}/code_app"
         std.sys.Fs.make_dir_all(folder) ?? ()

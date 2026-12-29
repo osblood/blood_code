@@ -1,5 +1,5 @@
 /// Books, scratchpads, and the schemas.
-namespace code_app
+namespace code_ui
 
 pub fn collections(s: State, name: str, about: str, mut v: ui.View<Msg>) {
     let t = s.theme

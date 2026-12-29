@@ -1,5 +1,5 @@
 /// The field in which one writes a file. It is drawn here, line by line: a field of the toolkit has one color for all its text.
-namespace code_app
+namespace code_ui
 
 pub const LETTER: f32 = 13.0
 pub const STEP: f32 = 20.0

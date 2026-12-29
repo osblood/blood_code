@@ -1,5 +1,5 @@
 /// The window: the bar at the left, the head, the page, and what lies over them.
-namespace code_app
+namespace code_ui
 
 pub const NARROW: f32 = 1040.0
 
@@ -86,7 +86,7 @@ priv fn page(s: State, mut v: ui.View<Msg>) {
 priv fn offline(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     v.col("offline", ui.Box { h: .Fill, align: .Center, justify: .Center }) { mut v =>
-        v.col("in", ui.Box { w: .Fixed(480.0) }) { mut v => blank(mut v, "empty", .WifiOff, "${s.service} does not answer", s.offline, t) { mut v => blue(mut v, "again", "Try again", .Some(.RefreshCw), false, t, act(.Reload, "")) } }
+        v.col("in", ui.Box { w: .Fixed(480.0) }) { mut v => blank(mut v, "empty", .WifiOff, "${s.service} is not running", "${s.offline}. Start it with `hcode --start`, then try again.", t) { mut v => blue(mut v, "again", "Try again", .Some(.RefreshCw), false, t, act(.Reload, "")) } }
     }
 }
 

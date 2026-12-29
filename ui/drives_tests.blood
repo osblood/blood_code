@@ -1,4 +1,4 @@
-namespace code_app
+namespace code_ui
 
 test "each part of a path leads to its folder" {
     assert crumbs("").len() == 0

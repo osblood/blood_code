@@ -1,5 +1,5 @@
 /// The dialogs: what is in one when it opens, how it looks, and what happens when one agrees.
-namespace code_app
+namespace code_ui
 
 /// Head, button, what it means, whether something is lost by it, and the names of its fields.
 priv struct Asked { priv head: str, priv button: str, priv about: str = "", priv bad: bool = false, priv a: str = "", priv b: str = "", priv c: str = "", priv notes: str = "" }

@@ -1,5 +1,5 @@
 /// Skills, MCP servers and contexts: what an agent is given to work with.
-namespace code_app
+namespace code_ui
 
 pub fn skills(s: State, mut v: ui.View<Msg>) {
     let t = s.theme

@@ -1,6 +1,7 @@
 # blood_code: the contract is that of hero_code, the service has a name of its own
-# The programs are hcode (the window) and hcode_server (the service, which keeps the name blood_code).
-NAME     = hcode_server
+# The two programs: hcode (the server and the command line, from bin/) and hcode_ui (the window only, from ui/).
+# The service keeps the name blood_code: hcode --server runs it.
+NAME     = hcode
 CONTRACT = hero_code
 
 ##@ blood_code
@@ -12,21 +13,21 @@ contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ..
 	@scripts/foundry_api.py
 	@git status --short services
 
-##@ The workbench in a window (desktop/)
-.PHONY: app app-run app-test install-app
-app: libs ## The window, in target/code_app
+##@ The window (ui/): hcode_ui
+.PHONY: ui ui-run ui-test install-ui
+ui: libs ## The window, in target/hcode_ui
 	@mkdir -p target
-	@$(BLOOD) build code_app.main -o target/code_app.new && mv -f target/code_app.new target/code_app
+	@$(BLOOD) build code_ui.main -o target/hcode_ui.new && mv -f target/hcode_ui.new target/hcode_ui
 
-install-app: app ## Build the window and put it in ~/hero/bin, as hcode
-	@mkdir -p $(BIN) && cp target/code_app $(BIN)/hcode.new && mv -f $(BIN)/hcode.new $(BIN)/hcode
+install-ui: ui ## Build the window and put it in ~/hero/bin, as hcode_ui
+	@mkdir -p $(BIN) && cp target/hcode_ui $(BIN)/hcode_ui.new && mv -f $(BIN)/hcode_ui.new $(BIN)/hcode_ui
 
-# `make install` puts both there: the recipe in the Makefile does hcode_server.
-install: install-app
+# `make install` puts both programs there: the recipe in the Makefile puts hcode, this one hcode_ui.
+install: install-ui
 
-app-run: app ## Build it and open it. The server must run: make run
-	@target/code_app
+ui-run: ui ## Build it and open it. The server must run: make run
+	@target/hcode_ui
 
-app-test: app ## The main work in the window, on the real server, off the screen. PICTURES=<folder> keeps what it saw
+ui-test: ui ## The main work in the window, on the real server, off the screen. PICTURES=<folder> keeps what it saw
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
-	@desktop/test/window_test.py target/code_app $(PICTURES)
+	@ui/test/window_test.py target/hcode_ui $(PICTURES)

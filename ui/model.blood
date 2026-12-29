@@ -1,5 +1,5 @@
 /// What the window shows and what can happen in it. Every row in here is a copy of one in the service.
-namespace code_app
+namespace code_ui
 
 @derive(Copy, Eq)
 pub enum Page { Today, Repos, Ide, Diffs, Search, Skills, Mcps, Contexts, Books, Pads, Dav, Schemas, Terminal, Jobs, Logs, Docs, System }

@@ -6,9 +6,9 @@ scratchpads, as a service and as a window. It is a port of hero_code, and speaks
 ```bash
 make            # shows all it can do
 make check      # what must be good before a push
-make run        # builds the server, installs it as blood_code, and starts it under hero_proc
-make app-run    # the window, on that server
-make app-test   # the main work in the window, off the screen
+make run        # builds the server, installs it as hcode, and starts it under hero_proc
+make ui-run     # the window, on that server
+make ui-test     # the main work in the window, off the screen
 ```
 
 It needs Blood 0.0.25, and `blood_lib`, `blood_oschema` and `hero_code` beside this repo.
@@ -16,7 +16,7 @@ It needs Blood 0.0.25, and `blood_lib`, `blood_oschema` and `hero_code` beside t
 | Folder | What it holds |
 |---|---|
 | `server` | the program: `<domain>_live.blood` are the methods |
-| [desktop](desktop/README.md) | the window, made with BloodHeroUI |
+| [ui](ui/README.md) | the window (`hcode_ui`), a program of its own, made with BloodHeroUI |
 | `services/hero_code` | the contract, copied from hero_code with `make contract`, without slides. Do not edit it here, except the domain `git` |
 | `integration_test` | the service that runs here, with what it makes taken away again |
 

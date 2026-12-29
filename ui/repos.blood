@@ -1,5 +1,5 @@
 /// The first page, the repositories, and the search over all of them.
-namespace code_app
+namespace code_ui
 
 priv struct Tile { priv name: str, priv value: str, priv about: str, priv icon: hero.theme.IconName, priv color: hero.core.Color, priv to: Page }
 

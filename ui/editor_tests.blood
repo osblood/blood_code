@@ -1,5 +1,5 @@
 /// The field and the ticks, without a window.
-namespace code_app
+namespace code_ui
 
 priv const LIE: Lie = Lie { cols: 20, high: 200.0, wide: 300.0, left: 50.0, letter: 8.0 }
 

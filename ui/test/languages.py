@@ -8,8 +8,8 @@ from concurrent.futures import ThreadPoolExecutor
 from window_test import Window, Ui, WINDOW, command
 
 FILES = [
-    "hero_skills/README.md", "hero_code/crates/hero_code_server/src/db/contexts/model.rs", "blood_code/desktop/editor.blood",
-    "hero_code/services/hero_code/oschemas/code/00_schema.oschema", "hero_code/hero_repo.toml", "blood_code/desktop/test/window_test.py",
+    "hero_skills/README.md", "hero_code/crates/hero_code_server/src/db/contexts/model.rs", "blood_code/ui/editor.blood",
+    "hero_code/services/hero_code/oschemas/code/00_schema.oschema", "hero_code/hero_repo.toml", "blood_code/ui/test/window_test.py",
 ]
 
 

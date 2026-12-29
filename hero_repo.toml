@@ -26,6 +26,6 @@ dioxuswidgets = []
 dependencies = []
 
 [[services.binaries]]
-name = "hcode_server"
+name = "hcode"
 server_args = ["--server"]
-description = "The server (--server) and the standard commands."
+description = "The server (--server), the commands for people and the standard commands. The window is hcode_ui, in ui/."

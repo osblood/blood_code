@@ -1,4 +1,4 @@
-/// The `blood_code` executable: a root package over the `workbench` library.
+/// The program `hcode`: the server (`--server`) and the commands, with no window code. The window is `ui/`, its own program.
 Package {
     name: "workbench_bin"
     entry: "workbench.main"

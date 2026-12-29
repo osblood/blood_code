@@ -1,5 +1,5 @@
 /// Contexts: files and folders that go to an agent as one text, and the tree in which one ticks them.
-namespace code_app
+namespace code_ui
 
 /// A name, and the extensions that go with it.
 priv fn kinds() -> Vec<(str, Vec<str>)> {

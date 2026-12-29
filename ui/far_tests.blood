@@ -1,4 +1,4 @@
-namespace code_app
+namespace code_ui
 
 test "the kinds of repositories are on or off each by itself" {
     let s = State.new("blood_code", true)

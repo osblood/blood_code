@@ -1,6 +1,6 @@
 /// The drives: the folders of the interface `vfs`, from which hero_router makes WebDAV. One goes in them,
 /// deeper and deeper, and opens what is there.
-namespace code_app
+namespace code_ui
 
 /// What is larger is not for an editor.
 priv const MOST_TEXT: u64 = 8_000_000

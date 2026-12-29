@@ -1,5 +1,5 @@
 /// Jobs, logs, the terminal, the documents and the system.
-namespace code_app
+namespace code_ui
 
 pub fn jobs(s: State, mut v: ui.View<Msg>) {
     let t = s.theme

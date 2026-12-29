@@ -1,6 +1,6 @@
 /// Repositories that are not in git: those of the Foundry on this machine. And the address of the drives, which
 /// hero_router has.
-namespace code_app
+namespace code_ui
 
 // ---- which repositories there are
 

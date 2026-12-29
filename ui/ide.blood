@@ -1,5 +1,5 @@
 /// The files of a repository, the editor, and what is not committed.
-namespace code_app
+namespace code_ui
 
 pub fn ide(s: State, mut v: ui.View<Msg>) {
     let t = s.theme

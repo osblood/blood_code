@@ -13,7 +13,7 @@ LIB = os.environ.get("BLOOD_LIB") or os.path.expanduser("~/hero/code/blood_lib")
 sys.path.insert(0, f"{LIB}/testing")
 from blood_ui import Ui
 
-WINDOW = "test_code_app"
+WINDOW = "test_hcode_ui"
 PAGES = ["Today", "Repositories", "IDE", "Diffs", "Search", "Skills", "MCPs", "Contexts", "Books", "Scratchpads", "WebDAV", "Schemas", "Terminal", "Jobs", "Logs", "Docs", "System"]
 
 
@@ -392,7 +392,7 @@ def far(*args):
     """The Foundry that the window has: the first of these two with a socket for binary calls."""
     sockets = os.path.join(os.environ.get("PATH_SOCKETS") or os.path.expanduser("~/hero/var/sockets"), "local")
     service = next(s for s in ("hero_foundry", "blood_foundry") if os.path.exists(f"{sockets}/{s}/rpc_bin.sock"))
-    tool = os.path.expanduser("~/hero/bin/hfoundry_client")
+    tool = os.path.expanduser("~/hero/bin/hfoundry")
     return subprocess.run([tool, service, *args], capture_output=True, text=True, check=True).stdout
 
 

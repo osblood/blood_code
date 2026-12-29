@@ -1,0 +1,216 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "scratchpad"
+summary = "Hero Code scratchpad domain — named read-oriented output workspaces and read-only shares"
+source_hash = "sha256:5d52506e151ea75841de05e5ce26261d7b291d72dfc3b01133936a2ae4b128c0"
+
+purposes = [
+  "create a scratchpad called release notes",
+  "list all my scratchpads with their sizes",
+  "delete the old scratchpad from last week",
+  "share my scratchpad as a website",
+  "how do I find a scratchpad by its tags",
+  "can I see what files are inside a scratchpad",
+  "which scratchpads were changed this week",
+  "my scratchpad list looks stale and misses pads I just made",
+  "the share link for my scratchpad stopped working",
+  "a scratchpad folder I deleted is still showing up",
+  "I want my scratchpad visible as a public web page",
+  "my team needs a scratchpad for the weekly report output",
+  "spin up a scratchpad to collect the benchmark results",
+  "the scratchpad with my saved notes vanished from the app",
+  "rescan scratchpads",
+  "pad tags for the release pad",
+  "make a scratchpad named daily build log",
+  "kill the share link on the demo scratchpad",
+  "the QA team wants a scratchpad per test run to hold screenshots",
+  "CI job should create one scratchpad per branch",
+]
+
+[[method]]
+name    = "list"
+summary = "Reconciles index + async stat refresh"
+purposes = [
+  "what scratchpads do I have and how big are they",
+  "enumerate all my scratchpads with their current sizes",
+  "the file counts in my scratchpad inventory are stale",
+  "I want an up to date inventory of all my scratchpads",
+  "show the scratchpads with their modified times refreshed",
+]
+
+[[method]]
+name    = "scan"
+summary = "Full disk rescan into OSIS index"
+purposes = [
+  "the index does not know about pads I copied in by hand",
+  "pads added from the shell never show up until I rebuild the index",
+  "walk the disk again to rebuild the scratchpad index",
+  "I need the scratchpad index rebuilt from what is on disk",
+  "refresh the scratchpad catalogue from what is actually on disk",
+]
+
+[[method]]
+name    = "find"
+summary = ""
+purposes = [
+  "which pads carry the release tag",
+  "show me pads whose description mentions benchmark",
+  "narrow my pads by tag and by name",
+  "narrow down pads tagged nightly containing the word logs",
+]
+
+[[method]]
+name    = "update"
+summary = ""
+purposes = [
+  "rename the scratchpad display name to release notes",
+  "can I change the description of an existing scratchpad",
+  "the scratchpad description still shows the old text",
+  "I want a friendlier title on my scratchpad",
+  "change the description on the demo pad to nightly build output",
+]
+
+[[method]]
+name    = "tag_set"
+summary = ""
+purposes = [
+  "replace all tags on the scratchpad with release and stable",
+  "how do I set the complete tag list on a scratchpad",
+  "old tags are still on the scratchpad after I edited them",
+  "I want the tags on my scratchpad to be exactly these three",
+  "overwrite the tag list on the demo pad with build and ci",
+]
+
+[[method]]
+name    = "tag_get"
+summary = ""
+purposes = [
+  "show me the tags on the release scratchpad",
+  "what tags does the demo pad have",
+  "the scratchpad shows no tags even though I set some",
+  "I need to see which tags a scratchpad carries",
+  "read the tags for the scratchpad daily log",
+]
+
+[[method]]
+name    = "create"
+summary = "Creates folder + README.md"
+purposes = [
+  "set up a scratchpad for the benchmark results",
+  "can I make a scratchpad with a custom display name",
+  "creating a scratchpad fails because the name is already taken",
+  "start a scratchpad with a readme already in it",
+  "make a scratchpad named sprint 42 for the team output",
+]
+
+[[method]]
+name    = "delete"
+summary = "DESTRUCTIVE: rm -rf pad, returns canonical_name"
+purposes = [
+  "get rid of the old experiments scratchpad for good",
+  "how do I remove a whole scratchpad and everything in it",
+  "a scratchpad I no longer need is still taking up space",
+  "I want the temp scratchpad gone completely",
+  "wipe the scratchpad scratch tmp from disk",
+]
+
+[[method]]
+name    = "path_delete"
+summary = "Returns deleted rel path"
+purposes = [
+  "delete the file report csv inside the scratchpad",
+  "can I remove a single folder from a scratchpad",
+  "I accidentally added drafts/old-notes.md to my scratchpad and need that file deleted",
+  "I want just one path removed from the scratchpad",
+  "remove the subfolder results 2023 from the daily log scratchpad",
+]
+
+[[method]]
+name    = "resolve"
+summary = "Creates folder if missing"
+purposes = [
+  "turn the scratchpad name nightly build into its folder path",
+  "what is the folder path for the scratchpad called demo pad",
+  "my script cannot find the folder for the scratchpad it was given",
+  "I want the canonical name and path for a display name",
+  "get the path for scratchpad release notes reusing the existing folder",
+]
+
+[[method]]
+name    = "tree"
+summary = "Skips dotfiles"
+purposes = [
+  "list the files and folders inside the demo scratchpad",
+  "what is in the subfolder results of my scratchpad",
+  "I have no idea how the folders inside my scratchpad are laid out",
+  "show the directory layout under assets in the report pad",
+  "which folders did the build leave at the top level of the artifacts scratchpad",
+]
+
+[[method]]
+name    = "meta"
+summary = ""
+purposes = [
+  "show the size and modified time of report csv in the scratchpad",
+  "is results in my scratchpad a folder or a file",
+  "tell me the size and type of one file in the scratchpad",
+  "how many bytes is the logo png in the demo pad",
+  "how large is build log inside the daily log scratchpad",
+]
+
+[[method]]
+name    = "explorer_url"
+summary = ""
+purposes = [
+  "give me the explorer link for the release notes scratchpad",
+  "what is the web address to browse my scratchpad",
+  "I cannot find a url to open the scratchpad in the browser",
+  "our docs need a link that opens the demo pad in the browser",
+  "build the explorer url for the demo pad on our host",
+]
+
+[[method]]
+name    = "mcp"
+summary = ""
+purposes = [
+  "what settings does my tooling need for scratchpad urls",
+  "point me at the url templates for scratchpad previews and downloads",
+  "my agent does not know the scratchpad root or naming rules",
+  "I want the scratchpad conventions my tooling should follow",
+  "my integration needs the scratchpad root folder and naming rules",
+]
+
+[[method]]
+name    = "share_create"
+summary = "SENSITIVE: returns token"
+purposes = [
+  "share the scratchpad release notes as a public site",
+  "can I create a read only link to a single file in my scratchpad",
+  "hand out a link to a bundle of files in my scratchpad",
+  "publish my scratchpad so anyone can read it without an account",
+  "make a share token for the demo pad expiring in an hour",
+]
+
+[[method]]
+name    = "share_revoke"
+summary = ""
+purposes = [
+  "revoke the share token for the demo scratchpad",
+  "how do I kill a share link I handed out",
+  "an old share link still opens my scratchpad",
+  "I want the public link to my scratchpad to stop working",
+  "cancel the share token a1b2c3d4 for scratchpad release notes",
+]
+
+[[method]]
+name    = "share_list"
+summary = "SENSITIVE: includes live tokens"
+purposes = [
+  "list all active share links for my scratchpads",
+  "which shares are still live on my scratchpads",
+  "I cannot tell which scratchpad share tokens are still valid",
+  "audit the share tokens my scratchpads are handing out",
+  "show every token that is still valid for the demo pad",
+]

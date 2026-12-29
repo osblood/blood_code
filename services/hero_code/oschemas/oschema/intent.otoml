@@ -1,0 +1,96 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "oschema"
+summary = "Hero Code OSchema domain — discovery, validation, scope symbols, and LLM-assisted authoring"
+source_hash = "sha256:85f2df397f7751de64bb270d90c4f4dec3b014c09e368da31049c57752206a1c"
+
+purposes = [
+  "scan every oschema file under the coderoot and tell me what's broken",
+  "validate this oschema domain and list every error with its line number",
+  "take me to the oschema declaration of the order type",
+  "generate a new oschema type from my plain English description",
+  "how do I see all the symbols available in this oschema domain",
+  "can you check whether my edited oschema buffer still parses",
+  "which oschema files are invalid across the whole coderoot",
+  "the oschema editor keeps flagging an error I can't find in the file",
+  "my oschema domain won't merge because two files define the same type",
+  "where does the oschema type my file references actually live",
+  "give me a breakdown of oschema files per repo with counts and sizes",
+  "display every builtin type available when writing an oschema",
+  "what builtin types can I use inside an oschema file",
+  "my oschema generation failed after three tries, show me what went wrong",
+  "full schema scan, whole coderoot, skip the cache",
+  "quick symbol dump for the oschema domain",
+  "scan the hero_code schemas and count the invalid domains",
+  "will my oschema draft be validated before it gets written to disk",
+  "locate the oschema declaration for a type used in my CI pipeline",
+  "list the oschema symbols my pre-commit hook should care about",
+]
+
+[[method]]
+name    = "scan"
+summary = ""
+purposes = [
+  "what oschema files are sitting under the coderoot right now",
+  "what schema files exist in the hero_code repo",
+  "new oschema files I added aren't showing up in my list",
+  "I want a full listing of the schema files and where they live",
+  "list every oschema file in hero_code without using the cached results",
+]
+
+[[method]]
+name    = "scan_summary"
+summary = "Lighter than scan on large coderoot"
+purposes = [
+  "summarize the schema files per repo and per domain",
+  "how many oschema files are in each repo",
+  "the full schema scan takes forever on my huge coderoot",
+  "I just need counts of schema files and invalid domains",
+  "give me a per-domain schema count for the hero_code repo",
+]
+
+[[method]]
+name    = "check"
+summary = ""
+purposes = [
+  "validate my edited schema buffer and show me every error",
+  "does this oschema file still parse after my edits",
+  "my schema file reports a merge error but I can't see where",
+  "I want to know if my unsaved schema changes are valid before saving",
+  "my colleague's schema file fails validation and I want the exact column",
+]
+
+[[method]]
+name    = "scope"
+summary = ""
+purposes = [
+  "list every symbol and field in the oschema domain",
+  "which built-in types are available in the billing oschema domain",
+  "I can't remember what fields the order struct has",
+  "show me every symbol available in the payments oschema domain",
+  "dump the symbols of the hero_code oschema domain",
+]
+
+[[method]]
+name    = "definition"
+summary = ""
+purposes = [
+  "find where the order type is declared in the schema",
+  "where is the payment status enum defined",
+  "I keep using a type name but I don't know which file declares it",
+  "point me at the exact line and column of the invoice struct",
+  "open the file that declares the order item type",
+]
+
+[[method]]
+name    = "generate"
+summary = "SLOW"
+purposes = [
+  "draft a new oschema type from a short description",
+  "can you write a schema for a customer record from my notes",
+  "hand-writing this oschema by hand is taking me hours",
+  "I want an oschema drafted for me and saved once it validates",
+  "write a new oschema service from my description and save it once it validates",
+]

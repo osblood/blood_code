@@ -1,0 +1,114 @@
+# hero_code.git_flow — GitWorkflow RPCs (AI commit/conflict resolution, worktrees)
+
+GitFlowAiMode = "auto" | "off" | "required"
+
+GitFlowOpts = {
+  message?:     str            # ?/""=AI-generated
+  paths?:       [str]          # ?=all changes
+  no_commit?:   bool           # leave local work uncommitted (blocks conflicting merges)
+  ai?:          GitFlowAiMode  # ?="auto"
+  fork?:        bool           # ?=true; false=refuse instead of fork+PR on read-only repo
+  marker_scan?: bool           # ?=true; false=skip conflict-marker scan (document stores)
+}
+
+GitFlowRepoRequest = {
+  repo_name: str          # repo name or abs working-copy path (admin)
+  opts?:     GitFlowOpts
+}
+
+GitFlowMergeBranchRequest = {
+  repo_name: str
+  branch:    str          # origin/<branch> to merge
+  opts?:     GitFlowOpts
+}
+
+GitFlowSwitchRequest = {
+  repo_name: str
+  branch:    str
+  force?:    bool         # true=create locally from HEAD if missing on origin; ?=false (skip)
+  online?:   bool         # ?=probe forge
+  opts?:     GitFlowOpts
+}
+
+GitFlowResult = {
+  repo_name:     str
+  path:          str    # working copy
+  outcome:       str    # merged|switched|created|already_on|skipped|synced
+  cloned:        bool
+  pushed_to?:    str    # fork login/repo when pushed via fork
+  pull_request?: str    # PR opened/reused when pushed via fork
+  branch:        str    # resulting branch
+  committed:     bool
+  pushed?:       bool   # switch_branch: left branch published; ?=offline
+  push_error?:   str
+  ai_skipped:    [str]  # fallback reasons
+}
+
+GitFlowWorktreeRequest = {
+  repo_name: str    # under coderoot
+  nr:        u32    # 1..99; 0=ensure clone only
+  deps?:     [str]  # dep repos to mirror worktree if clean
+}
+
+GitFlowWorktreeDep = {
+  repo_name: str
+  path?:     str
+  error?:    str
+}
+
+GitFlowWorktreeResult = {
+  path:   str
+  deps:   [GitFlowWorktreeDep]
+  dirty:  [str]                 # skipped deps with uncommitted edits
+  failed: [GitFlowWorktreeDep]
+}
+
+GitFlowWorktreeMergeRequest = {
+  selector: str            # repo name, "all", or comma-separated
+  nr?:      u32            # ?=all worktrees
+  ai?:      GitFlowAiMode  # ?="auto"
+}
+
+GitFlowWorktreeMergeRow = {
+  repo_name: str
+  nr:        u32
+  ok:        bool
+  path?:     str    # main checkout when merged
+  conflicts: [str]  # aborted merge conflicts (worktree kept)
+  error?:    str
+}
+
+GitFlowAiStatus = {
+  model_ok:      bool
+  model_reason?: str
+  agent_ok:      bool
+  agent_reason?: str
+}
+
+GitFlowManyRequest = {
+  selector: str          # repo name, comma-separated, or "all"
+  opts?:    GitFlowOpts
+}
+
+GitFlowRow = {
+  repo_name: str
+  ok:        bool
+  result?:   GitFlowResult
+  error?:    str
+  conflicts: [str]
+}
+
+service GitFlowService {
+  version:     "0.3.0"
+  description: "hero_system_sal_git_flow GitWorkflow over RPC"
+
+  push(input: GitFlowRepoRequest)                    -> GitFlowResult             # commit+pull+resolve+push (fork+PR if read-only)
+  pull(input: GitFlowRepoRequest)                    -> GitFlowResult             # clone/commit+pull+resolve; never pushes
+  merge_branch(input: GitFlowMergeBranchRequest)     -> GitFlowResult             # merge origin/<branch> if present; never pushes
+  switch_branch(input: GitFlowSwitchRequest)         -> GitFlowResult             # publish left branch if online, switch/create target
+  worktree_create(input: GitFlowWorktreeRequest)     -> GitFlowWorktreeResult     # worktree <nr> + clean deps
+  worktree_merge(input: GitFlowWorktreeMergeRequest) -> [GitFlowWorktreeMergeRow]
+  push_many(input: GitFlowManyRequest)               -> [GitFlowRow]              # hero_proc run, max 20 parallel
+  pull_many(input: GitFlowManyRequest)               -> [GitFlowRow]              # hero_proc run, max 20 parallel
+  ai_status()                                        -> GitFlowAiStatus           # probe only
+}

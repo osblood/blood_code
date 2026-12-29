@@ -1,0 +1,76 @@
+/// What is in a folder of code. Ported from `hero_system_sal_git_flow::codetree` and `herolib_core::collections`.
+namespace code_tree
+
+/// Folders that are built or fetched, never written by hand.
+pub fn is_skipped(name: str) -> bool { name == "target" || name == "node_modules" || name == ".git" || name == ".blood" }
+
+pub fn is_hidden(name: str) -> bool { name.starts_with(".") }
+
+/// How deep a repository can lie: `<root>/<org>/<repo>`, and one more.
+priv const REPO_DEPTH: u64 = 3
+
+/// Every working copy below `root`, sorted. A repository in a repository is not looked for.
+pub fn repos(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    repos_in(root, REPO_DEPTH, mut out)
+    out.sort()
+    out
+}
+
+priv fn repos_in(dir: str, depth: u64, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) ?? return
+    for e in entries {
+        if e.name == ".git" { out.push(dir.clone()); return }
+    }
+    if depth == 0 { return }
+    for e in entries {
+        if e.kind is .Dir && !is_hidden(e.name) && !is_skipped(e.name) { repos_in("$dir/${e.name}", depth - 1, mut out) }
+    }
+}
+
+/// A folder with a marker file `.collection_<kind>`; the text in it, when there is any, is its name.
+pub struct Collection {
+    pub kind: str,
+    pub name: str,
+    pub path: str,
+}
+
+priv const MARKER: str = ".collection_"
+
+/// The kind and the name that the marker in `dir` gives. No marker: nothing.
+pub fn marker_of(dir: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) ?? return .None
+    marker_in(dir, entries)
+}
+
+priv fn marker_in(dir: str, entries: Vec<std.sys.DirEntry>) -> Option<(str, str)> needs { std.sys.Fs } {
+    for e in entries {
+        if !e.name.starts_with(MARKER) { continue }
+        let kind = std.text.ascii_lower_str(e.name[MARKER.len()..].clone())
+        let said = if e.kind is .Dir { "" } else { std.sys.Fs.read_text("$dir/${e.name}") ?? "" }
+        return .Some((kind, name_fix(said.trim())))
+    }
+    .None
+}
+
+priv const COLLECTION_DEPTH: u64 = 12
+
+/// Every collection below `root`. What is in a collection is part of it, and is not a collection of its own.
+pub fn collections(root: str) -> Vec<Collection> needs { std.sys.Fs } {
+    let out: Vec<Collection> = []
+    collections_in(root, COLLECTION_DEPTH, mut out)
+    out.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
+    out
+}
+
+priv fn collections_in(dir: str, depth: u64, mut out: Vec<Collection>) needs { std.sys.Fs } {
+    if depth == 0 { return }
+    let entries = std.sys.Fs.list(dir) ?? return
+    for e in entries {
+        if !(e.kind is .Dir) || is_hidden(e.name) || is_skipped(e.name) || e.name.starts_with("_") { continue }
+        let at = "$dir/${e.name}"
+        if marker_of(at) is .Some(m) {
+            out.push(Collection { kind: m.0.clone(), name: if m.1 == "" { name_fix(e.name) } else { m.1.clone() }, path: at })
+        } else { collections_in(at, depth - 1, mut out) }
+    }
+}

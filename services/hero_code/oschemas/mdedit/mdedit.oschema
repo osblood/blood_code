@@ -1,0 +1,95 @@
+# hero_code.mdedit — collaborative in-memory doc editing & recursive tree watching (SSE)
+
+# code=PATH_CODE | tmp=$PATH_VAR/hero_code/tmp | scratchpad=existing pad | repo=PATH_CODE repo
+DocRootKind = "code" | "tmp" | "scratchpad" | "repo"
+
+DocRoot = {
+  kind: DocRootKind
+  name: str          # scratchpad/repo name; ignored for code/tmp
+}
+
+# ── doc editing ────────────────────────────────────────────────────────────
+
+# reloaded=auto-reloaded (no unsaved edits); conflict=disk changed under unsaved edits -> doc_resolve
+DocChangeState = "none" | "reloaded" | "conflict"
+
+# keep_mine=overwrite disk on flush; take_theirs=reload disk; merge=use merged_content
+DocResolveAction = "keep_mine" | "take_theirs" | "merge"
+
+DocOpenRequest = {
+  path:  str      # rel: root
+  root?: DocRoot  # ?=code root
+}
+
+DocOpenResult = {
+  client_id: str    # session connection id
+  path:      str    # resolved abs path
+  content:   str
+  version:   u64
+  hash:      str
+  modified:  otime
+  editors:   u32    # count of OTHER active editors
+}
+
+DocEditRequest = {
+  client_id:    str
+  path:         str  # from doc_open
+  content:      str  # full doc text (last-write-wins; refused during conflict)
+  base_version: u64  # logged only on stale edit
+}
+
+DocCheckResult = {
+  state:    DocChangeState
+  content:  str             # non-empty only when state="reloaded"
+  version:  u64
+  hash:     str
+  modified: otime
+}
+
+DocResolveRequest = {
+  client_id:       str
+  path:            str
+  action:          DocResolveAction
+  merged_content?: str               # required when action="merge"
+}
+
+# ── tree watching ───────────────────────────────────────────────────────────
+
+TreeChangeKind = "created" | "removed" | "renamed"
+
+TreeWatchRequest = {
+  path:  str      # rel: root
+  root?: DocRoot  # ?=code root
+}
+
+TreeWatchResult = {
+  watch_id: str
+  path:     str  # resolved abs dir
+}
+
+TreeChangeEntry = {
+  kind:     TreeChangeKind
+  path:     str             # new path when kind="renamed"
+  old_path: str             # "" unless kind="renamed"
+  is_dir:   bool
+}
+
+service MdEditService {
+  version:     "0.2.0"
+  description: "Hero Code mdedit domain — real-time collaborative doc editing and live repo tree watching"
+
+  # ── doc session ────────────────────────────────────────────────────────────
+  doc_open(input: DocOpenRequest)       -> DocOpenResult  # joins or starts session
+  doc_close(client_id: str)             -> bool           # last client flushes to disk
+  doc_edit(input: DocEditRequest)       -> u64            # returns version; disk flush throttled 1/s
+  doc_diff(path: str)                   -> str            # unified diff: live vs disk
+  doc_check(path: str)                  -> DocCheckResult # compares disk vs baseline
+  doc_resolve(input: DocResolveRequest) -> u64            # returns new version
+  doc_save(path: str)                   -> bool           # immediate flush; fails on disk conflict
+  doc_watch(path: str) @sse(emits = ["mdedit.update", "mdedit.conflict", "mdedit.saved", "mdedit.presence", "mdedit.watch.done"], filter = "path", endpoint = "/api/mdedit/events", done = "mdedit.watch.done")
+
+  # ── tree watch ─────────────────────────────────────────────────────────────
+  tree_watch_start(input: TreeWatchRequest) -> TreeWatchResult # dropped after 5 min with no open tree_events stream
+  tree_unwatch(watch_id: str)               -> bool
+  tree_watch(path: str) @sse(emits = ["mdedit.tree_change", "mdedit.tree_watch.done"], filter = "path", endpoint = "/api/mdedit/tree_events", done = "mdedit.tree_watch.done")
+}

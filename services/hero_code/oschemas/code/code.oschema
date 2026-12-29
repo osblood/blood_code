@@ -1,0 +1,166 @@
+# hero_code.code — local repo discovery, tagging, git/lab jobs, forge search & tree
+
+EntryKind = "file" | "dir"
+
+# ci_fix=wait CI + agent fix+push (<=3 rounds); infocheck=audit hero_repo.toml
+CodeBulkOp = "clone" | "pull" | "push" | "buildinstall" | "buildrestart" | "build" | "check" | "ci_fix" | "infocheck"
+
+TreeEntryCategory = "collections_md" | "books" | "none"
+
+CodeListRequest = {
+  coderoot?: str   # ?/""=configured coderoot
+  force?:    bool  # bypass scan cache
+}
+
+CodeFetchAllRequest = {
+  coderoot?: str   # ?/""=configured coderoot
+}
+
+CodeFetchAllResult = {
+  ok:             bool
+  fetched:        u32   # repos fetched from remotes
+  failed:         u32   # repos whose fetch failed
+  errors:         [str] # per-repo error summaries (bounded)
+  caches_cleared: bool
+}
+
+CodeRemoteListRequest = {
+  org?:   str   # ?/""=all visible repos
+  force?: bool  # bypass cache
+}
+
+CodeTagSetRequest = {
+  path: str
+  tags: [str]  # replaces full set; []=clear
+}
+
+CodeAddRequest = {
+  url_or_name: str  # clone URL or "org/repo"
+  branch?:     str  # ?/""=repo default
+}
+
+CodePushRequest = {
+  path:     str
+  message?: str  # ?/""=AI-generated message
+}
+
+# Set full_name or pattern (glob: local clones first, then forge).
+CodeImportRequest = {
+  full_name?: str  # exact "org/repo"
+  pattern?:   str
+  branch?:    str  # ?=repo default
+}
+
+CodeBulkRequest = {
+  op:      CodeBulkOp
+  targets: [str]       # "org/repo" for clone; local path otherwise
+}
+
+CodeTreeRequest = {
+  path?:               str    # ?/""=coderoot
+  allowed_extensions?: [str]  # sets TreeEntry.allowed; ?=none marked
+  collection_filters?: [str]  # ?=unfiltered
+  force?:              bool   # bypass tree cache
+}
+
+# Absent string/count fields use ""/0 so cloned state checks need no None handling.
+RepoStatus = {
+  name:       str
+  path:       str    # abs path; ""=not cloned
+  full_name:  str    # "org/repo"; ""=local-only
+  local_path: str    # abs path; ""=not cloned
+  branch:     str    # ""=unknown/uncloned
+  ahead:      u32
+  behind:     u32
+  dirty:      u32    # changed + untracked + deleted
+  hidden:     bool
+  tags:       [str]
+}
+
+SearchRepoResult = {
+  full_name:    str  # "org/repo"
+  local_path?:  str
+  clone_url?:   str
+  description?: str
+}
+
+RepoListResult = {
+  repos:       [RepoStatus]
+  cached:      bool
+  scanned_at?: otime         # ?=legacy cache entry
+}
+
+CodeAddResult = {
+  ok:   bool
+  path: str
+}
+
+# ASYNC+SLOW job dispatched into code_git run; poll job.get / job.logs.
+CodeGitJobResult = {
+  ok:     bool
+  job_id: str  # sid in run
+  run:    str
+}
+
+# One target of a bulk action. job_id "" with a skipped reason = not dispatched;
+# job_id "" with no reason = run started, jobs not listed (result unknown).
+# The legacy skipped list of the result does not include "not dispatched" items.
+CodeBulkItem = {
+  target:   str   # as sent: local path, or "org/repo" for clone
+  job_id:   str   # ""=skipped
+  skipped?: str   # reason: "path not found" | "not under your code root" | "already cloned" | "not dispatched"
+}
+
+CodeBulkResult = {
+  ok:      bool
+  run:     str    # code_<op>, the fixed run of the op
+  job_ids: [str]  # dispatch order
+  skipped: [str]  # already cloned or missing on disk
+  items?:  [CodeBulkItem]  # one per target, request order; ?=older server
+}
+
+CodeImportResult = {
+  ok:        bool
+  path:      str
+  full_name: str
+}
+
+# Sparse tree node: dir omits file-only fields and vice versa.
+TreeEntry = {
+  name?:            str
+  path?:            str               # rel: tree root
+  kind?:            EntryKind
+  ext?:             str               # ""=none
+  allowed?:         bool
+  category?:        TreeEntryCategory
+  included?:        bool              # true=auto-selectable AI context for category
+  collection_root?: bool              # true=carries .collection_<type> marker directly
+}
+
+service CodeService {
+  version:     "0.2.0"
+  description: "Hero Code code domain — repo listing, tagging, add/push/pull, search, import, tree"
+
+  coderoot_get()                            -> str                # ""=unconfigured
+  list(input: CodeListRequest)              -> RepoListResult     # hide/unhide/tag_set update cache; add/import/delete drop it
+  fetch_all(input: CodeFetchAllRequest)     -> CodeFetchAllResult # git fetch all local clones + clear code caches
+  remote_list(input: CodeRemoteListRequest) -> [RepoStatus]
+  hide(path: str)                           -> bool               # keeps clone on disk
+  unhide(path: str)                         -> bool
+  tag_set(input: CodeTagSetRequest)         -> bool               # replaces full tag set
+  tag_get(path: str)                        -> [str]
+  delete(path: str)                         -> bool               # DESTRUCTIVE: rm -rf local clone
+  add(input: CodeAddRequest)                -> CodeAddResult      # blocking clone
+  push(input: CodePushRequest)              -> CodeGitJobResult   # ASYNC->job.get; commit+pull+push
+  pull(path: str)                           -> CodeGitJobResult   # ASYNC->job.get; clone/pull, keeps local work
+  buildinstall(path: str)                   -> CodeGitJobResult   # ASYNC+SLOW->job.get
+  buildrestart(path: str)                   -> CodeGitJobResult   # ASYNC+SLOW->job.get
+  build(path: str)                          -> CodeGitJobResult   # ASYNC+SLOW->job.get; compile only
+  check(path: str)                          -> CodeGitJobResult   # ASYNC+SLOW->job.get; read-only lint/tests
+  ci_fix(path: str)                         -> CodeGitJobResult   # ASYNC+SLOW, PUSHES; <=45m CI wait + <=3 fix rounds
+  infocheck(path: str)                      -> CodeGitJobResult   # ASYNC->job.get; audit hero_repo.toml
+  bulk(input: CodeBulkRequest)              -> CodeBulkResult     # ASYNC->job.get; fixed code_<op> run
+  search(pattern: str)                      -> [SearchRepoResult] # local + forge glob/substr
+  import(input: CodeImportRequest)          -> CodeImportResult   # blocking clone by full_name or pattern
+  tree(input: CodeTreeRequest)              -> [TreeEntry]
+}

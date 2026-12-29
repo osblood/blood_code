@@ -1,0 +1,29 @@
+/// Paths that a caller gives, kept inside a folder. Ported from `hero_code_server::fsroot`.
+namespace code_tree
+
+pub struct Outside { pub text: str }
+
+/// The real path of `rel` in `root`. It need not exist yet. Whatever leads out of `root` is refused: `..`,
+/// another absolute path, or a link.
+pub fn inside(root: str, rel: str) -> str needs { std.sys.Fs } fails { Outside } {
+    let top = std.sys.Fs.resolve(root) catch { _ => fail Outside { text: "there is no folder $root" } }
+    if !(std.sys.Fs.exists(top) ?? false) { fail Outside { text: "there is no folder $root" } }
+    if rel == "" || rel == "." { return top }
+    for part in rel.split("/") { if part == ".." || part == "." { fail Outside { text: "the path '$rel' has a '$part' in it" } } }
+    let want = if rel.starts_with("/") { rel.clone() } else { "$top/$rel" }
+    // The part that exists is resolved; the rest is put behind it.
+    let there = want.clone()
+    let rest = ""
+    loop {
+        // A link that leads nowhere is an entry too: writing through it could end up anywhere.
+        if (try std.sys.Fs.stat(there)).is_ok() { break }
+        let up = std.path.parent(there) catch { _ => fail Outside { text: "the path '$rel' leads out of its folder" } }
+        let name = std.path.file_name(there) catch { _ => fail Outside { text: "the path '$rel' leads out of its folder" } }
+        rest = if rest == "" { name } else { "$name/$rest" }
+        there = up
+    }
+    let real = std.sys.Fs.resolve(there) catch { _ => fail Outside { text: "the path '$rel' goes through a link that leads nowhere" } }
+    let full = if rest == "" { real } else { "$real/$rest" }
+    if full != top && !full.starts_with("$top/") { fail Outside { text: "the path '$rel' leads out of its folder" } }
+    full
+}

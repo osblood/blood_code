@@ -1,0 +1,36 @@
+# hero_code.context — saved file selections for LLM prompts, render & estimate
+
+# Context [rootobject]
+Context = {
+  name:               str @nonblank
+  description?:       str
+  selected_paths:     [str]          # rel: the caller's code tree; outside-root paths ignored
+  allowed_extensions: [str]          # []=server default allowlist
+  collection_filters: [str]          # restrict to .collection_<type> subtrees; []=unfiltered
+}
+
+ContextEstimateRequest = {
+  selected_paths:      [str]   # rel: the caller's code tree; outside-root paths ignored
+  allowed_extensions?: [str]   # ?/[]=server default allowlist
+  collection_filters?: [str]   # ?/[]=unfiltered
+}
+
+ContextRenderResult = {
+  text:       str  # concatenated markdown + code fences; >512 KiB files marked [skipped]
+  file_count: u32
+  byte_count: u64  # bytes
+}
+
+ContextEstimateResult = {
+  file_count:  u32
+  byte_count:  u64  # bytes (>512 KiB files counted but bytes excluded)
+  token_count: u64  # ceil(byte_count / 4)
+}
+
+service ContextService {
+  version:     "0.2.0"
+  description: "Hero Code context domain — saved file selections, render, estimate"
+
+  context_render(sid: str)                        -> ContextRenderResult   @readonly # reads source files from the caller's code tree
+  context_estimate(input: ContextEstimateRequest) -> ContextEstimateResult @readonly # dry-run size estimate over the caller's code tree
+}

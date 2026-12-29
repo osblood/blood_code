@@ -1,0 +1,172 @@
+# hero_code.oschema — discover, validate, inspect & LLM-generate .oschema domains
+
+# ── discovery ───────────────────────────────────────────────────────────────
+
+SchemaScanRequest = {
+  max_depth: u32   # 0=8
+  repo:      str   # ""=whole coderoot
+  refresh:   bool  # true=bypass scan cache
+}
+
+# unknown=domain failed to load
+SchemaStatus = "ok" | "invalid" | "unknown"
+
+SchemaFileEntry = {
+  path:       str          # abs path
+  rel_path:   str          # rel: coderoot
+  name:       str
+  repo:       str          # first segment under coderoot
+  domain:     str          # parent dir name
+  domain_dir: str          # abs parent dir
+  size:       u64          # bytes
+  modified:   otime
+  status:     SchemaStatus
+}
+
+SchemaScanResult = {
+  coderoot:  str
+  files:     [SchemaFileEntry] # sorted by abs path
+  scanned:   u32               # dirs visited
+  truncated: bool              # hit entry cap
+}
+
+SchemaDomainSummary = {
+  repo:       str
+  domain:     str
+  domain_dir: str
+  files:      u32
+  size:       u64          # bytes
+  modified:   otime        # newest file
+  status:     SchemaStatus
+}
+
+SchemaRepoSummary = {
+  repo:    str
+  files:   u32
+  domains: u32
+  invalid: u32
+}
+
+SchemaScanSummary = {
+  coderoot:  str
+  files:     u32
+  repos:     [SchemaRepoSummary]
+  domains:   [SchemaDomainSummary]
+  scanned:   u32
+  truncated: bool
+}
+
+# ── validation ──────────────────────────────────────────────────────────────
+
+DiagnosticSeverity = "error" | "warning"
+
+SchemaPhase = "parse" | "rootobject" | "references" | "any" | "method_inputs" | "merge"
+
+SchemaDiagnostic = {
+  severity: DiagnosticSeverity
+  line:     u32                # 1-based; 0=unmapped
+  column:   u32                # 1-based; 0=whole line
+  message:  str
+  phase:    SchemaPhase
+  path:     str                # may point to sibling file in domain
+}
+
+SchemaCheckRequest = {
+  path:    str   # parent dir = domain scope
+  content: str   # ""=read from disk; else unsaved overlay
+  scope:   bool  # true=full domain merge+check; false=parse buffer only
+}
+
+SchemaCheckResult = {
+  ok:          bool
+  diagnostics: [SchemaDiagnostic]
+  types:       u32
+  services:    u32
+  methods:     u32
+}
+
+# ── scope intelligence ──────────────────────────────────────────────────────
+
+SymbolKind = "struct" | "enum" | "typed_enum" | "alias" | "service" | "method" | "builtin"
+
+SchemaField = {
+  name:     str
+  ty:       str   # rendered type expr
+  optional: bool
+  indexed:  bool
+  doc:      str   # ""=undocumented
+}
+
+SchemaSymbol = {
+  name:       str
+  kind:       SymbolKind
+  path:       str           # "" for builtins
+  line:       u32           # 1-based; 0 for builtins
+  signature:  str
+  doc:        str           # ""=undocumented
+  rootobject: bool
+  fields:     [SchemaField] # [] for non-struct
+}
+
+SchemaScopeRequest = {
+  path:    str  # any file in domain
+  content: str  # ""=read from disk; else unsaved overlay
+}
+
+SchemaScopeResult = {
+  domain:   str
+  files:    [str]          # merged files in sorted order
+  symbols:  [SchemaSymbol]
+  builtins: [SchemaSymbol]
+}
+
+SchemaDefinitionRequest = {
+  path:    str
+  name:    str  # symbol name
+  content: str  # ""=read from disk; else unsaved overlay
+}
+
+SchemaLocation = {
+  path:   str   # "" when found=false
+  line:   u32   # 1-based; 0 when found=false
+  column: u32   # 1-based; 0 when found=false
+  found:  bool
+}
+
+# ── LLM generation ──────────────────────────────────────────────────────────
+
+SchemaGenerateRequest = {
+  path:         str
+  instruction:  str
+  model:        str   # hero_router role; ""=fast
+  max_attempts: u32   # 0=3 (server-capped)
+  apply:        bool  # true=write valid result to disk (backs up prior to .oschema.bak)
+}
+
+SchemaGenerateAttempt = {
+  attempt:     u32                # 1-based
+  ok:          bool
+  diagnostics: [SchemaDiagnostic]
+}
+
+SchemaGenerateResult = {
+  ok:          bool
+  path:        str
+  content:     str
+  applied:     bool
+  attempts:    [SchemaGenerateAttempt]
+  diagnostics: [SchemaDiagnostic]
+  backup_path: str                     # ""=no backup written
+}
+
+service OSchemaService {
+  version:     "0.2.0"
+  description: "Hero Code OSchema domain — discovery, validation, scope symbols, and LLM-assisted authoring"
+
+  scan(input: SchemaScanRequest)             -> SchemaScanResult     @readonly
+  scan_summary(input: SchemaScanRequest)     -> SchemaScanSummary    @readonly # lighter than scan on large coderoot
+  check(input: SchemaCheckRequest)           -> SchemaCheckResult    @readonly
+  scope(input: SchemaScopeRequest)           -> SchemaScopeResult    @readonly
+  definition(input: SchemaDefinitionRequest) -> SchemaLocation       @readonly
+  generate(input: SchemaGenerateRequest)     -> SchemaGenerateResult           # SLOW; validates each LLM attempt in domain scope
+}

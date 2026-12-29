@@ -1,0 +1,146 @@
+# blood_code.git — one working copy: what changed, its commits, its branches. Not in hero_code: that asks hero_system_sal.
+
+GitChangeKind = "modified" | "added" | "deleted" | "renamed" | "type_changed" | "untracked" | "conflict"
+
+GitSide = "same" | "old" | "new"
+
+GitChange = {
+  path:   str
+  kind:   GitChangeKind
+  staged: bool
+}
+
+GitStatus = {
+  repo:     str          # name of its folder
+  path:     str          # abs
+  branch:   str          # ""=no branch checked out
+  head:     str
+  upstream: str          # origin/x; ""=follows nothing
+  ahead:    u32
+  behind:   u32
+  origin:   str          # url
+  changes:  [GitChange]
+}
+
+GitCommit = {
+  hash:    str
+  author:  str
+  email:   str
+  when:    otime
+  summary: str
+  message: str
+  parents: u32
+}
+
+GitLogRequest = {
+  repo:   str
+  rev?:   str  # ?=what is checked out
+  limit?: u32  # ?=50, max 1000
+}
+
+GitDiffRequest = {
+  repo:     str
+  file:     str
+  rev?:     str  # what this commit changed; ?=not committed yet
+  context?: u32  # ?=3
+}
+
+GitLine = {
+  side: GitSide
+  old?: u32  # from 1
+  new?: u32
+  text: str
+}
+
+GitHunk = {
+  old_from:  u32
+  old_count: u32
+  new_from:  u32
+  new_count: u32
+  lines:     [GitLine]
+}
+
+GitFileDiff = {
+  path:    str
+  binary:  bool
+  added:   u32
+  removed: u32
+  hunks:   [GitHunk]
+}
+
+GitRevRequest = {
+  repo: str
+  rev:  str
+}
+
+GitBranch = {
+  name:    str
+  remote:  bool
+  current: bool
+  head:    str
+}
+
+GitCommitRequest = {
+  repo:    str
+  message: str
+  files:   [str]  # []=everything
+}
+
+GitFilesRequest = {
+  repo:  str
+  files: [str]
+}
+
+GitHunkRequest = {
+  repo: str
+  file: str
+  hunk: GitHunk  # as `diff` gave it; refused when the file changed since
+}
+
+GitBranchRequest = {
+  repo:   str
+  branch: str
+  force?: bool  # delete: also when its work is nowhere else
+}
+
+GitActivityRequest = {
+  days: u32  # ?/0=84, max 366
+}
+
+GitDay = {
+  day:     str  # 2026-12-28
+  commits: u32
+}
+
+GitRecent = {
+  repo:   str
+  commit: GitCommit
+}
+
+GitActivity = {
+  days:    [GitDay]     # oldest first, none left out
+  recent:  [GitRecent]  # newest first, at most 60
+  authors: u32
+}
+
+service GitService {
+  version:     "0.1.0"
+  description: "One working copy: what changed, its commits, its branches"
+
+  status(repo: str)                     -> GitStatus @readonly
+  log(input: GitLogRequest)             -> [GitCommit] @readonly
+  diff(input: GitDiffRequest)           -> GitFileDiff @readonly
+  commit_files(input: GitRevRequest)    -> [GitChange] @readonly
+  branches(repo: str)                   -> [GitBranch] @readonly
+  # commits per day over every working copy, and the newest ones
+  activity(input: GitActivityRequest)   -> GitActivity @readonly
+  # answers the hash of the new commit
+  commit(input: GitCommitRequest)       -> str
+  # back to what was committed; a file git does not know is removed
+  discard(input: GitFilesRequest)       -> bool
+  hunk_discard(input: GitHunkRequest)   -> bool
+  branch_switch(input: GitBranchRequest) -> bool
+  branch_create(input: GitBranchRequest) -> bool
+  branch_delete(input: GitBranchRequest) -> bool
+  fetch(repo: str)                      -> bool
+}

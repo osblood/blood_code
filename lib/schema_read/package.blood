@@ -1,0 +1,3 @@
+/// `schema_read`: reads `.oschema` for an editor: what a domain declares, where, and what is wrong with it.
+/// `lex`, `model`, `parse` and `check` are those of the generator in blood_oschema.
+Package { name: "schema_read" }

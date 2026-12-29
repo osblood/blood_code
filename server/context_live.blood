@@ -1,0 +1,55 @@
+/// What the domain `context` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.context
+
+priv const MOST_BYTES: u64 = 524_288
+priv const MOST_FILES: u64 = 5_000
+
+/// The files by the path below the code folder, and what is left out, with why.
+priv struct Pack { priv files: Vec<(str, str)>, priv skipped: Vec<str> }
+
+priv fn gather(paths: Vec<str>, allowed: Vec<str>) -> Pack needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let root = std.sys.Fs.resolve(workbench.Home.facts().code) ?? ""
+    let p = Pack { files: [], skipped: [] }
+    let seen: Set<str> = Set.new()
+    for x in paths {
+        let full = code_tree.inside(root, x) catch { o => fail workbench.wrong(o.text) }
+        take(root, full, allowed, mut p, mut seen)
+    }
+    p.files.sort_by { a, b => std.Ord.cmp(a.0, b.0) }
+    p
+}
+
+priv fn take(root: str, full: str, allowed: Vec<str>, mut p: Pack, mut seen: Set<str>) needs { std.sys.Fs } {
+    if p.files.len() >= MOST_FILES { return }
+    let s = std.sys.Fs.stat(full) ?? return
+    if s.kind is .Dir {
+        for e in std.sys.Fs.list(full) ?? [] { if !code_tree.is_hidden(e.name) && !code_tree.is_skipped(e.name) { take(root, "$full/${e.name}", allowed, mut p, mut seen) } }
+        return
+    }
+    let rel = if full.len() > root.len() + 1 { full[root.len() + 1..].clone() } else { return }
+    let ext = code_tree.split_ext(full).1
+    if allowed.len() > 0 && !allowed.contains(ext) && !allowed.contains(".$ext") { return }
+    if !seen.insert(rel.clone()) { return }
+    if s.len > MOST_BYTES { p.skipped.push("$rel is ${s.len / 1024} KB"); return }
+    let data = std.sys.Fs.read(full) ?? return
+    if workbench.file.is_binary(data) { p.skipped.push("$rel is not text"); return }
+    p.files.push((rel, std.text.from_utf8_lossy(data.view_of())))
+}
+
+pub layer ContextApi.Live: ContextApi needs { workbench.Home, git_work.Look, sql.Db, store.Place, std.sys.Fs } {
+    fn context_render(sid: str) -> ContextRenderResult fails { rpcbin.Fault } {
+        let c = store.get<Context>(sid)?
+        let p = gather(c.selected_paths, c.allowed_extensions)?
+        let text = "# ${c.name}\n"
+        if c.description is .Some(d) && d != "" { text.push("\n$d\n") }
+        for f in p.files { text.push("\n## ${f.0}\n\n````${code_tree.split_ext(f.0).1}\n${f.1}${if f.1.ends_with("\n") { "" } else { "\n" }}````\n") }
+        for s in p.skipped { text.push("\n(left out: $s)\n") }
+        ContextRenderResult { text: text.clone(), file_count: p.files.len().to_u32(), byte_count: text.len() }
+    }
+    fn context_estimate(input: ContextEstimateRequest) -> ContextEstimateResult fails { rpcbin.Fault } {
+        let p = gather(input.selected_paths, (input.allowed_extensions ?? []).clone())?
+        let bytes: u64 = 0
+        for f in p.files { bytes += f.1.len() }
+        ContextEstimateResult { file_count: p.files.len().to_u32(), byte_count: bytes, token_count: bytes / 4 }
+    }
+}

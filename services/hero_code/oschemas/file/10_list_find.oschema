@@ -1,0 +1,28 @@
+# hero_code.file — dir_list & file_find
+
+FileListRequest = {
+  path:         str       # rel: root; ""=root itself
+  root?:        FileRoot  # ?=code root
+  show_hidden?: bool      # ?=false (skip dotfiles)
+}
+
+FileListResult = {
+  path:    str
+  entries: [FileEntry]  # dirs first, then files, sorted by name
+}
+
+FileFindRequest = {
+  path:                str
+  patterns:            [str]     # entry name globs; []=all
+  ignore:              [str]     # rel path exclude globs
+  recursive:           bool
+  max_depth:           u32       # 0=unlimited (when recursive=true)
+  skip_default_ignore: bool      # true=include dotfiles, _*, .git, target, node_modules, etc.
+  root?:               FileRoot  # ?=code root
+}
+
+FileFindResult = {
+  path:      str
+  entries:   [FileEntry]
+  truncated: bool         # true=hit server entry cap
+}

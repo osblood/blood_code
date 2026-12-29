@@ -1,0 +1,37 @@
+# hero_code.file — file_grep
+
+FileGrepRequest = {
+  pattern:             str       # non-empty
+  regex:               bool      # false=literal substr
+  case_sensitive:      bool
+  path:                str
+  patterns:            [str]     # file name globs; []=all
+  ignore:              [str]     # rel path exclude globs
+  recursive:           bool
+  max_depth:           u32       # 0=unlimited (when recursive=true)
+  skip_default_ignore: bool      # true=include dotfiles, _*, .git, target, node_modules, etc.
+  root?:               FileRoot  # ?=code root
+  max_matches?:        u32       # ?/0=1000, max 10000
+  max_file_size?:      u64       # bytes; ?/0=1 MiB, max 16 MiB
+  context_lines?:      u32       # ?/0=2, max 10
+}
+
+FileGrepMatch = {
+  path:        str    # abs path
+  rel_path:    str    # rel: search root
+  line_number: u32    # 1-based
+  column:      u32    # 1-based byte offset
+  line:        str    # without trailing newline
+  before:      [str]
+  after:       [str]
+}
+
+FileGrepResult = {
+  path:           str
+  matches:        [FileGrepMatch]
+  files_scanned:  u32
+  files_matched:  u32
+  truncated:      bool             # true=hit match/entry cap
+  skipped_binary: u32              # NUL in first 8 KiB or invalid UTF-8
+  skipped_large:  [str]            # rel paths exceeding max_file_size
+}

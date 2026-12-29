@@ -1,0 +1,24 @@
+# hero_code.file — file & directory RPCs
+
+service FileService {
+  version:     "0.3.0"
+  description: "Hero Code file domain — list, find, grep, read, write, copy, delete, move, mkdir, stat, archiving"
+
+  # ── observe ────────────────────────────────────────────────────────────────
+  dir_list(input: FileListRequest)   -> FileListResult
+  file_find(input: FileFindRequest)  -> FileFindResult
+  file_grep(input: FileGrepRequest)  -> FileGrepResult @readonly
+  file_read(input: FilePathRequest)  -> FileReadResult
+  file_stat(input: FilePathRequest)  -> FileStat
+
+  # ── mutate ─────────────────────────────────────────────────────────────────
+  file_write(input: FileWriteRequest)    -> FileWriteResult   # creates parent dirs
+  file_copy(input: FileCopyRequest)      -> FileWriteResult
+  file_move(input: FileMoveRequest)      -> FileWriteResult
+  file_rename(input: FileMoveRequest)    -> FileWriteResult   # alias of file_move
+  dir_create(input: FilePathRequest)     -> FileWriteResult   # mkdir -p
+  dir_archive(input: FileArchiveRequest) -> FileArchiveResult # writes to scratchpad
+
+  # ── destroy ────────────────────────────────────────────────────────────────
+  file_delete(input: FilePathRequest) -> FileWriteResult # DESTRUCTIVE: rm -rf, no undo
+}

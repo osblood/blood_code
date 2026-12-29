@@ -1,0 +1,190 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "context"
+summary = "Hero Code context domain — saved file selections, render, estimate"
+source_hash = "sha256:edd9edd70c0849eeb0e9490daca5215a0cd2148243cce7136fe191d7c11a5475"
+
+purposes = [
+  "Save my current file selection as a context",
+  "Apply the context snapshot from the backup directory",
+  "Plan what would change if I seeded the contexts folder",
+  "Export all contexts to a folder for backup",
+  "How do I load a saved context?",
+  "Can I see all my contexts listed?",
+  "Which context contains the most files?",
+  "My context render is missing files that I selected",
+  "Run a dry-run to see which contexts would be removed if I apply a snapshot that excludes files over 512KB",
+  "Plan the context synchronization to verify that file timestamps are preserved",
+  "Combine two contexts into a new one with all files from both",
+  "Check if empty contexts would be removed during plan",
+  "I want to see in the plan if my renamed contexts will be overwritten by the snapshot",
+  "Plan the synchronization to show which context paths will be updated without loading file contents",
+  "Dump all context records to disk",
+  "Diff current context store against the seed directory",
+  "Overwrite contexts with the snapshot at /backup/contexts/2025-03-01",
+  "Seed contexts from the corpus at /repo/corpus/Context",
+  "Back up all contexts before the nightly backup job",
+  "Plan the context seed as part of the CI pipeline",
+]
+
+[[method]]
+name    = "context_get"
+summary = "Load a single `Context` by SmartID"
+purposes = [
+  "I want to verify that context 123 has the correct file paths",
+  "Check if the context 'code-review' permits .md files in its selected paths",
+  "The context I requested is empty but I saved it with files",
+  "I need the full details of a saved context",
+  "What is the last modified date of context 456?",
+]
+
+[[method]]
+name    = "context_set"
+summary = "Create or update a `Context` (upsert)"
+purposes = [
+  "Save this selection as a new context called 'debug'",
+  "Can I update an existing context with new paths?",
+  "My context changes are not persisting after I save",
+  "Add the file src/utils.py to the context called core-libs",
+  "Upsert the context with name 'release-v2' and paths from current workspace",
+]
+
+[[method]]
+name    = "context_delete"
+summary = "Delete a `Context` by SmartID"
+purposes = [
+  "Delete the context with sid xyz789",
+  "How do I remove a saved context I no longer need?",
+  "I have too many old contexts cluttering the list",
+  "Need to clean up unused contexts from last month",
+  "Remove context 'old-experiment' from the store",
+]
+
+[[method]]
+name    = "context_list"
+summary = "Return an **array of strings, each a `Context` SmartID (sid)**"
+purposes = [
+  "Can you show me all the saved contexts?",
+  "I see no contexts when I expected there to be many",
+  "Get an overview of every context I have saved",
+  "How many contexts are stored in the system",
+]
+
+[[method]]
+name    = "context_list_full"
+summary = "Return every `Context` **fully hydrated** (the whole object each)"
+purposes = [
+  "Fetch all contexts with their full details",
+  "Can you give me the complete data for every context?",
+  "I need every context with all its fields for a batch report",
+  "Display every context and its file selections at once",
+  "Show me the names and descriptions of all contexts at once",
+]
+
+[[method]]
+name    = "context_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "Check if a context with sid abc exists",
+  "Is there a context named 'test' saved?",
+  "Not sure if the context I created was saved",
+  "I need to verify that a context still exists before using it",
+  "Test existence of context sid 42 in the store",
+]
+
+[[method]]
+name    = "context_find"
+summary = "Filter `Context` rows by field value"
+purposes = [
+  "Find contexts by name 'production'",
+  "List contexts whose name starts with the word 'release'",
+  "Search for contexts that mention backup in their description",
+  "Look up contexts that match my search terms across all fields",
+  "Show me contexts that are limited to the docs directory",
+]
+
+[[method]]
+name    = "context_page"
+summary = "One WINDOW of `Context` SmartIDs"
+purposes = [
+  "Return context IDs from page 3 after sorting alphabetically",
+  "I want to export contexts in batches of 50 IDs",
+  "Fetch context IDs in pages of 200 for my batch processing script",
+  "Break context ID listing into pages of 50 to stay within memory limits",
+  "I need context IDs from offset 50 to 100 for my data export",
+]
+
+[[method]]
+name    = "context_page_full"
+summary = "One WINDOW of `Context` rows, hydrated"
+purposes = [
+  "I need the third page of contexts with all their details for a full table",
+  "Can you show me the next 10 contexts with all details?",
+  "Only need a subset of contexts but want full details",
+  "Preview the initial 10 contexts with full file list",
+  "Retrieve 25 contexts starting from offset 75 with full details",
+]
+
+[[method]]
+name    = "context_render"
+summary = "Reads source files from the caller's code tree"
+purposes = [
+  "Render the context sid 123 to show all file contents",
+  "The context render times out for contexts with many files",
+  "Render context 'api-docs' returns no file contents even though files are selected",
+  "Get the rendered content of context 'project-setup' to use in a chat prompt",
+]
+
+[[method]]
+name    = "context_estimate"
+summary = "Dry-run size estimate over the caller's code tree"
+purposes = [
+  "Estimate the token count for a set of files before saving",
+  "How many tokens would this file selection use?",
+  "The estimate shows zero tokens but I have files",
+  "My context token estimate is too high, is it counting duplicate files?",
+  "Count the tokens for files in my project root",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "Write all contexts to disk as OTOML files",
+  "Create OTOML files of all contexts for a system migration",
+  "I want to save a snapshot of all contexts to disk",
+  "Dump contexts to /backup/contexts/2025-03-01",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "Can I load a set of contexts from a directory into the store?",
+  "I want to populate the context store with pre-defined selections",
+  "Bulk import context definitions from a directory of OTOML files",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "Synchronize contexts with the snapshot at /snapshots/latest",
+  "How do I synchronize the context store with a backup directory?",
+  "The synchronization deleted my custom contexts that were not in the snapshot",
+  "I need to update the context store with the latest snapshot from the corpus",
+  "I want to merge changes from a corpus directory into my context store",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "Preview the context updates that would come from applying the snapshot",
+  "Show which contexts would be deleted by the snapshot apply",
+  "Show me which contexts would be added and deleted by the synchronization",
+  "Test the context synchronization in dry-run mode to avoid unintended changes",
+  "Run a dry-run of the context sync to preview additions and removals",
+]

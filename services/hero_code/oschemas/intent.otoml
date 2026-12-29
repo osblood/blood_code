@@ -1,0 +1,27 @@
+O:
+format  = "hero.intent/1"
+level   = "module"
+module  = "hero_code"
+summary = "Hero Code — editor, scripts, git, and session management for the Hero OS stack"
+source_hash = "sha256:b81b1b69162d897338fffb5f1b6e32bc0263bec69d6f6a7351b9553b338f4043"
+
+purposes = [
+  "Restart the hero_code service",
+  "Pull the latest changes from my repo",
+  "Run a fleet build for the worktrees",
+  "What is the status of my build job?",
+  "Where can I find the log for the deployment?",
+  "How do I list all skills?",
+  "Publish my foundry book to the aggregator",
+  "My build job is stuck",
+  "I need to find the collection of API documentation",
+  "I want to save my current workspace context",
+  "Submit a build job for the worktree sync",
+  "Set up a scratchpad for the release notes",
+  "Check the MCP server registration",
+  "Shut down the repair worktree",
+  "Delete the WebDAV mount point",
+  "Define a new oschema symbol for my domain",
+  "Open a collaborative editing session for the design doc",
+  "Set up automated publishing for the documentation",
+]

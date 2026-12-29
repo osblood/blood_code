@@ -1,0 +1,263 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "code"
+summary = "Hero Code code domain — repo listing, tagging, add/push/pull, search, import, tree"
+source_hash = "sha256:d5e3bf7092bd86b67b7a64c59c1be21a7208e2988d0fc55d53d939317f34a84a"
+
+purposes = [
+  "bring hero_utils from forge into my local code collection",
+  "show me all repos under my code root",
+  "search my code repos for a repo named hero_utils",
+  "can I see the folder tree of my project",
+  "my local repo is out of date with the remote",
+  "restore hidden repos to appear in my code list",
+  "I want to push my changes with a commit message",
+  "get the latest code from all repos at once",
+  "import the org/backend repo into my workspace",
+  "tag my repo with 'stable' and 'production'",
+  "delete the local copy of hero_old",
+  "run the full build and restart for my service",
+  "check the hero_repo.toml config in my code root",
+  "search for 'auth' in all repo names",
+  "the tree view is missing some directories",
+  "I need to fix CI failures on my branch",
+  "add the repo https://git.example.com/team/app.git",
+  "hide the test repo from my list",
+  "what is the configured coderoot path",
+  "bulk clone all repos in the 'tools' org",
+]
+
+[[method]]
+name    = "coderoot_get"
+summary = '""=unconfigured'
+purposes = [
+  "show me the current code root path",
+  "what is the configured coderoot",
+  "the coderoot is not set and I can't see any repos",
+  "I need to know where my code root points",
+  "print the coderoot path",
+]
+
+[[method]]
+name    = "list"
+summary = "Hide/unhide/tag_set update cache"
+purposes = [
+  "force a fresh scan of my code root to get the current repo state",
+  "bypass the cache and scan my code root for repos again",
+]
+
+[[method]]
+name    = "fetch_all"
+summary = "Git fetch all local clones + clear code caches"
+purposes = [
+  "update all local clones by fetching new commits from their remotes",
+  "update all my local repos from their remotes in one batch",
+  "download the latest commits for all my repos to catch up",
+  "do a git fetch on every local clone",
+  "get the latest from all remote repos into local clones",
+]
+
+[[method]]
+name    = "remote_list"
+summary = ""
+purposes = [
+  "list all repos available on the forge",
+  "how do I see remote repos without cloning them",
+  "the remote list is empty but I know there are repos",
+  "I want to see all repos in my org on the forge",
+  "which repos are available on the forge without cloning",
+]
+
+[[method]]
+name    = "hide"
+summary = "Keeps clone on disk"
+purposes = [
+  "make hero_test not appear in my repo list",
+  "stop showing a repo in my list without removing it",
+  "a repo I want to conceal is still showing in my list",
+  "suppress some repos from my list to clean it up",
+  "remove /home/user/hero/hero_test from view in my repo list",
+]
+
+[[method]]
+name    = "unhide"
+summary = ""
+purposes = [
+  "bring hero_test back into my repo list view",
+  "how do I make a hidden repo visible again",
+  "the repo I need is hidden and I can't find it",
+  "show a hidden repo again in my list",
+  "make /home/user/hero/hero_test visible in my repo list again",
+]
+
+[[method]]
+name    = "tag_set"
+summary = "Replaces full tag set"
+purposes = [
+  "set tags 'stable' and 'v2' on /home/user/hero/myapp",
+  "set new tags for my repo, replacing the old ones",
+  "my repo tags are wrong, replace them",
+  "update my repo tags to reflect the current release",
+  "tag hero_api with stable and v2",
+]
+
+[[method]]
+name    = "tag_get"
+summary = ""
+purposes = [
+  "show the tags on /home/user/hero/myapp",
+  "what tags are set on my repo",
+  "I see no tags on my repo but I added some earlier",
+  "display the tags on hero_core",
+  "what are the tags on hero_frontend",
+]
+
+[[method]]
+name    = "delete"
+summary = "DESTRUCTIVE: rm -rf local clone"
+purposes = [
+  "remove the local clone of hero_old completely",
+  "can I permanently remove a local clone from disk",
+  "Remove the extra clone of a repo I imported twice",
+  "erase the clone of hero_deprecated to free up space",
+  "erase the local clone at /home/user/hero/hero_old",
+]
+
+[[method]]
+name    = "add"
+summary = "Blocking clone"
+purposes = [
+  "download the org newtool repo to my local",
+  "include a remote repository in my code root",
+  "bring the org frontend repo into my code root for development",
+]
+
+[[method]]
+name    = "push"
+summary = "ASYNC->job.get"
+purposes = [
+  "send my local commits from /home/user/hero/myapp to the remote with a message",
+  "commit and upload my changes to the remote in one action",
+  "upload the changes from hero_api to the remote repository",
+  "upload the repo at /home/user/hero/myapp with a commit message 'fix login bug'",
+]
+
+[[method]]
+name    = "pull"
+summary = "ASYNC->job.get"
+purposes = [
+  "get the latest changes from remote for /home/user/hero/myapp",
+  "can I update a single repo from its remote without affecting others",
+  "Get the latest code from remote for hero_backend before starting work",
+  "synchronize my local repo with the remote",
+  "sync my local hero_db with its remote branch",
+]
+
+[[method]]
+name    = "buildinstall"
+summary = "ASYNC+SLOW->job.get"
+purposes = [
+  "build and install the service at /home/user/hero/myapp",
+  "compile and install a repo in one go",
+  "Rebuild and install hero_backend to pick up changes from updated library in hero_utils",
+  "deploy the built artifacts of my repo to my system",
+  "do a full build and install of hero_services",
+]
+
+[[method]]
+name    = "buildrestart"
+summary = "ASYNC+SLOW->job.get"
+purposes = [
+  "rebuild my service and restart it after the build",
+  "can I rebuild and restart a single repo",
+  "after rebuilding, the service at /home/user/hero/myapp didn't come back up",
+  "I want to apply my changes by rebuilding and restarting",
+  "rebuild and restart the service at /home/user/hero/daemon",
+]
+
+[[method]]
+name    = "build"
+summary = "ASYNC+SLOW->job.get"
+purposes = [
+  "compile the code in /home/user/hero/myapp",
+  "can I compile the project at /code/proj without installing",
+  "Recompile hero_tools to confirm fixed compilation errors work",
+  "I want to run the compile step for my repo",
+  "compile the project at /home/user/hero/tools",
+]
+
+[[method]]
+name    = "check"
+summary = "ASYNC+SLOW->job.get"
+purposes = [
+  "run linting and tests on /home/user/hero/myapp",
+  "perform static analysis on hero_web without compiling",
+  "hero_frontend linter reported many warnings",
+  "run the test suite for hero_app and show me which tests fail",
+  "run the static analysis on /home/user/hero/myapp",
+]
+
+[[method]]
+name    = "ci_fix"
+summary = "ASYNC+SLOW, PUSHES"
+purposes = [
+  "fix the CI pipeline failures for my branch and push",
+  "how do I let the AI fix CI errors on my repo",
+  "the CI keeps failing and I don't know why",
+  "I want the CI to pass after automated fixes",
+  "hero_api CI is broken have the AI repair it and push",
+]
+
+[[method]]
+name    = "infocheck"
+summary = "ASYNC->job.get"
+purposes = [
+  "I need to check that my hero_repo.toml is properly configured for the forge",
+  "how do I validate my repo configuration",
+  "the hero_repo.toml has a syntax error",
+  "validate the hero_repo.toml configuration for hero_app",
+  "verify the metadata in my repo's configuration file",
+]
+
+[[method]]
+name    = "bulk"
+summary = "ASYNC->job.get"
+purposes = [
+  "run check on all repos in the 'tools' org",
+  "why were some repos not updated when I pulled all of them at once",
+  "I want to pull all repos in the 'apps' org at once",
+  "clone the repos 'org/frontend', 'org/backend', and 'org/api' for me",
+]
+
+[[method]]
+name    = "search"
+summary = "Local + forge glob/substr"
+purposes = [
+  "find repos matching 'auth' in their name",
+  "locate repos with auth in the name on both local and forge",
+  "find the repo hero-utils on the forge or locally",
+  "I want to locate a repo by partial name",
+  "list repos with 'auth' in their name on both local and forge",
+]
+
+[[method]]
+name    = "import"
+summary = "Blocking clone by full_name or pattern"
+purposes = [
+  "clone 'org/backend' and set it up with the default branch",
+  "can I clone a repo by its full name or a pattern",
+  "the clone of 'org/nonexistent' failed, the forge says it doesn't exist",
+  "I need to clone a repo using its forge path",
+  "bring in the repo 'org/backend' from the forge into my code root",
+]
+
+[[method]]
+name    = "tree"
+summary = ""
+purposes = [
+  "list all files and folders under my main project directory",
+  "show me all directories that are marked as collection roots",
+  "give me a recursive listing of all files in my project",
+]

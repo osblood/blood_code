@@ -1,0 +1,59 @@
+/// Names and patterns. Ported from `herolib_core::text::fix`.
+namespace code_tree
+
+/// The signs that become `_`; everything outside ASCII is left out.
+priv fn is_gap(c: u8) -> bool {
+    match c {
+        ' ' | '\t' | '\n' | '\r' | ',' | '-' | '"' | '\'' | '#' | '!' | '(' | ')' | '[' | ']' | '=' | '+' | '<' | '>' | '@' | '$' | '%' | '^' | '&' | '*' => true,
+        _ => c == 11 || c == 12,
+    }
+}
+
+/// `My Repo-Name` is `my_repo_name`: how a repository or a collection is found by name.
+pub fn name_fix(text: str) -> str {
+    let out = ""
+    let gap = false
+    for c in text.chars() {
+        let n = c.to_u64()
+        if n >= 128 { continue }
+        let b = (n & 127).to_u8()
+        if is_gap(b) {
+            if !gap { out.push("_"); gap = true }
+        } else { out.push_char(c); gap = false }
+    }
+    std.text.ascii_lower_str(out)
+}
+
+/// The name before the last dot, and what is after it in small letters. A name that begins with its only dot has no extension.
+pub fn split_ext(name: str) -> (str, str) {
+    let at = std.text.rfind(name, ".") ?? 0
+    if at == 0 || at + 1 == name.len() { return (name.clone(), "") }
+    (name[0..at].clone(), std.text.ascii_lower_str(name[at + 1..].clone()))
+}
+
+pub fn name_fix_drop_ext(name: str) -> str { name_fix(split_ext(name).0) }
+
+pub fn name_fix_keep_ext(name: str) -> str {
+    let (base, ext) = split_ext(name)
+    let fixed = name_fix(base)
+    if ext == "" || fixed == "" { fixed } else { "$fixed.$ext" }
+}
+
+/// `*` is any number of signs and `?` is one. Letters count alike, small or not.
+pub fn matches(pattern: str, name: str) -> bool {
+    let p = std.text.lower(pattern)
+    let n = std.text.lower(name)
+    let a = std.bytes.of_str(p)
+    let b = std.bytes.of_str(n)
+    let i: u64 = 0
+    let j: u64 = 0
+    let star: Option<u64> = .None
+    let back: u64 = 0
+    while j < b.len() {
+        if i < a.len() && a[i] == '*' { star = .Some(i); back = j; i += 1; continue }
+        if i < a.len() && (a[i] == '?' || a[i] == b[j]) { i += 1; j += 1; continue }
+        if star is .Some(s) { i = s + 1; back += 1; j = back } else { return false }
+    }
+    while i < a.len() && a[i] == '*' { i += 1 }
+    i == a.len()
+}

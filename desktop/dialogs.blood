@@ -1,0 +1,236 @@
+/// The dialogs: what is in one when it opens, how it looks, and what happens when one agrees.
+namespace code_app
+
+/// Head, button, what it means, whether something is lost by it, and the names of its fields.
+priv struct Asked { priv head: str, priv button: str, priv about: str = "", priv bad: bool = false, priv a: str = "", priv b: str = "", priv c: str = "", priv notes: str = "" }
+
+priv fn asked(s: State, d: Dialog) -> Asked {
+    let k = name_of(d.key)
+    match d.ask {
+        .AddRepo => Asked { head: "Add repositories", button: "Clone", about: "Names or addresses from the forge, one on each line. lab clones them into ${s.root}.", notes: "Repositories, such as lhumina_code/hero_db" }
+        .RepoTags => Asked { head: "Tags of $k", button: "Save", a: "Tags, with commas between them" }
+        .DropRepo => Asked { head: "Delete $k from this machine?", button: "Delete", about: "The folder ${d.key} goes, with everything in it that was not pushed. What is on the forge stays.", bad: true, a: "Write $k to confirm" }
+        .Push => Asked { head: "Push ${if d.key == "" { count_of(s.marked.len(), "repository", "repositories") } else { k }}", button: "Push", about: "Everything that changed is committed and pushed. Without a message, lab writes one.", a: "Message" }
+        .NewBranch => Asked { head: "New branch in $k", button: "Create", a: "Name" }
+        .DropBranch => Asked { head: "Delete the branch ${d.key}?", button: "Delete", about: "Git refuses when its work is nowhere else.", bad: true }
+        .NewFile => Asked { head: "New file", button: "Create", a: "Path in the repository" }
+        .NewFolder => Asked { head: "New folder", button: "Create", a: "Path in the repository" }
+        .Rename => Asked { head: "Rename or move $k", button: "Move", a: "New path" }
+        .Copy => Asked { head: "Copy $k", button: "Copy", a: "Path of the copy" }
+        .DropFile => Asked { head: "Delete $k?", button: "Delete", about: "${d.key} goes from the disk. What git knows of it can be brought back.", bad: true }
+        .Discard => Asked { head: "Discard the changes in $k?", button: "Discard", about: "It becomes what was committed last. A new file is removed. This cannot be undone.", bad: true }
+        .DropHunk => Asked { head: "Discard this change?", button: "Discard", about: "These lines become what was committed last. This cannot be undone.", bad: true }
+        .NewPad => Asked { head: "New scratchpad", button: "Create", a: "Name" }
+        .EditPad => Asked { head: "Edit the scratchpad", button: "Save", a: "Name that is shown", b: "Description", c: "Tags, with commas between them" }
+        .DropPad => Asked { head: "Delete the scratchpad $k?", button: "Delete", about: "All files in it go too.", bad: true }
+        .Mcp => Asked { head: if d.key == "" { "New MCP server" } else { "Edit ${d.key}" }, button: "Save", about: if d.key == "" { "" } else { "A value that is left empty stays what it was." }, a: "Name", b: "Command with its arguments, or an address", c: "Description", notes: "Environment, or headers for an address: one NAME=value on each line" }
+        .ImportMcp => Asked { head: "Import MCP servers", button: "Import", about: "A list as Export gives it, or the mcpServers of another program.", notes: "JSON" }
+        .DropMcp => Asked { head: "Remove ${d.key}?", button: "Remove", bad: true }
+        .Context => Asked { head: if d.key == "" { "New context" } else { "Edit the context" }, button: "Save", a: "Name", b: "Description", c: "Only these extensions, such as rs, md", notes: "Files and folders below the code folder, one on each line" }
+        .DropContext => Asked { head: "Delete this context?", button: "Delete", about: "The files themselves stay.", bad: true }
+        .SkillTags => Asked { head: "Tags of ${d.key}", button: "Save", about: "Known: ${if s.skills is .Some(l) { std.text.join(l.tags, ", ") } else { "" }}", a: "Tags, with commas between them" }
+        .KeepSkills => Asked { head: "Keep these ${s.picked_skills.len()} skills as a selection", button: "Keep", a: "Name" }
+        .ClearJobs => Asked { head: "Remove all jobs?", button: "Remove all", about: "Those that run are stopped first. Only the jobs of this program go.", bad: true }
+        .DropJob => Asked { head: "Remove this job?", button: "Remove", about: "With what it wrote. When it runs it is stopped first.", bad: true }
+        .DropLogs => Asked { head: "Clear the logs of ${d.key}?", button: "Clear", about: "They are gone for every program that reads them.", bad: true }
+        .Shutdown => Asked { head: "Stop the server?", button: "Stop it", about: "hero_proc may start it again. This window shows nothing until it runs.", bad: true }
+        .LeaveEdit => Asked { head: "Close without saving?", button: "Close it", about: "What you wrote in it is lost.", bad: true }
+    }
+}
+
+priv fn listed_words(text: str) -> Vec<str> { [w.trim().clone() for w in text.split(",") if w.trim() != ""] }
+
+priv fn listed_lines(text: str) -> Vec<str> { [w.trim().clone() for w in text.split("\n") if w.trim() != ""] }
+
+pub fn open_dialog(mut s: State, ask: Ask, key: str, mut cmds: ui.Cmds<Msg>) {
+    let d = Dialog { ask, key: key.clone() }
+    match ask {
+        .RepoTags => for r in s.repos { if r.path == key { d.a = std.text.join(r.tags, ", ") } }
+        .NewFile | .NewFolder => d.a = if key == "" { "" } else { "$key/" }
+        .Rename | .Copy => d.a = key.clone()
+        .EditPad => for p in s.pads { if p.canonical_name == key { d.a = p.display_name.clone(); d.b = p.description.clone(); d.c = std.text.join(p.tags, ", ") } }
+        .SkillTags => if s.skills is .Some(l) { for x in l.skills { if x.name == key { d.a = std.text.join(x.tags, ", ") } } }
+        .Mcp => for m in s.mcps { if m.name == key {
+            d.a = m.name.clone()
+            d.b = if (m.url ?? "") != "" { (m.url ?? "").clone() } else { "${m.command ?? ""} ${std.text.join(m.args ?? [], " ")}".trim().clone() }
+            d.c = (m.description ?? "").clone()
+            let lines: Vec<str> = []
+            for pairs in [m.env.clone(), m.headers.clone()] { if pairs is .Some(e) { for k in e.keys() { lines.push("$k=") } } }
+            d.notes = hero.TextAreaState.new(std.text.join(lines, "\n"))
+        } }
+        .Context => for c in s.contexts { if key != "" && (c.sid ?? "") == key { d.a = c.name.clone(); d.b = (c.description ?? "").clone(); d.c = std.text.join(c.allowed_extensions, ", "); d.notes = hero.TextAreaState.new(std.text.join(c.selected_paths, "\n")) } }
+        _ => ()
+    }
+    let first = if asked(s, d).a != "" { ui.key("root").child("dialog") } else { ui.Id.none() }
+    s.dialog = .Some(move d)
+    s.layer.show(ui.Id.none(), first, mut cmds)
+}
+
+priv fn in_repo(repo: str, path: str) -> workbench.file.FilePathRequest { workbench.file.FilePathRequest { root: .Some(repo_root(repo)), path: path.clone() } }
+
+/// Does what the dialog asks for. Answers why not, or nothing when it is done.
+pub fn confirm(mut s: State, d: Dialog, mut cmds: ui.Cmds<Msg>) -> str needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rpcbin.Fault } {
+    let (a, b, c, notes) = (d.a.trim().clone(), d.b.trim().clone(), d.c.trim().clone(), d.notes.value().to_owned())
+    let to = s.at.clone()
+    let root: Option<workbench.file.FileRoot> = .Some(repo_root(s.picked(.IdeRepo)))
+    let repo = s.picked(.IdeRepo)
+    match d.ask {
+        .AddRepo => {
+            let names = listed_lines(notes)
+            if names.len() == 0 { return "Write which repositories." }
+            s.marked = Set.new()
+            for n in names { let _ = s.marked.insert(n.clone()) }
+            does(mut s, .Clone, "", mut cmds)?
+        }
+        .RepoTags => { let _ = provide { workbench.code.CodeApi.Remote(to) } { workbench.code.CodeApi.tag_set(workbench.code.CodeTagSetRequest { path: d.key.clone(), tags: listed_words(a) })? }; read_repos(mut s)? }
+        .DropRepo => {
+            if a != name_of(d.key) { return "Write ${name_of(d.key)} to confirm." }
+            let _ = provide { workbench.code.CodeApi.Remote(to) } { workbench.code.CodeApi.delete(d.key)? }
+            read_repos(mut s)?
+            tell(mut s, "$a is deleted from this machine", "", mut cmds)
+        }
+        .Push => if d.key != "" && a != "" {
+            let r = provide { workbench.code.CodeApi.Remote(to) } { workbench.code.CodeApi.push(workbench.code.CodePushRequest { path: d.key.clone(), message: .Some(a) })? }
+            let x = s.batch.take() ?? Batch { word: "Pushing", sids: [] }
+            x.sids.push(r.job_id.clone())
+            s.batch = .Some(move x)
+        } else { does(mut s, .Push, d.key, mut cmds)? }
+        .NewBranch => {
+            if a == "" { return "Give the branch a name." }
+            let _ = provide { workbench.git.GitApi.Remote(to) } { workbench.git.GitApi.branch_create(workbench.git.GitBranchRequest { repo: d.key.clone(), branch: a.clone() })? }
+            s.branches_of = ""
+            does(mut s, .Branches, d.key, mut cmds)?
+            read_repos(mut s)?
+        }
+        .DropBranch => {
+            let _ = provide { workbench.git.GitApi.Remote(to) } { workbench.git.GitApi.branch_delete(workbench.git.GitBranchRequest { repo: s.branches_of.clone(), branch: d.key.clone() })? }
+            let repo = s.branches_of.clone()
+            s.branches_of = ""
+            does(mut s, .Branches, repo, mut cmds)?
+        }
+        .NewFile => {
+            if a == "" || a.ends_with("/") { return "Give the file a name." }
+            if provide { workbench.file.FileApi.Remote(to.clone()) } { workbench.file.FileApi.file_stat(in_repo(repo, a))?.exists } { return "$a is there already." }
+            let _ = provide { workbench.file.FileApi.Remote(to) } { workbench.file.FileApi.file_write(workbench.file.FileWriteRequest { root, path: a.clone(), content: "" })? }
+            read_ide(mut s)?
+            reveal(mut s, a)?
+            open_file(mut s, s.picked(.IdeRepo), a, 0)?
+            does(mut s, .Edit, "", mut cmds)?
+        }
+        .NewFolder => { if a == "" { return "Give the folder a name." }; let _ = provide { workbench.file.FileApi.Remote(to) } { workbench.file.FileApi.dir_create(in_repo(repo, a))? }; read_ide(mut s)? }
+        .Rename => {
+            if a == "" || a == d.key { return "Give it another path." }
+            let _ = provide { workbench.file.FileApi.Remote(to) } { workbench.file.FileApi.file_move(workbench.file.FileMoveRequest { root, src: d.key.clone(), dst: a.clone() })? }
+            for i in 0..s.tabs.len() { if s.tabs[i].path == d.key && s.tabs[i].name == s.picked(.IdeRepo) { s.tabs[i].path = a.clone() } }
+            read_ide(mut s)?
+        }
+        .Copy => { if a == "" || a == d.key { return "Give it another path." }; let _ = provide { workbench.file.FileApi.Remote(to) } { workbench.file.FileApi.file_copy(workbench.file.FileCopyRequest { root, src: d.key.clone(), dst: a })? }; read_ide(mut s)? }
+        .DropFile => {
+            let _ = provide { workbench.file.FileApi.Remote(to) } { workbench.file.FileApi.file_delete(in_repo(repo, d.key))? }
+            let i: u64 = 0
+            while i < s.tabs.len() { if s.tabs[i].name == repo && (s.tabs[i].path == d.key || s.tabs[i].path.starts_with("${d.key}/")) { close_tab(mut s, i) } else { i += 1 } }
+            read_ide(mut s)?
+        }
+        .Discard => {
+            let _ = provide { workbench.git.GitApi.Remote(to) } { workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: s.picked(if s.page == .Ide { .IdeRepo } else { .DiffRepo }), files: [d.key.clone()] })? }
+            load(mut s)?
+        }
+        .DropHunk => if s.diff is .Some(x) {
+            let i = std.num.parse_u64(d.key) ?? 0
+            if i < x.hunks.len() { let _ = provide { workbench.git.GitApi.Remote(to) } { workbench.git.GitApi.hunk_discard(workbench.git.GitHunkRequest { repo: s.picked(.DiffRepo), file: s.change.clone(), hunk: x.hunks[i].clone() })? } }
+            read_diffs(mut s)?
+        }
+        .NewPad => { let p = provide { workbench.scratchpad.ScratchpadApi.Remote(to) } { workbench.scratchpad.ScratchpadApi.create(workbench.scratchpad.ScratchpadCreateRequest { name: a })? }; s.pad = p.canonical_name.clone(); s.pad_at = ""; s.view = .None; load(mut s)? }
+        .EditPad => {
+            provide { workbench.scratchpad.ScratchpadApi.Remote(to) } {
+                let _ = workbench.scratchpad.ScratchpadApi.update(workbench.scratchpad.ScratchpadUpdateRequest { name: d.key.clone(), display_name: .Some(a), description: .Some(b) })?
+                let _ = workbench.scratchpad.ScratchpadApi.tag_set(workbench.scratchpad.ScratchpadTagSetRequest { name: d.key.clone(), tags: listed_words(c) })?
+            }
+            load(mut s)?
+        }
+        .DropPad => { let _ = provide { workbench.scratchpad.ScratchpadApi.Remote(to) } { workbench.scratchpad.ScratchpadApi.delete(d.key)? }; s.pad = ""; s.view = .None; load(mut s)? }
+        .Mcp => {
+            if a == "" { return "Give the server a name." }
+            let pairs: Map<str, str> = Map.new()
+            for l in listed_lines(notes) { let .Ok(k) = try l.find("=") else { return "Write NAME=value on each line." }; pairs.insert(l[0..k].trim().clone(), l[k + 1..l.len()].trim().clone()) }
+            let web = b.starts_with("http://") || b.starts_with("https://")
+            let words = [w.clone() for w in b.split(" ") if w != ""]
+            if words.len() == 0 { return "Write a command or an address." }
+            let e = workbench.mcp.McpEntry { name: a.clone(), description: .Some(c), transport: .Some(if web { "http" } else { "stdio" }), command: if web { .None } else { .Some(words[0].clone()) }, args: if web { .None } else { .Some([words[i].clone() for i in 1..words.len()]) }, env: if web { .None } else { .Some(pairs.clone()) }, url: if web { .Some(b.clone()) } else { .None }, headers: if web { .Some(pairs.clone()) } else { .None }, enabled: .Some(true) }
+            provide { workbench.mcp.McpApi.Remote(to) } {
+                if d.key == a { for m in s.mcps { if m.name == a { e.enabled = m.enabled; e.tags = m.tags.clone() } }; let _ = workbench.mcp.McpApi.update(e)? } else {
+                    let _ = workbench.mcp.McpApi.add(e)?
+                    // Another name is another server, and the old one goes.
+                    if d.key != "" { let _ = workbench.mcp.McpApi.delete(d.key)? }
+                }
+            }
+            load(mut s)?
+        }
+        .ImportMcp => {
+            let list = servers_of(notes) catch { std.json.Bad { .. } => return "This is not a list of MCP servers." }
+            if list.len() == 0 { return "There is no server in it." }
+            let n = list.len()
+            s.mcps = provide { workbench.mcp.McpApi.Remote(to) } { workbench.mcp.McpApi.import(workbench.mcp.McpImportRequest { servers: list })? }
+            tell(mut s, "${count_of(n, "server", "servers")} imported", "", mut cmds)
+        }
+        .DropMcp => s.mcps = provide { workbench.mcp.McpApi.Remote(to) } { workbench.mcp.McpApi.delete(d.key)? }
+        .Context => {
+            if a == "" { return "Give the context a name." }
+            let paths = listed_lines(notes)
+            if paths.len() == 0 { return "Write at least one file or folder." }
+            let x = workbench.context.Context { name: a, description: .Some(b), selected_paths: paths, allowed_extensions: listed_words(c), sid: if d.key == "" { .None } else { .Some(d.key.clone()) } }
+            for o in s.contexts { if d.key != "" && (o.sid ?? "") == d.key { x.collection_filters = o.collection_filters.clone(); x.created_at = o.created_at.clone() } }
+            let sid = provide { workbench.context.ContextRows.Remote(to) } { workbench.context.ContextRows.context_set(x)? }
+            s.context = ""
+            load(mut s)?
+            does(mut s, .Context, sid, mut cmds)?
+        }
+        .DropContext => { let _ = provide { workbench.context.ContextRows.Remote(to) } { workbench.context.ContextRows.context_delete(d.key)? }; s.context = ""; s.rendered = ""; load(mut s)? }
+        .SkillTags => { let _ = provide { workbench.skills.SkillsApi.Remote(to) } { workbench.skills.SkillsApi.tag_set(workbench.skills.SkillsTagSetRequest { name: d.key.clone(), tags: .Some(listed_words(a)) })? }; load(mut s)? }
+        .KeepSkills => {
+            if a == "" { return "Give the selection a name." }
+            let _ = provide { workbench.skills.SkillsRows.Remote(to) } { workbench.skills.SkillsRows.skills_selection_set(workbench.skills.SkillsSelection { name: a, skill_names: [k.clone() for k in s.picked_skills.items()] })? }
+            load(mut s)?
+        }
+        .ClearJobs => { let _ = provide { workbench.job.JobApi.Remote(to) } { workbench.job.JobApi.clear()? }; s.job = ""; load(mut s)? }
+        .DropJob => { let _ = provide { workbench.job.JobApi.Remote(to) } { workbench.job.JobApi.delete([d.key.clone()])? }; s.job = ""; load(mut s)? }
+        .DropLogs => { let _ = provide { workbench.logs.LogsApi.Remote(to) } { workbench.logs.LogsApi.delete(workbench.logs.LogsDeleteRequest { src: .Some(d.key.clone()) })? }; s.source = ""; load(mut s)? }
+        .Shutdown => { let _ = provide { workbench.system.SystemApi.Remote(to) } { workbench.system.SystemApi.shutdown(.None)? }; tell(mut s, "The server stops", "", mut cmds) }
+        .LeaveEdit => { let i = std.num.parse_u64(d.key) ?? 0; if i < s.tabs.len() { close_tab(mut s, i) } }
+    }
+    ""
+}
+
+@derive(std.Json) priv struct Servers { @std.Json(rename: "mcpServers") priv servers: Map<str, Server> }
+@derive(std.Json) priv struct Server { priv command: Option<str> = .None, priv args: Option<Vec<str>> = .None, priv env: Option<Map<str, str>> = .None, priv url: Option<str> = .None, priv headers: Option<Map<str, str>> = .None }
+
+/// The list that Export gives, or the `mcpServers` that other programs keep.
+pub fn servers_of(text: str) -> Vec<workbench.mcp.McpEntry> fails { std.json.Bad } {
+    if text.trim().starts_with("[") { return std.json.decode<Vec<workbench.mcp.McpEntry>>(text)? }
+    let all = std.json.decode<Servers>(text)?
+    [workbench.mcp.McpEntry { name: k.clone(), command: x.command.clone(), args: x.args.clone(), env: x.env.clone(), url: x.url.clone(), headers: x.headers.clone(), transport: .Some(if x.url is .Some(_) { "http" } else { "stdio" }), enabled: .Some(true) } for (k, x) in all.servers.entries()]
+}
+
+pub fn dialog(s: State, d: Dialog, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let q = asked(s, d)
+    let fields = (if q.a != "" { 74.0 } else { 0.0 }) + (if q.b != "" { 74.0 } else { 0.0 }) + (if q.c != "" { 74.0 } else { 0.0 }) + (if q.notes != "" { 176.0 } else { 0.0 })
+    let tall = 142.0 + fields + (if q.about == "" { 0.0 } else { 20.0 + 20.0 * (q.about.len() / 72).to_f32() + 14.0 }) + (if d.error == "" { 0.0 } else { 84.0 })
+    hero.modal(mut v, "dialog", q.head, t, hero.Panel { width: 540.0, height: tall }, .Do { act: .Close, key: "" }) { mut v =>
+        v.col("in", ui.Box { gap: 14.0 }) { mut v =>
+            if q.about != "" { hero.text(mut v, "about", q.about, t, hero.Text { size: 14.0, muted: true, width: .Fill }) }
+            if q.a != "" { hero.field(mut v, "a", q.a, false, t) { mut v => hero.input(mut v, "text", q.a, d.a, t, hero.Input { size: .Sm }) { move text => .A { text: move text } } } }
+            if q.b != "" { hero.field(mut v, "b", q.b, false, t) { mut v => hero.input(mut v, "text", q.b, d.b, t, hero.Input { size: .Sm }) { move text => .B { text: move text } } } }
+            if q.c != "" { hero.field(mut v, "c", q.c, false, t) { mut v => hero.input(mut v, "text", q.c, d.c, t, hero.Input { size: .Sm }) { move text => .C { text: move text } } } }
+            if q.notes != "" { hero.field(mut v, "n", q.notes, false, t) { mut v => hero.text_area(mut v, "text", q.notes, d.notes, 130.0, t, hero.Input {}) { move change => .Notes { change: move change } } } }
+            if d.error != "" { hero.alert(mut v, "error", t, hero.Alert { title: short(d.error, 220), color: .Danger }, .None) }
+            v.row("do", ui.Box { gap: 8.0 }) { mut v =>
+                gap(mut v)
+                grey(mut v, "no", "Cancel", .None, t, .Do { act: .Close, key: "" })
+                hero.button(mut v, "yes", q.button, t, hero.Button { color: if q.bad { .Danger } else { .Accent }, size: .Sm, radius: .Md }, .Do { act: .Confirm, key: "" })
+            }
+        }
+        // A field of one line leaves Enter to the window.
+        if q.notes == "" { v.key(.Enter, ui.Mods {}, .Do { act: .Confirm, key: "" }) }
+    }
+}

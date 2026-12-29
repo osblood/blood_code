@@ -1,0 +1,245 @@
+/// What the domain `file` does: files in the code folder, a repository or a scratchpad, never outside.
+namespace workbench.file
+
+/// A text that is larger is not for an editor.
+priv const MOST_TEXT: u64 = 8_000_000
+priv const MOST_FOUND: u64 = 50_000
+
+priv fn root_of(root: Option<FileRoot>) -> str needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let f = workbench.Home.facts()
+    let .Some(r) = root else { return f.code.clone() }
+    let at = match r.kind {
+        .Code => return f.code.clone(),
+        .Repo => return workbench.repo_path(r.name)?,
+        .Tmp => "${f.data}/tmp",
+        .Scratch => f.scratch.clone(),
+        .Scratchpad => "${f.pads}/${workbench.scratchpad.canonical(r.name)?}",
+        .Foundry => fail workbench.wrong("the files of a foundry repository are in blood_foundry"),
+    }
+    std.sys.Fs.make_dir_all(at) catch { _ => fail workbench.broken("$at cannot be made") }
+    at
+}
+
+priv struct At { priv root: str, priv full: str }
+
+priv fn at(root: Option<FileRoot>, path: str) -> At needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let top = root_of(root)?
+    let full = code_tree.inside(top, path) catch { o => fail workbench.wrong(o.text) }
+    At { root: std.sys.Fs.resolve(top) ?? top, full }
+}
+
+/// From the root, as the caller names it.
+priv fn below(a: str, full: str) -> str { if full.len() > a.len() + 1 && full.starts_with("$a/") { full[a.len() + 1..].clone() } else if full == a { "" } else { full.clone() } }
+
+priv fn entry(root: str, full: str, name: str) -> Option<FileEntry> needs { std.sys.Fs } {
+    let s = std.sys.Fs.stat(full) ?? return .None
+    let dir = s.kind is .Dir
+    .Some(FileEntry { name: name.clone(), path: below(root, full), kind: if dir { .Dir } else { .File }, size: if dir { 0 } else { s.len }, modified: workbench.time_of(s) })
+}
+
+/// Folders first, then by name.
+priv fn in_order(mut all: Vec<FileEntry>) {
+    all.sort_by { a, b => if a.kind == b.kind { std.Ord.cmp(std.text.lower(a.name), std.text.lower(b.name)) } else if a.kind is .Dir { .Less } else { .Greater } }
+}
+
+priv struct Look { priv patterns: Vec<str>, priv ignore: Vec<str>, priv depth: u64, priv all: bool }
+
+priv fn look(patterns: Vec<str>, ignore: Vec<str>, recursive: bool, max_depth: u32, all: bool) -> Look {
+    Look { patterns: patterns.clone(), ignore: ignore.clone(), depth: if !recursive { 1 } else if max_depth == 0 { 32 } else { max_depth.to_u64() }, all }
+}
+
+/// Every file below `dir` that is looked for; `true` when there were more than fit.
+priv fn walk(dir: str, l: Look, depth: u64, mut out: Vec<str>) -> bool needs { std.sys.Fs } {
+    if depth == 0 { return false }
+    let entries = std.sys.Fs.list(dir) ?? return false
+    for e in entries {
+        if !l.all && (code_tree.is_hidden(e.name) || code_tree.is_skipped(e.name)) { continue }
+        if l.ignore.any({ p => code_tree.matches(p, e.name) }) { continue }
+        let full = "$dir/${e.name}"
+        if e.kind is .Dir { if walk(full, l, depth - 1, mut out) { return true }; continue }
+        if !(e.kind is .File) { continue }
+        if l.patterns.len() > 0 && !l.patterns.any({ p => code_tree.matches(p, e.name) }) { continue }
+        if out.len() >= MOST_FOUND { return true }
+        out.push(full)
+    }
+    false
+}
+
+pub fn is_binary(data: Vec<u8>) -> bool {
+    for i in 0..std.num.min(data.len(), 8000) { if data[i] == 0 { return true } }
+    false
+}
+
+/// With what a script is run, by its name.
+pub fn engine_of(name: str) -> Option<str> {
+    match code_tree.split_ext(name).1 { "sh" | "bash" => .Some("bash"), "py" => .Some("python3"), "js" | "mjs" => .Some("node"), "ts" => .Some("bun"), "nu" => .Some("nushell"), _ => .None }
+}
+
+priv struct Seek { priv matcher: Option<regex.Matcher>, priv word: str, priv exact: bool }
+
+/// Where in the line it is, or nothing.
+priv fn found_in(s: Seek, line: str) -> Option<u64> {
+    if s.matcher is .Some(m) { return if regex.find(m, line) is .Some(span) { .Some(span.lo) } else { .None } }
+    if s.exact { (try std.text.find(line, s.word)).ok() } else { (try std.text.find_fold_from(line, s.word, 0)).ok() }
+}
+
+priv struct Hits { priv hits: Vec<FileGrepMatch>, priv binary: bool, priv large: bool }
+
+priv fn grep_one(root: str, full: str, s: Seek, context: u64, largest: u64, most: u64) -> Hits needs { std.sys.Fs } {
+    let none = Hits { hits: [], binary: false, large: false }
+    let st = std.sys.Fs.stat(full) ?? return none
+    if st.len > largest { return Hits { hits: [], binary: false, large: true } }
+    let data = std.sys.Fs.read(full) ?? return none
+    if is_binary(data) { return Hits { hits: [], binary: true, large: false } }
+    let text = std.text.from_utf8_lossy(data.view_of())
+    // Most files have nothing: they need not be cut in lines.
+    if s.matcher is .None && found_in(s, text) is .None { return none }
+    let lines = text.lines()
+    let out: Vec<FileGrepMatch> = []
+    for i in 0..lines.len() {
+        if out.len() >= most { break }
+        let .Some(col) = found_in(s, lines[i]) else { continue }
+        let from = if i > context { i - context } else { 0 }
+        out.push(FileGrepMatch {
+            path: full.clone(), rel_path: below(root, full), line_number: (i + 1).to_u32(), column: (col + 1).to_u32(), line: workbench.cut(lines[i], 400),
+            before: [workbench.cut(lines[k], 400) for k in from..i], after: [workbench.cut(lines[k], 400) for k in i + 1..std.num.min(lines.len(), i + 1 + context)],
+        })
+    }
+    Hits { hits: out, binary: false, large: false }
+}
+
+priv fn grep_all(root: str, names: Vec<str>, s: Seek, context: u64, largest: u64, most: u64) -> Vec<Hits> needs { std.sys.Fs, std.tasks.Tasks } {
+    std.tasks.par_map(names.view_of(), { n => grep_one(root, n, s, context, largest, most) })
+}
+
+priv fn write_there(full: str, data: Vec<u8>) needs { std.sys.Fs } fails { rpcbin.Fault } {
+    std.sys.Fs.make_dir_all(std.path.parent(full) ?? "/") catch { _ => fail workbench.broken("the folder of $full cannot be made") }
+    std.sys.Fs.write(full, data) catch { _ => fail workbench.broken("$full cannot be written") }
+}
+
+/// Makes room for `dst`: something that is there stays, unless it may be written over.
+priv fn room(dst: str, over: bool) needs { std.sys.Fs } fails { rpcbin.Fault } {
+    if std.sys.Fs.exists(dst) ?? false {
+        if !over { fail rpcbin.Fault { status: 1, code: -32010, text: "$dst is there already", data: .Some("{\"code\":\"DST_EXISTS\"}") } }
+        std.sys.Fs.remove_tree(dst) catch { _ => fail workbench.broken("$dst cannot be replaced") }
+    }
+    std.sys.Fs.make_dir_all(std.path.parent(dst) ?? "/") catch { _ => fail workbench.broken("the folder of $dst cannot be made") }
+}
+
+priv fn not_the_root(a: At) fails { rpcbin.Fault } { if a.full == a.root { fail workbench.wrong("this is the folder itself, not something in it") } }
+
+priv fn moved(input: FileMoveRequest) -> FileWriteResult needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let from = at(input.root, input.src)?
+    let to = at(input.root, input.dst)?
+    not_the_root(from)?
+    not_the_root(to)?
+    if !(std.sys.Fs.exists(from.full) ?? false) { fail workbench.missing("${input.src} is not there") }
+    if to.full == from.full || to.full.starts_with("${from.full}/") { fail workbench.wrong("${input.src} cannot go into itself") }
+    if from.full.starts_with("${to.full}/") { fail workbench.wrong("${input.dst} holds ${input.src}") }
+    room(to.full, input.overwrite ?? false)?
+    std.sys.Fs.rename(from.full, to.full) catch { _ => fail workbench.broken("${input.src} cannot be moved") }
+    FileWriteResult { ok: true, path: below(to.root, to.full) }
+}
+
+pub layer FileApi.Live: FileApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    fn dir_list(input: FileListRequest) -> FileListResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        let entries = std.sys.Fs.list(a.full) catch { _ => fail workbench.missing("there is no folder '${input.path}'") }
+        let out: Vec<FileEntry> = []
+        for e in entries { if (input.show_hidden ?? false) || !code_tree.is_hidden(e.name) { if entry(a.root, "${a.full}/${e.name}", e.name) is .Some(x) { out.push(x.clone()) } } }
+        in_order(mut out)
+        FileListResult { path: below(a.root, a.full), entries: out }
+    }
+    fn file_find(input: FileFindRequest) -> FileFindResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        let names: Vec<str> = []
+        let more = walk(a.full, look(input.patterns, input.ignore, input.recursive, input.max_depth, input.skip_default_ignore), if !input.recursive { 1 } else if input.max_depth == 0 { 32 } else { input.max_depth.to_u64() }, mut names)
+        let out: Vec<FileEntry> = []
+        for n in names { if entry(a.root, n, std.path.file_name(n) ?? n) is .Some(x) { out.push(x.clone()) } }
+        FileFindResult { path: below(a.root, a.full), entries: out, truncated: more }
+    }
+    fn file_grep(input: FileGrepRequest) -> FileGrepResult fails { rpcbin.Fault } {
+        if input.pattern == "" { fail workbench.wrong("there is nothing to look for") }
+        let a = at(input.root, input.path)?
+        let seek = Seek { matcher: if input.regex { .Some(regex.Matcher.compile(if input.case_sensitive { input.pattern.clone() } else { "(?i)${input.pattern}" }, regex.CompileOptions {}) catch { _ => fail workbench.wrong("'${input.pattern}' is not a regular expression") }) } else { .None }, word: input.pattern.clone(), exact: input.case_sensitive }
+        let l = look(input.patterns, input.ignore, input.recursive, input.max_depth, input.skip_default_ignore)
+        let names: Vec<str> = []
+        let is_file = if (try std.sys.Fs.stat(a.full)).ok() is .Some(s) { s.kind is .File } else { fail workbench.missing("'${input.path}' is not there") }
+        let more = if is_file { names.push(a.full.clone()); false } else { walk(a.full, l, l.depth, mut names) }
+        let most = std.num.min((input.max_matches ?? 500).to_u64(), 5000)
+        let context = std.num.min((input.context_lines ?? 0).to_u64(), 10)
+        let largest = input.max_file_size ?? 2_000_000
+        let found = grep_all(a.root, names, seek, context, largest, most)
+        let out = FileGrepResult { path: below(a.root, a.full), files_scanned: names.len().to_u32(), truncated: more }
+        for i in 0..found.len() {
+            if found[i].binary { out.skipped_binary += 1 }
+            if found[i].large { out.skipped_large.push(below(a.root, names[i])) }
+            if found[i].hits.len() > 0 { out.files_matched += 1 }
+            for h in found[i].hits { if out.matches.len() < most { out.matches.push(h.clone()) } else { out.truncated = true } }
+        }
+        out
+    }
+    fn file_read(input: FilePathRequest) -> FileReadResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        let s = std.sys.Fs.stat(a.full) catch { _ => fail workbench.missing("there is no file '${input.path}'") }
+        if s.kind is .Dir { fail workbench.wrong("'${input.path}' is a folder") }
+        if s.len > MOST_TEXT { fail workbench.wrong("'${input.path}' is too large to show: ${s.len / 1_000_000} MB") }
+        let data = std.sys.Fs.read(a.full) catch { _ => fail workbench.broken("'${input.path}' cannot be read") }
+        // What is not text must not come back changed from an editor.
+        let text = if is_binary(data) { Option<str>.None } else { (try std.bytes.to_str(data.view_of())).ok() }
+        let .Some(t) = text else { fail workbench.wrong("'${input.path}' is not text") }
+        FileReadResult { path: below(a.root, a.full), content: t.clone(), engine: engine_of(a.full) }
+    }
+    fn file_stat(input: FilePathRequest) -> FileStat fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        let path = below(a.root, a.full)
+        let s = std.sys.Fs.stat(a.full) ?? return FileStat { path, modified: rpcbin.Time { secs: 0 } }
+        FileStat { path, exists: true, is_dir: s.kind is .Dir, size: s.len, modified: workbench.time_of(s) }
+    }
+    fn file_write(input: FileWriteRequest) -> FileWriteResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        not_the_root(a)?
+        write_there(a.full, std.bytes.of_str(input.content))?
+        FileWriteResult { ok: true, path: below(a.root, a.full) }
+    }
+    fn file_copy(input: FileCopyRequest) -> FileWriteResult fails { rpcbin.Fault } {
+        let from = at(input.root, input.src)?
+        let to = at(input.root, input.dst)?
+        not_the_root(to)?
+        if !(std.sys.Fs.exists(from.full) ?? false) { fail workbench.missing("${input.src} is not there") }
+        if to.full == from.full || to.full.starts_with("${from.full}/") || from.full.starts_with("${to.full}/") { fail workbench.wrong("${input.src} cannot be copied onto itself or into itself") }
+        room(to.full, input.overwrite ?? false)?
+        let out = workbench.run("/bin/cp", ["-R", from.full.clone(), to.full.clone()], "/", 300)?
+        if !workbench.went_well(out) { fail workbench.broken("${input.src} cannot be copied: ${out.stderr.trim()}") }
+        FileWriteResult { ok: true, path: below(to.root, to.full) }
+    }
+    fn file_move(input: FileMoveRequest) -> FileWriteResult fails { rpcbin.Fault } { moved(input)? }
+    fn file_rename(input: FileMoveRequest) -> FileWriteResult fails { rpcbin.Fault } { moved(input)? }
+    fn dir_create(input: FilePathRequest) -> FileWriteResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        std.sys.Fs.make_dir_all(a.full) catch { _ => fail workbench.broken("the folder '${input.path}' cannot be made") }
+        FileWriteResult { ok: true, path: below(a.root, a.full) }
+    }
+    fn dir_archive(input: FileArchiveRequest) -> FileArchiveResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        let pad = (input.scratchpad ?? "archives").clone()
+        let folder = "${workbench.Home.facts().pads}/${workbench.scratchpad.canonical(pad)?}"
+        std.sys.Fs.make_dir_all(folder) catch { _ => fail workbench.broken("$folder cannot be made") }
+        let zip = input.format is .Some(.Zip)
+        let name = std.path.file_name(a.full) ?? "code"
+        let filename = "$name-${workbench.now_secs()}.${if zip { "zip" } else { "tgz" }}"
+        let up = std.path.parent(a.full) ?? "/"
+        let full = "$folder/$filename"
+        let out = if zip { workbench.run("/usr/bin/zip", ["-q", "-r", full.clone(), name.clone(), "-x", "*/target/*", "*/node_modules/*", "*/.git/*"], up, 600)? } else { workbench.run("/usr/bin/tar", ["--exclude=target", "--exclude=node_modules", "--exclude=.git", "-czf", full.clone(), name.clone()], up, 600)? }
+        if !workbench.went_well(out) { fail workbench.broken("the archive cannot be made: ${out.stderr.trim()}") }
+        let size = if (try std.sys.Fs.stat(full)).ok() is .Some(s) { s.len } else { 0 }
+        FileArchiveResult { path: below(a.root, a.full), filename, format: if zip { .Zip } else { .Tgz }, scratchpad: pad, archive_path: full, size }
+    }
+    fn file_delete(input: FilePathRequest) -> FileWriteResult fails { rpcbin.Fault } {
+        let a = at(input.root, input.path)?
+        not_the_root(a)?
+        if !(std.sys.Fs.exists(a.full) ?? false) { fail workbench.missing("'${input.path}' is not there") }
+        std.sys.Fs.remove_tree(a.full) catch { _ => fail workbench.broken("'${input.path}' cannot be deleted") }
+        FileWriteResult { ok: true, path: below(a.root, a.full) }
+    }
+}

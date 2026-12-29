@@ -1,0 +1,10 @@
+Workspace {
+    toolchain: "0.0.25"
+    members: ["server", "desktop", "lib/ui_debug_api", "lib/ui_debug", "integration_test", "lib/rpcbin", "lib/store", "lib/command_line", "lib/code_tree", "lib/git_work", "lib/proc", "lib/schema_read", "lib/skill_book", "lib/code_color"]
+    grants: [
+        // The git package of Blood itself, with what it is made of.
+        Grant { via: ["git", "diff"], allow_ffi: true, allow_callbacks: ["blood_diff_abi_version", "blood_diff_lines", "blood_diff_patch", "blood_diff_unified", "blood_differ_free", "blood_differ_lines", "blood_differ_new", "blood_differ_unified", "blood_edit_find", "blood_edit_replace"] },
+        Grant { via: ["git", "walk"], caps: [.Env, .Fs], allow_ffi: true },
+        Grant { via: ["sql.sqlite", "bsqlite"], caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

@@ -1,0 +1,12 @@
+/// Small things with text that more than one domain needs.
+namespace workbench
+
+/// At most `n` bytes, on a whole sign.
+pub fn cut(text: str, n: u64) -> str { if text.len() <= n { text.clone() } else { "${text[0..text.floor_char_boundary(n)]}…" } }
+
+pub fn uptime_text(secs: u64) -> str {
+    let d = secs / 86_400
+    let h = secs % 86_400 / 3600
+    let m = secs % 3600 / 60
+    if d > 0 { "${d}d ${h}h" } else if h > 0 { "${h}h ${m}m" } else if m > 0 { "${m}m ${secs % 60}s" } else { "${secs}s" }
+}

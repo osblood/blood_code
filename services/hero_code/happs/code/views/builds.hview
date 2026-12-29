@@ -1,0 +1,151 @@
+# Builds (CODE-BUILD-S01): the forge CI state of every clone's current
+# branch, broken first, and the fleet builds. The CI states are looked up
+# one repository at a time (repo.commit_status: the server has no call for
+# many), 8 at a time, the page on screen first, and the lookups stop when the
+# screen is left (CODE-FORGE-R17). The chips count what is looked up so far
+# and say so. Fleet builds come from build_flow.run_list, newest first.
+view builds "Builds"
+
+import "widgets/frame"
+import "widgets/code"
+import "widgets/repos"
+
+use hero_code.code
+use hero_code.build_flow
+
+state tab: string = "ci" route
+state q: string = "" route
+state ci: string = "" route
+state page: int = 0 route
+state run_state: string = "" route
+
+state seen: [{name: string, state: string, short: string, message: string, author: string, at: int, url: string, error: string}] = []
+
+query repos = hero_code.code.list(input={force=false})
+    remote
+query runs = hero_code.build_flow.run_list(input={limit=100, repo=""})
+    remote
+    refresh every 15s
+    when tab == "fleet"
+
+fn rank(s: string) -> int = s in ["failure", "error"] ? 0 : s == "pending" ? 1 : s == "lookup failed" ? 2 : s == "success" ? 4 : s == "" ? 6 : 3
+fn word(s: string) -> string = s == "success" ? "passed" : s in ["failure", "error"] ? "failed" : s == "pending" ? "running" : s == "none" || s == "unknown" ? "no CI" : s == "lookup failed" ? "lookup failed" : ""
+# What a failed lookup says in the row. The forge answers a repository or
+# branch it does not have with its API's JSON; the CI cell keeps that under
+# its tooltip.
+fn lookup_said(e: string) -> string = e.startsWith("Resource not found") ? "The forge does not have this repository or branch" : e
+
+let forge_rows = repos.?value.?repos.orValue([]).filter(r, !r.?hidden.orValue(false) && r.?full_name.orValue("") != "")
+let looked = seen.filter(c, forge_rows.exists(r, r.?full_name.orValue("") == c.name))
+let n_failed = looked.filter(c, c.state in ["failure", "error"]).size()
+let n_running = looked.filter(c, c.state == "pending").size()
+let n_passed = looked.filter(c, c.state == "success").size()
+let n_none = looked.filter(c, c.state in ["none", "unknown"]).size()
+let n_lookup = looked.filter(c, c.state == "lookup failed").size()
+let word_q = q.trim().lowerAscii()
+let rows = forge_rows.map(r, {name=r.name, full_name=r.?full_name.orValue(""), branch=r.?branch.orValue(""), state=seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("")}).filter(r, (word_q == "" || r.name.lowerAscii().contains(word_q) || r.full_name.lowerAscii().contains(word_q)) && (ci == "" || word(r.state) == ci))
+# Broken first, then running, then the rest by name (CODE-FORGE-R19).
+let ordered = rows.sortBy(r, r.name).sortBy(r, rank(r.state))
+let size = 25
+let from = page * size < ordered.size() ? page * size : 0
+let to = from + size < ordered.size() ? from + size : ordered.size()
+let page_rows = ordered.slice(from, to)
+# The page on screen first, then every other row: 8 lookups at a time.
+let waiting = page_rows.filter(r, r.state == "") + forge_rows.filter(r, !seen.exists(c, c.name == r.?full_name.orValue(""))).map(r, {name=r.name, full_name=r.?full_name.orValue(""), branch=r.?branch.orValue(""), state=""})
+let probes = waiting.slice(0, waiting.size() < 8 ? waiting.size() : 8)
+let run_rows = runs.?value.orValue([]).filter(b, run_state == "" || string(b.state) == run_state)
+
+CodeFrame "builds"
+    PageHead "Builds" sub=("CI of every clone's current branch on the forge · " + string(looked.size()) + " of " + string(forge_rows.size()) + " looked up · fleet builds")
+    Tabs value<=>tab
+        Tab "Forge CI" value="ci"
+        Tab ("Fleet builds" + (runs.?value.hasValue() ? " " + string(runs.?value.orValue([]).size()) : "")) value="fleet"
+    if repos.?error.hasValue()
+        LoadError error=repos.?error.orValue({message="", code=0}) method="hero_code.code.list" retry=true of=repos
+            on retry: reload repos
+    if tab == "ci"
+        Row gap=2 align=center wrap=true
+            Chip ("Failed " + string(n_failed)) on=(ci == "failed")
+                on click
+                    set ci = ci == "failed" ? "" : "failed"
+                    set page = 0
+            Chip ("Running " + string(n_running)) on=(ci == "running")
+                on click
+                    set ci = ci == "running" ? "" : "running"
+                    set page = 0
+            Chip ("Passed " + string(n_passed)) on=(ci == "passed")
+                on click
+                    set ci = ci == "passed" ? "" : "passed"
+                    set page = 0
+            Chip ("No CI " + string(n_none)) on=(ci == "no CI")
+                on click
+                    set ci = ci == "no CI" ? "" : "no CI"
+                    set page = 0
+            Chip ("Lookup failed " + string(n_lookup)) on=(ci == "lookup failed")
+                on click
+                    set ci = ci == "lookup failed" ? "" : "lookup failed"
+                    set page = 0
+            Text ("counts cover the " + string(looked.size()) + " looked up so far") tone=mut size=12
+        if looked.size() < forge_rows.size()
+            ProgressBar (forge_rows.size() == 0 ? 0 : looked.size() * 100 / forge_rows.size()) label=("Looking up " + string(looked.size()) + " of " + string(forge_rows.size()) + ", 8 at a time, this page first")
+        if repos.loading && !repos.?value.hasValue()
+            Skeleton rows=10
+        elif repos.?value.hasValue() && forge_rows.size() == 0
+            EmptyState "No clone on the forge: add a repository on Repositories" icon="files"
+        else
+            Table page_rows as r key=r.name server=true search=true total=ordered.size() page_size=size page<=>page find<=>q placeholder="Find a repository" href=("repo?name=" + r.name)
+                Col "Repository"
+                    El r.name tag="b"
+                Col "Branch" width="160px" clamp=true
+                    Text r.branch mono=true
+                Col "CI" width="150px"
+                    CiCell r.state error=seen.filter(c, c.name == r.full_name).map(c, c.error).first().orValue("") looking=probes.exists(p, p.name == r.name)
+                Col "Commit"
+                    if r.state == "lookup failed"
+                        Text lookup_said(seen.filter(c, c.name == r.full_name).map(c, c.error).first().orValue("")) tone=danger size=12
+                    elif r.state in ["none", "unknown"]
+                        Text "no CI status on this commit" tone=mut size=12
+                    else
+                        Row gap=2 align=center
+                            Text seen.filter(c, c.name == r.full_name).map(c, c.short).first().orValue("") mono=true
+                            Text seen.filter(c, c.name == r.full_name).map(c, c.message).first().orValue("") size=12
+                Col "When" width="110px"
+                    Time seen.filter(c, c.name == r.full_name).map(c, c.at).first().orValue(0) never=""
+                Col "Run" width="110px"
+                    if seen.filter(c, c.name == r.full_name).map(c, c.url).first().orValue("") != ""
+                        CopyButton seen.filter(c, c.name == r.full_name).map(c, c.url).first().orValue("") label="Run" what=("the CI run of " + r.name) size=sm
+                empty
+                    EmptyState "No repository matches"
+    else
+        Row gap=2 align=center wrap=true
+            Segmented ["", "queued", "running", "succeeded", "failed", "cancelled"] labels=["All", "Queued", "Running", "Succeeded", "Failed", "Cancelled"] value<=>run_state
+        if runs.?error.hasValue()
+            LoadError error=runs.?error.orValue({message="", code=0}) method="hero_code.build_flow.run_list" retry=true of=runs
+                on retry: reload runs
+        elif runs.loading && !runs.?value.hasValue()
+            Skeleton rows=6
+        else
+            Table run_rows as b key=b.id page_size=25 placeholder="Find a build" href=("fleet?run=" + b.id)
+                Col "Build" width="110px"
+                    Text b.id mono=true
+                Col "Repository"
+                    El b.repo tag="b"
+                Col "Branch" width="160px" clamp=true
+                    Text b.?branch.orValue("") mono=true
+                Col "State" width="130px" by=string(b.state)
+                    JobWord string(b.state)
+                Col "Source" width="90px"
+                    Text b.?source.orValue("") tone=mut
+                Col "Builder" width="130px"
+                    Text b.?builder.orValue("") tone=mut
+                Col "Started" width="110px" by=b.?started_at.orValue(0)
+                    Time b.?started_at.orValue(0)
+                Col "Took" width="90px"
+                    if b.?ended_at.orValue(0) > 0
+                        Duration (b.?ended_at.orValue(0) - b.?started_at.orValue(0))
+                empty
+                    EmptyState "No fleet build yet: start one from a repository, Run › Build on the fleet" icon="play"
+    for p in probes key p.full_name max 8
+        CiProbe p.full_name branch=p.branch
+            on done
+                if !seen.exists(c, c.name == name): set seen = seen + [{name=name, state=state, short=short, message=message, author=author, at=at, url=url, error=error}]

@@ -1,0 +1,161 @@
+# hero_code.build_flow — fleet builds, worktree sync & artifact fetch
+
+# queued/running=live; others=final
+BuildState = "queued" | "running" | "succeeded" | "failed" | "cancelled"
+
+# git=pull+build | worktree=push uncommitted tree, no pull/commit
+BuildSource = "git" | "worktree"
+
+BuildRequest = {
+  repo:     str          # dir or <org>/<repo> under PATH_CODE
+  ref?:     str          # branch|tag|40-hex; ?/""=pulled HEAD
+  git_url?: str          # with ref: fetch remote URL directly, skip local
+  branch?:  str          # with git_url: branch holding ref
+  builder?: str          # peer name; ?/""=best fit
+  source?:  BuildSource  # ?=git
+}
+
+# Lock to write to <checkout>/<path>; never sent on linked builds.
+ReturnedLock = {
+  path:    str  # rel: repo root
+  content: str
+}
+
+BuildError = {
+  code:       str  # ""=resolver/link/infra
+  message:    str
+  file:       str  # ""=none
+  line:       u32
+  crate_name: str
+  origin:     str  # workspace|hero_git|registry|resolver|infra|link|unknown
+  infra_kind: str  # oom|disk_full|network|timeout|killed|""
+}
+
+LockChange = {
+  lock:       str
+  crate_name: str
+  from:       str  # ver or ver#rev; ""=absent
+  to:         str
+  source:     str
+}
+
+BuildAttempt = {
+  kind:        str           # fresh_lock|split
+  ran:         bool
+  passed:      bool
+  error?:      BuildError
+  log_part:    str           # pass to run_logs.part
+  duration_ms: u64           # ms
+  lock_diff:   [LockChange]  # fresh_lock: old->fresh | split: new->last green
+}
+
+BuildStatus = {
+  id:              str             # hero_reflex run sid
+  state:           BuildState
+  repo?:           str
+  source?:         str             # git|worktree
+  dirty?:          bool            # worktree had uncommitted edits
+  project?:        str             # owner/repo
+  commit?:         str
+  branch?:         str
+  builder?:        str
+  not_peers?:      [str]           # builders.toml entries missing as peers + add hint
+  unreachable?:    [str]           # peers failing system_status + reason
+  error?:          str             # ?=not failed
+  failed_step?:    str             # ?=not failed
+  log_job?:        str             # hero_proc job; ?=not submitted
+  warnings?:       [str]           # ?=none
+  no_builder?:     bool            # true=no capable builder; caller may build locally
+  builder_job?:    str
+  class?:          str             # none|stale_lock|update_caused|change_caused|both|ambiguous|infra|linked|unclassified
+  summary?:        str
+  first_error?:    BuildError      # first attempt; failures only
+  linked?:         [str]           # org/repo patched in
+  lock_stale?:     bool            # >24h or unknown
+  lock_diff?:      [LockChange]    # vs last green build of branch
+  upstream_moved?: [str]           # org/repo moved since last green
+  retry?:          BuildAttempt
+  split?:          BuildAttempt
+  returned_locks?: [ReturnedLock]  # write to checkout; never on linked
+  started_at?:     otime           # ?=queued
+  ended_at?:       otime           # ?=queued/running
+  binaries?:       [BuildArtifact] # ?=not succeeded/none
+}
+
+BuildArtifact = {
+  name:     str
+  platform: str  # lab platform
+  triple?:  str  # rust target triple
+}
+
+BuildLogsRequest = {
+  id:     str  # build id
+  lines?: u32  # last N; ?/0=200
+  part?:  str  # ?/""/"main"=build; "retry"|"split"=attempt log
+}
+
+BuildLogs = {
+  id:    str
+  job?:  str    # ?=not submitted to builder yet
+  lines: [str]  # oldest first
+  part?: str
+}
+
+WorktreePushRequest = {
+  repo:          str    # dir or <org>/<repo> under PATH_CODE
+  builder:       str    # peer name or "local"
+  project_key:   str    # owner/repo; selects warm cache
+  session_name:  str    # opened if missing
+  locks_synced?: bool   # include gitignored Cargo.locks; ?=false
+  link_repos?:   [str]  # org/repo pushed into same session; ?/[]=none
+  requester?:    str    # session owner ("user@host", "ci"); ?/""=shared
+}
+
+WorktreePushResult = {
+  session_id: str
+  repo_dir:   str
+  linked?:    [str]  # dir names in link_repos order
+}
+
+BuildFetchRequest = {
+  id:       str  # build id
+  dest_dir: str  # abs dir (created if missing); reuse per repo for delta fetch
+}
+
+FetchedArtifact = {
+  name:     str
+  platform: str
+  triple?:  str
+  path:     str  # abs path
+}
+
+BuildRunListRequest = {
+  repo?:  str         # dir or <org>/<repo>; ?/""=all
+  state?: BuildState  # ?=any
+  limit?: u32         # newest first; ?/0=50, max 500
+}
+
+BuildRunSummary = {
+  id:          str         # hero_reflex run sid
+  repo:        str
+  source:      str         # git|worktree
+  state:       BuildState
+  branch?:     str
+  commit?:     str
+  builder?:    str
+  started_at?: otime       # ?=queued
+  ended_at?:   otime       # ?=queued/running
+  error?:      str         # 1-line; ?=not failed
+}
+
+service BuildFlowService {
+  version:     "0.5.0"
+  description: "Hero Code build domain — fleet builds, worktree sync, artifact fetch"
+
+  run_status(id: str)                         -> BuildStatus
+  run_list(input: BuildRunListRequest)        -> [BuildRunSummary]  # newest first
+  run_logs(input: BuildLogsRequest)           -> BuildLogs
+  build(input: BuildRequest)                  -> str                # ASYNC->run_status; picks fastest builder
+  session_sync(input: WorktreePushRequest)    -> WorktreePushResult # push worktree delta to builder; no build
+  artifacts_install(input: BuildFetchRequest) -> [FetchedArtifact]  # delta-fetch succeeded binaries to dest_dir
+}

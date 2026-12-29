@@ -1,0 +1,27 @@
+namespace git_work
+
+/// Everything that reads a working copy. The package `git` calls C, and a layer that reaches C can only be provided
+/// where a program starts: provide `Look.Native` in `main`, and let the rest need `git_work.Look`.
+pub shareable service Look {
+    fn origin(path: str) -> str
+    fn state(path: str, rules: Vec<str>) -> State fails { Trouble }
+    fn changes(path: str, rules: Vec<str>) -> Vec<Change> fails { Trouble }
+    fn branches(path: str) -> Vec<Branch> fails { Trouble }
+    fn log(path: str, rev: str, limit: u64) -> Vec<Commit> fails { Trouble }
+    fn diff_work(path: str, file: str, context: u64) -> FileDiff fails { Trouble }
+    fn commit_changes(path: str, rev: str) -> Vec<Change> fails { Trouble }
+    fn diff_commit(path: str, rev: str, file: str, context: u64) -> FileDiff fails { Trouble }
+    fn discard_hunk(path: str, file: str, shown: Hunk) fails { Trouble }
+}
+
+pub layer Look.Native: Look needs { std.sys.Fs } {
+    fn origin(path: str) -> str { git_work.origin(path) }
+    fn state(path: str, rules: Vec<str>) -> State fails { Trouble } { git_work.state(path, rules)? }
+    fn changes(path: str, rules: Vec<str>) -> Vec<Change> fails { Trouble } { git_work.changes(path, rules)? }
+    fn branches(path: str) -> Vec<Branch> fails { Trouble } { git_work.branches(path)? }
+    fn log(path: str, rev: str, limit: u64) -> Vec<Commit> fails { Trouble } { git_work.log(path, rev, limit)? }
+    fn diff_work(path: str, file: str, context: u64) -> FileDiff fails { Trouble } { git_work.diff_work(path, file, context)? }
+    fn commit_changes(path: str, rev: str) -> Vec<Change> fails { Trouble } { git_work.commit_changes(path, rev)? }
+    fn diff_commit(path: str, rev: str, file: str, context: u64) -> FileDiff fails { Trouble } { git_work.diff_commit(path, rev, file, context)? }
+    fn discard_hunk(path: str, file: str, shown: Hunk) fails { Trouble } { git_work.discard_hunk(path, file, shown)? }
+}

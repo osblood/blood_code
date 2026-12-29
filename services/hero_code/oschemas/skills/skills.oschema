@@ -1,0 +1,75 @@
+# hero_code.skills — manage hero_skills repo, .collection_skills & saved selections
+
+SkillsSaveRequest = {
+  name:     str  # existing <name>.md skill
+  markdown: str  # replaces body
+}
+
+# Unsupported: tags are read-only in <name>.toml; always errors.
+SkillsTagSetRequest = {
+  name:  str
+  tags?: [str]
+}
+
+SkillsCheckoutResult = {
+  ok:      bool
+  cloned:  bool
+  path:    str   # abs path of hero_skills
+  branch?: str
+}
+
+SkillEntry = {
+  name:        str
+  description: str    # ""=none
+  category:    str    # rel dir under collection; ""=root
+  tags:        [str]
+  technology:  [str]
+  purposes:    [str]
+  path:        str    # abs <name>.md (or .toml if no body)
+  collection:  str
+}
+
+SkillsListResult = {
+  skills:       [SkillEntry] # sorted by name
+  repo_present: bool         # primary hero_skills checkout present
+  repo_path:    str          # ""=not checked out
+  branch?:      str
+  tags:         [str]        # UI tag suggestions (not used-tags list)
+}
+
+SkillsGetResult = {
+  name:     str
+  markdown: str
+  path:     str  # abs <name>.md
+}
+
+SkillsIssuesResult = {
+  ok:     bool
+  issues: [str]
+}
+
+SkillsSyncResult = {
+  ok:  bool
+  log: str
+}
+
+# SkillsSelection [rootobject]
+SkillsSelection = {
+  name:         str @nonblank
+  description?: str
+  skill_names:  [str]
+}
+
+service SkillsService {
+  version:     "0.2.0"
+  description: "Hero Code skills domain — manage the hero_skills repo, saved skill selections"
+
+  checkout(branch?: str)              -> SkillsCheckoutResult # clone hero_skills if missing; no pull if present
+  list(force?: bool)                  -> SkillsListResult     # 120s cache; force=rescan
+  get(name: str)                      -> SkillsGetResult      # first match across .collection_skills
+  save(input: SkillsSaveRequest)      -> bool                 # existing skill only; clears list cache
+  tag_set(input: SkillsTagSetRequest) -> bool                 # UNSUPPORTED: always returns invalid_params
+  validate()                          -> SkillsIssuesResult   # lab skills check on hero_skills
+  fix()                               -> SkillsIssuesResult   # diagnostic only (same as validate)
+  sync()                              -> SkillsSyncResult     # lab skills sync --yes (commit+push); clears cache
+}

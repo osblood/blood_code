@@ -1,0 +1,114 @@
+/// The workbench as a service: its wiring, and its server. The standard commands, such as `--start` and
+/// `--status`, are in the library `command_line`.
+namespace workbench
+
+pub const NAME: str = "blood_code"
+pub const VERSION: str = "0.1.0"
+priv const ABOUT: str = "Repositories, files, git, jobs, skills and scratchpads: hero_code, written in Blood"
+/// Whose schemas these are. The rows have this name in the database, the same as in hero_code.
+pub const CONTRACT: str = "hero_code"
+
+priv const OWN: str = "
+  --server NAME FILE   run the server here under another name, with another database: for tests
+"
+
+/// `COMMIT` is in `stamp.blood`, which `make` writes.
+priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.About { name: NAME, version: VERSION, line: ABOUT, commit: COMMIT, own: OWN, carried: carried.clone() } }
+
+/// What runs for each call. Each write of a row is a transaction of its own: a call here can also wait for git or for
+/// a job, and nothing else could be written meanwhile.
+priv layer App(methods: Vec<rpcbin.Method>): rpcbin.Handler needs { sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } {
+    fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
+        // As in hero_code: who can read files and start scripts here can do all, so it is for an admin.
+        if !methods[index].full.ends_with("/system/ping") { who.require_admin()? }
+        answer(index, who, params)?
+    }
+    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } { rpcbin.no_stream()? }
+}
+
+/// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } fails { rpcbin.Fault, rpcbin.Malformed } {
+    provide { rpcbin.Caller.Is(who) } {
+        provide {
+            workbench.collections.CollectionsRows.Stored, workbench.context.ContextRows.Stored, workbench.mcp.McpRows.Stored, workbench.skills.SkillsRows.Stored,
+            workbench.build_flow.BuildFlowApi.Live, workbench.code.CodeApi.Live, workbench.collections.CollectionsApi.Live, workbench.context.ContextApi.Live,
+            workbench.dav.DavApi.Live, workbench.docs_build.DocsBuildApi.Live, workbench.file.FileApi.Live, workbench.git.GitApi.Live, workbench.git_flow.GitFlowApi.Live,
+            workbench.job.JobApi.Live, workbench.logs.LogsApi.Live, workbench.mcp.McpApi.Live, workbench.mdedit.MdeditApi.Live,
+            workbench.oschema.OschemaApi.Live, workbench.publish.PublishApi.Live, workbench.repair.RepairApi.Live, workbench.repo.RepoApi.Live,
+            workbench.scratchpad.ScratchpadApi.Live, workbench.skills.SkillsApi.Live, workbench.system.SystemApi.Live,
+        } { rpc_dispatch(index, who, params)? }
+    }
+}
+
+/// Opens what is stored. The index of a domain is made again when the schema has other `@index` fields.
+priv fn open_all() needs { sql.Db, store.Place, std.sys.Clock, std.sys.Stdio } fails { rpcbin.Fault } {
+    workbench.collections.open_rows()?
+    workbench.context.open_rows()?
+    workbench.mcp.open_rows()?
+    workbench.skills.open_rows()?
+}
+
+priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
+    needs { sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Process, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+{
+    let bus = rpcbin.Bus.new()
+    defer rpcbin.Bus.close(move bus)
+    provide { App(server.methods) } { rpcbin.serve_until_told(server, bus, watch) }
+}
+
+/// The server, with the task that brings its rows to the disk.
+priv fn run_server(server: rpcbin.Server) -> u8
+    needs { sql.Db, sql.sqlite.Sqlite, store.Place, workbench.Home, git_work.Look, std.sys.Process, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+    fails { std.sys.IoError }
+{
+    let watch = rpcbin.stop_signals()?
+    let code: u8 = scope {
+        let disk = fork { store.keep_on_disk() }
+        let code = serve(server, watch)
+        std.tasks.Task.cancel(move disk)
+        code
+    }
+    std.sys.Signals.close(move watch) ?? ()
+    code
+}
+
+/// `--server`: opens the rows and serves until it is told to stop.
+priv fn serve_as(name: str, file: str, about: command_line.About) -> u8
+    needs { git_work.Look, std.sys.Env, std.sys.Process, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
+{
+    let server = rpcbin.Server { path: rpcbin.socket_of(name), router: rpcbin.router(), service: name.clone(), version: VERSION, commit: about.commit_bytes(), methods: rpc_methods(name), carried: about.carried.clone() }
+    try {
+        provide { sql.sqlite.Open(file, readers: 4), store.Place.Is(CONTRACT, 0), Home.Is(read_facts(name), proc.place()) } {
+            store.make_tables()?
+            make_own_tables()?
+            open_all()?
+            run_server(server)?
+        }
+    } catch {
+        rpcbin.Fault { text, .. } => { std.sys.Stdio.eprintln("$file: $text"); 1 },
+        std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("$name: $kind"); 1 },
+        e => { std.sys.Stdio.eprintln("$file: $e"); 1 },
+    }
+}
+
+/// The usual database. Its folder is made when it is not there.
+priv fn usual_file() -> str needs { std.sys.Env, std.sys.Fs } {
+    let folder = "${std.sys.Env.var("PATH_VAR") ?? "${std.sys.Env.var("HOME") ?? ""}/hero/var"}/$NAME"
+    std.sys.Fs.make_dir_all(folder) ?? ()
+    "$folder/$NAME.sqlite"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
+        let args = std.os.args()
+        // All of services/hero_code is in this program: see gen/carried.blood.
+        let about = about(provide { Inside } { carried() })
+        // First the standard commands: none of them makes a file.
+        if command_line.standard(about, args) is .Some(code) { return code }
+        if args[0] != "--server" || args.len() == 2 || args.len() > 3 { return command_line.wrong_command(NAME) }
+        provide { Allocator } { keep_little() }
+        provide { std.sys.Signals.Live } {
+            if args.len() == 3 { serve_as(args[1], args[2], about) } else { serve_as(NAME, usual_file(), about) }
+        }
+    }
+}

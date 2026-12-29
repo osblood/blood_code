@@ -1,0 +1,127 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "system"
+summary = "Hero Code system domain — health, stats, engine info, shutdown, auto-update"
+source_hash = "sha256:df9690e4580d7a0f8f6101b8e418850a70481ed04e533f3087b598045e894364"
+
+purposes = [
+  "show me the hero_code server stats and uptime",
+  "restart the auto-update schedule on the hero_code system",
+  "stop the hero_code system for all connected clients",
+  "list the engines available on this machine",
+  "is the auto-update schedule active on the hero_code system",
+  "can you tell me which engines are installed",
+  "what is the uptime of the hero_code system",
+  "the hero_code system has not synced its repositories since yesterday",
+  "my user shows as unknown to the hero_code system",
+  "engine versions come back blank in the info panel",
+  "I want the hero_code system to sync repositories automatically every 15 minutes",
+  "which user does the hero_code system think I am",
+  "how long has the hero_code system been running",
+  "who am I according to the hero_code system",
+  "ping the hero code daemon",
+  "shut down the hero_code system with force",
+  "run the hero_code auto-update now so my repositories pick up the upstream fixes",
+  "check the hero_code system version before deploying",
+]
+
+[[method]]
+name    = "ping"
+summary = "Returns version"
+purposes = [
+  "check that the server is alive and answering",
+  "is the hero_code server responding right now",
+  "the hero_code server is not answering my calls",
+  "I want to confirm the server is up before I push",
+  "the server version string is empty when I check liveness",
+]
+
+[[method]]
+name    = "whoami"
+summary = "X-Hero-User or $USER/$LOGNAME"
+purposes = [
+  "tell me which user the server sees me as",
+  "who am I according to the hero_code server",
+  "the server reports an empty user for my session",
+  "I need my username so I can log the action",
+  "print the current user for the CI run",
+]
+
+[[method]]
+name    = "shutdown"
+summary = "DESTRUCTIVE: stops server for all callers"
+purposes = [
+  "stop the hero_code server for everyone",
+  "can I shut the server down without waiting for jobs",
+  "the server is stuck and won't respond to anything",
+  "I want the server stopped so I can restart it cleanly",
+  "shut down hero_code with force now",
+]
+
+[[method]]
+name    = "stats"
+summary = ""
+purposes = [
+  "show me the uptime and memory use of the server",
+  "how much memory and cpu is the server using",
+  "cpu usage is spiking on the server",
+  "I want a quick health summary of the server",
+  "report the running job totals for the last hour",
+]
+
+[[method]]
+name    = "engine_info"
+summary = ""
+purposes = [
+  "list the engines installed on this machine",
+  "which engines are available on the path",
+  "the engine list comes back empty",
+  "I want to know the version of each engine",
+  "show engine versions and the code root path",
+]
+
+[[method]]
+name    = "autoupdate_get"
+summary = ""
+purposes = [
+  "show the current auto-update settings",
+  "is auto-update enabled right now",
+  "the auto-update status says nothing about the last run",
+  "I want to see when the last auto-update finished",
+  "check the auto-update schedule name",
+]
+
+[[method]]
+name    = "autoupdate_set"
+summary = "Creates/updates/removes hero_proc schedule"
+purposes = [
+  "turn on auto-update every 15 minutes",
+  "can I change the auto-update interval to 30 minutes",
+  "auto-update keeps pulling my local edits away",
+  "I want auto-update to force sync and discard local changes",
+  "disable the auto-update schedule for this project",
+]
+
+[[method]]
+name    = "autoupdate_run"
+summary = "Fires schedule immediately"
+purposes = [
+  "run the auto-update now",
+  "can you trigger the repo update right away",
+  "the scheduled update never fires on time",
+  "I want the repos synced immediately without waiting",
+  "kick off the update job from the CI script",
+]
+
+[[method]]
+name    = "autoupdate_tick"
+summary = "Invoked by hero_proc schedule"
+purposes = [
+  "run one auto-update tick from the scheduler",
+  "is the tick skipping because a download is already running",
+  "the tick reports skipped every single time",
+  "I want the tick to pull only the repos that changed upstream",
+  "trigger the auto-update run from the hero_proc schedule",
+]

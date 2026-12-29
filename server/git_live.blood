@@ -1,0 +1,113 @@
+/// What the domain `git` does: the library `git_work`, with the names of the schema.
+namespace workbench.git
+
+priv fn told(t: git_work.Trouble) -> rpcbin.Fault { workbench.broken(t.text) }
+
+priv fn n32(n: u64) -> u32 { if n > 4_000_000_000 { 4_000_000_000 } else { n.to_u32() } }
+
+priv fn kind(k: git_work.Kind) -> GitChangeKind {
+    match k { .Modified => .Modified, .Added => .Added, .Deleted => .Deleted, .Renamed => .Renamed, .TypeChanged => .TypeChanged, .Untracked => .Untracked, .Conflict => .Conflict }
+}
+
+priv fn change(c: git_work.Change) -> GitChange { GitChange { path: c.path.clone(), kind: kind(c.kind), staged: c.staged } }
+
+priv fn commit_of(c: git_work.Commit) -> GitCommit {
+    GitCommit { hash: c.hash.clone(), author: c.author.clone(), email: c.email.clone(), when: rpcbin.Time { secs: c.when }, summary: c.summary.clone(), message: c.message.clone(), parents: n32(c.parents) }
+}
+
+priv fn hunk(h: git_work.Hunk) -> GitHunk {
+    GitHunk {
+        old_from: n32(h.old_from), old_count: n32(h.old_count), new_from: n32(h.new_from), new_count: n32(h.new_count),
+        lines: [GitLine { side: match l.side { .Same => .Same, .Old => .Old, .New => .New }, old: if l.old is .Some(n) { .Some(n32(n)) } else { .None }, new: if l.new is .Some(n) { .Some(n32(n)) } else { .None }, text: l.text.clone() } for l in h.lines],
+    }
+}
+
+priv fn hunk_back(h: GitHunk) -> git_work.Hunk {
+    git_work.Hunk {
+        old_from: h.old_from.to_u64(), old_count: h.old_count.to_u64(), new_from: h.new_from.to_u64(), new_count: h.new_count.to_u64(),
+        lines: [git_work.Line { side: match l.side { .Same => .Same, .Old => .Old, .New => .New }, old: .None, new: .None, text: l.text.clone() } for l in h.lines],
+    }
+}
+
+/// How many commits of one repository are looked at for the activity.
+priv const DEEP: u64 = 400
+
+priv fn logs_of(paths: Vec<str>) -> Vec<Vec<git_work.Commit>> needs { git_work.Look, std.sys.Fs, std.tasks.Tasks } { std.tasks.par_map(paths.view_of(), { p => git_work.Look.log(p, "", DEEP) ?? [] }) }
+
+pub layer GitApi.Live: GitApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    fn status(repo: str) -> GitStatus fails { rpcbin.Fault } {
+        let path = workbench.repo_path(repo)?
+        let s = git_work.Look.state(path, workbench.Home.facts().rules) catch { t => fail told(t) }
+        GitStatus { repo: std.path.file_name(path) ?? path.clone(), path: path.clone(), branch: s.branch.clone(), head: s.head.clone(), upstream: s.upstream.clone(), ahead: n32(s.ahead), behind: n32(s.behind), origin: git_work.Look.origin(path), changes: [change(c) for c in s.changes] }
+    }
+    fn log(input: GitLogRequest) -> Vec<GitCommit> fails { rpcbin.Fault } {
+        let limit = std.num.min((input.limit ?? 50).to_u64(), 1000)
+        let path = workbench.repo_path(input.repo)?
+        let found = git_work.Look.log(path, input.rev ?? "", limit) catch { t => fail told(t) }
+        [commit_of(c) for c in found]
+    }
+    fn diff(input: GitDiffRequest) -> GitFileDiff fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo)?
+        let _ = code_tree.inside(path, input.file) catch { o => fail workbench.wrong(o.text) }
+        let context = (input.context ?? 3).to_u64()
+        let rev = input.rev ?? ""
+        let d = if rev == "" { git_work.Look.diff_work(path, input.file, context) catch { t => fail told(t) } } else { git_work.Look.diff_commit(path, rev, input.file, context) catch { t => fail told(t) } }
+        GitFileDiff { path: d.path.clone(), binary: d.binary, added: n32(d.added), removed: n32(d.removed), hunks: [hunk(h) for h in d.hunks] }
+    }
+    fn commit_files(input: GitRevRequest) -> Vec<GitChange> fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo)?
+        let found = git_work.Look.commit_changes(path, input.rev) catch { t => fail told(t) }
+        [change(c) for c in found]
+    }
+    fn branches(repo: str) -> Vec<GitBranch> fails { rpcbin.Fault } {
+        let path = workbench.repo_path(repo)?
+        let found = git_work.Look.branches(path) catch { t => fail told(t) }
+        [GitBranch { name: b.name.clone(), remote: b.remote, current: b.current, head: b.head.clone() } for b in found]
+    }
+    fn activity(input: GitActivityRequest) -> GitActivity fails { rpcbin.Fault } {
+        let days = if input.days == 0 { 84 } else { std.num.min(input.days.to_u64(), 366) }
+        let today = workbench.now_secs() / 86_400
+        let first = today - days.to_i64() + 1
+        let all = code_tree.repos(workbench.Home.facts().code)
+        let found = logs_of(all)
+        let counts: Vec<u32> = Vec.filled(days, 0)
+        let recent: Vec<GitRecent> = []
+        let authors: Set<str> = Set.new()
+        let seen: Set<str> = Set.new()
+        for i in 0..all.len() {
+            for c in found[i] {
+                let day = c.when / 86_400
+                // A fork has the commits of the other one too: each counts once.
+                if day < first || day > today || !seen.insert(c.hash.clone()) { continue }
+                counts[(day - first).to_u64()] += 1
+                let _ = authors.insert(c.email.clone())
+                recent.push(GitRecent { repo: std.path.file_name(all[i]) ?? "", commit: commit_of(c) })
+            }
+        }
+        recent.sort_by { a, b => std.Ord.cmp(b.commit.when.secs, a.commit.when.secs) }
+        recent.truncate(60)
+        GitActivity { days: [GitDay { day: std.time.format_date(std.time.civil_from_days(first + i.to_i64())), commits: counts[i] } for i in 0..days], recent, authors: n32(authors.len()) }
+    }
+    fn commit(input: GitCommitRequest) -> str fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo)?
+        git_work.commit(path, input.message, input.files) catch { t => fail told(t) }
+    }
+    fn discard(input: GitFilesRequest) -> bool fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo)?
+        let now = git_work.Look.changes(path, []) catch { t => fail told(t) }
+        let gone = [git_work.Change { path: c.path.clone(), kind: c.kind, staged: c.staged } for c in now if input.files.contains(c.path)]
+        if gone.len() == 0 { fail workbench.wrong("none of these files has changed") }
+        git_work.discard(path, gone) catch { t => fail told(t) }
+        true
+    }
+    fn hunk_discard(input: GitHunkRequest) -> bool fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo)?
+        let _ = code_tree.inside(path, input.file) catch { o => fail workbench.wrong(o.text) }
+        git_work.Look.discard_hunk(path, input.file, hunk_back(input.hunk)) catch { t => fail told(t) }
+        true
+    }
+    fn branch_switch(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; git_work.switch_to(path, input.branch) catch { t => fail told(t) }; true }
+    fn branch_create(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; git_work.branch_new(path, input.branch) catch { t => fail told(t) }; true }
+    fn branch_delete(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; git_work.branch_delete(path, input.branch, input.force ?? false) catch { t => fail told(t) }; true }
+    fn fetch(repo: str) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(repo)?; git_work.fetch(path) catch { t => fail told(t) }; true }
+}

@@ -1,0 +1,123 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "job"
+summary = "Hero Code job domain — hero_proc job delegation"
+source_hash = "sha256:9c614bec32fe366bbaeba7a124251b03380d10504f40b8c550ae0d4ea3d61fa8"
+
+purposes = [
+  "execute this bash script as a job",
+  "stop the stuck deployment job",
+  "remove all completed jobs from history",
+  "erase the failed job with sid abc123",
+  "how can I see the logs of a running job",
+  "can I submit a node script to the job queue",
+  "which jobs are still pending",
+  "the job status shows pending even though it should be running",
+  "the job output is missing from the logs",
+  "I see an error in the job but it says succeeded",
+  "start a job that runs in the background",
+  "want to keep an eye on the job until it finishes",
+  "run a command as a job on the server",
+  "see how my job is progressing",
+  "purge old job records",
+  "watch job abc123",
+  "cancel job 567 from the hero_code queue",
+  "list all jobs submitted today",
+  "empty the hero_code job history entirely",
+  "delete all jobs with status failed",
+]
+
+[[method]]
+name    = "list"
+summary = "Newest first"
+purposes = [
+  "I need to see the jobs I ran yesterday",
+  "I see only 10 jobs but I expected more",
+  "need to see the newest jobs first",
+]
+
+[[method]]
+name    = "get"
+summary = ""
+purposes = [
+  "what is the status of hero_code job 789",
+  "what caused job 789 to fail",
+  "when did job 456 start",
+  "when did the failed job finish",
+  "tell me the tags of hero_code job 456",
+]
+
+[[method]]
+name    = "logs"
+summary = '"[stdout] ..." / "[stderr] ..."'
+purposes = [
+  "see the stdout output of job abc",
+  "show the stderr from job 456",
+  "give me the stderr output of job 789",
+  "print the stdout of job 111 to the screen",
+]
+
+[[method]]
+name    = "submit"
+summary = "Arbitrary unsandboxed code execution as server user"
+purposes = [
+  "execute an inline bash script as a job",
+  "run a node script with custom environment variables as a job",
+  "run a script as a hero_code job using the ai engine",
+  "create a hero_code job with notification enabled",
+]
+
+[[method]]
+name    = "watch"
+summary = ""
+purposes = [
+  "receive notifications when job abc changes status",
+  "stream job status changes in real time",
+  "my job isn't emitting status change events",
+  "want to be notified when the job changes status",
+  "monitor job abc123 for status changes",
+]
+
+[[method]]
+name    = "cancel"
+summary = ""
+purposes = [
+  "stop the job with id abc",
+  "kill the running job with id 789",
+  "terminate the job with sid 456",
+  "halt the job with sid 999",
+]
+
+[[method]]
+name    = "purge"
+summary = "Incl"
+purposes = [
+  "wipe all successful jobs older than a week",
+  "delete all cancelled jobs older than a month",
+  "the job history is full of old successful runs",
+  "want to delete jobs that succeeded more than 30 days ago",
+  "remove old failed jobs older than 2 days",
+]
+
+[[method]]
+name    = "delete"
+summary = "Skips non-hero_code sids"
+purposes = [
+  "remove job sid xyz",
+  "can I remove multiple jobs at once",
+  "drop jobs with ids a, b, c",
+  "erase jobs sid 111 and sid 222 from the system",
+]
+
+[[method]]
+name    = "clear"
+summary = "DESTRUCTIVE: cancels & wipes all hero_code jobs + logs"
+purposes = [
+  "remove all hero_code jobs and their logs",
+  "can I reset the job queue completely",
+  "I want to clean up the job list completely",
+  "start fresh by deleting all job records",
+  "reset job history for the hero_code service",
+]

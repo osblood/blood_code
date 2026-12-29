@@ -1,0 +1,182 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "repo"
+summary = "Hero Code repo domain — Forgejo repo listing, info, create/delete/rename, search, clone, branches"
+source_hash = "sha256:a7f630497b116b975efdec20acfe1054f8f9c75fd84f0fc37a7a26eec37a3763"
+
+purposes = [
+  "Create a new repo named hero-tools",
+  "Delete the repo old-test",
+  "Clone hero_code/repo into my workspace",
+  "Push my branch feature-x to remote",
+  "How can I see all repos in an organization?",
+  "Can I rename a repository?",
+  "What is the commit status of the main branch?",
+  "My new repo doesn't appear in the list",
+  "The clone command failed with access denied",
+  "The branch list shows only master but I created develop",
+  "I need the web URL for the readme file",
+  "I want to set the default branch to main",
+  "Where is the repo for my project?",
+  "Set the default branch of project-alpha to develop",
+  "List repos under org 'hero'",
+  "How many stars does hero_code/repo have?",
+  "Show details for hero_code/repo",
+  "Search repos containing 'hero'",
+  "CI script: list all repos",
+  "Check commit status for multiple branches: develop, main",
+]
+
+[[method]]
+name    = "list"
+summary = ""
+purposes = [
+  "What repos exist in the myteam organization?",
+  "Which repos are available in the hero organization?",
+  "Display repos in the 'myteam' org matching 'api'",
+  "Which repositories are under the hero organization?",
+  "Show me the repositories under the hero organization",
+]
+
+[[method]]
+name    = "info"
+summary = ""
+purposes = [
+  "Get details for hero_code/repo",
+  "What is the description of hero_code/repo?",
+  "Does the repo my-app have any open issues?",
+  "Get the full details for the repo my-app",
+  "What are the star and fork counts for the repo my-app?",
+]
+
+[[method]]
+name    = "create"
+summary = ""
+purposes = [
+  "Start a private repository named my-app",
+  "Make a new repository with an MIT license",
+  "Creating a new repo named my-app failed because the name already exists",
+  "I want to start a new repository with a readme",
+  "Set up a new repo named my-project",
+]
+
+[[method]]
+name    = "delete"
+summary = "DESTRUCTIVE: deletes forge repo, then every clone of it in the caller's code tree (flat + nested,"
+purposes = [
+  "Completely remove the repo old-tests from the forge",
+  "Does deleting the repo old-data remove its local clone as well?",
+  "The removal of the repo junk-data failed because I don't have permission",
+  "Erase the repo abandoned-project from the forge",
+  "Remove the repo called junk-data",
+]
+
+[[method]]
+name    = "rename"
+summary = "Remote only"
+purposes = [
+  "Change the name of my repo from hero-tools to hero-utils",
+  "Is it possible to change a repo's name without affecting its git history?",
+  "I don't have permission to change the name of my-app",
+  "I need to change the name of hero_code/repo to hero-code",
+  "Set a new name for the repo my-app to my-app-v2",
+]
+
+[[method]]
+name    = "search"
+summary = "Forge search"
+purposes = [
+  "Find all repositories that have 'hero' in their name",
+  "How can I find repos that match a keyword?",
+  "I want to find all repos with 'api' in the name",
+  "Look up repos matching 'deploy'",
+]
+
+[[method]]
+name    = "clone"
+summary = "Into the caller's code tree"
+purposes = [
+  "Download the repo hero_code/repo to my workspace",
+  "What branch do I get if I fetch hero_code/repo?",
+  "Fetching the repo hero_code/repo failed because the specified branch does not exist",
+  "Obtain the source code of my-app repo locally",
+  "Pull the repo my-app to my local development environment",
+]
+
+[[method]]
+name    = "user"
+summary = ""
+purposes = [
+  "Display my account details from the forge",
+  "What is my login name on the forge?",
+  "My forge profile is missing the email address",
+  "Retrieve my login name and email from the forge",
+  "Retrieve my account information from the forge",
+]
+
+[[method]]
+name    = "branches"
+summary = ""
+purposes = [
+  "Is there a develop branch in my-app?",
+  "Tell me the default branch for my-app",
+  "I cannot find the feature-x branch in the branch list of my-app",
+  "Show me all the branch names in my-app",
+  "Fetch the branch list for my-app",
+]
+
+[[method]]
+name    = "default_branch_set"
+summary = ""
+purposes = [
+  "Set the default branch of hero_code/repo to main",
+  "How do I change the default branch of a repo?",
+  "I tried to set the default branch of hero_code/repo to release but it didn't work",
+  "Make develop the default branch of the repo my-app",
+  "Change the default branch of the repo my-app to release",
+]
+
+[[method]]
+name    = "branch_push"
+summary = ""
+purposes = [
+  "Push my branch feature-x to hero_code/repo",
+  "Can I push a branch to a remote repo?",
+  "Pushing my branch to hero_code/repo failed because the remote has newer commits",
+  "Transfer my local branch feature-x to the forge repository",
+  "Send my branch main to the remote repo",
+]
+
+[[method]]
+name    = "web_url"
+summary = "Local calculation in the caller's code tree, no forge call"
+purposes = [
+  "Get the web URL for the readme file in hero_code/repo",
+  "What is the web address of the repo's main page?",
+  "The link to the repo's root page comes back empty",
+  "I need the full URL to the issue tracker of hero_code/repo",
+  "Give me the web URL for the root of the repo my-app",
+]
+
+[[method]]
+name    = "commit_status"
+summary = "24h cached unless refresh=true"
+purposes = [
+  "Check the commit status of main branch on hero_code/repo",
+  "Commit status for the main branch of my-app shows pending but the build passed",
+  "Get the build status for the branch I just pushed to the repo my-app",
+  "Refresh the commit status for the main branch of the repo my-app",
+]
+
+[[method]]
+name    = "commit_status_many"
+summary = "Omits missing/failed entries"
+purposes = [
+  "Check the build outcomes for the main and develop branches of the repo my-app",
+  "Can I check the status of several branches at once?",
+  "The status for some branches is missing from the results",
+  "Fetch the build state for each branch of hero_code/repo",
+  "Get the build outcomes for the branches of several repos: hero_code/repo and hero_code/tools",
+]

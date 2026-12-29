@@ -1,0 +1,59 @@
+/// `code_app`: the workbench of this Hero in a window.
+namespace code_app
+
+priv const WAYS: u64 = 2
+
+/// One message. A session that ended is opened again, once; a service that is away is shown as such.
+priv fn step(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Process } {
+    s.now = std.sys.Clock.wall().ns / 1_000_000_000
+    // What is only typed asks nothing of the service, so it cannot wait for it either.
+    if is_local(msg) { write(mut s, msg); return }
+    // The runner has no first message, so the clock starts with the first one there is.
+    if !s.ticking && s.every > 0 { s.ticking = true; cmds.after(std.time.millis(500), .Tick) }
+    for i in 0..WAYS {
+        try { open_session(mut s)?; update(mut s, msg, mut cmds)?; s.offline = ""; return } catch {
+            rpcbin.Fault { status: 3, code: -32053, .. } if i + 1 < WAYS => s.at.session = []
+            rpcbin.Fault { code: -32058, text, .. } => { s.at.session = []; s.offline = text.clone(); if msg is .Tick { s.ticking = false }; return }
+            rpcbin.Fault { text, .. } => { if !(msg is .Tick) { notify(mut s, "That did not work", text, .Danger, mut cmds) }; return }
+        }
+    }
+}
+
+priv fn open_session(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
+    if s.at.session.len() > 0 { return }
+    let service = s.service.clone()
+    let session = provide { rpcbin.Sessions.Remote(s.router) } { rpcbin.Sessions.session_open_local(rpcbin.LocalSession { service })?.rpc_session.bytes }
+    s.at = rpcbin.Peer { service: s.service.clone(), path: s.socket.clone(), session }
+}
+
+/// Blood has no time zones: `date` knows it, as +0200.
+priv fn zone() -> i64 needs { std.sys.Process } {
+    let args: Vec<str> = ["+%z"]
+    let r: Option<std.sys.Output> = try std.sys.Process.run(std.sys.Command { args, timeout_ns: 2_000_000_000, ..std.sys.command("date") })
+    let .Some(o) = r else { return 0 }
+    let text = o.stdout.trim().clone()
+    if text.len() != 5 { return 0 }
+    let n = (std.num.parse_u64(text[1..5]) ?? 0).to_i64()
+    (n / 100 * 3600 + n % 100 * 60) * (if text.starts_with("-") { -1 } else { 1 })
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
+        if command_line.standard(command_line.About { name: "code_app", version: workbench.VERSION, line: "The workbench of this Hero: repositories, files, changes, jobs, skills and more", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
+        let home = std.sys.Env.var("HOME") ?? ""
+        let folder = "${std.sys.Env.var("PATH_VAR") ?? "$home/hero/var"}/code_app"
+        std.sys.Fs.make_dir_all(folder) ?? ()
+        let prefs = std.sys.Env.var("CODE_PREFS") ?? "$folder/theme"
+        // Without a kept choice it is dark, as hero_code is.
+        let s = State.new(std.sys.Env.var("CODE_SERVICE") ?? "blood_code", (std.sys.Fs.read_text(prefs) ?? "dark") != "light")
+        s.prefs = prefs
+        s.socket = rpcbin.socket_of(s.service)
+        s.router = rpcbin.router()
+        s.zone = zone()
+        if std.sys.Env.var("CODE_POLL") is .Some(text) { s.every = (std.num.parse_u64(text) ?? 3000).to_i64() }
+        let first: ui.Cmds<Msg> = ui.Cmds.new()
+        step(mut s, .Do { act: .Reload, key: "" }, mut first)
+        s.ticking = false
+        ui_debug.run("Code", 1440.0, 900.0, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds })
+    }
+}

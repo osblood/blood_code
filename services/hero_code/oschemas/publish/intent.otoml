@@ -1,0 +1,52 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "publish"
+summary = "Inspect a Foundry directory/book/HTML folder (with optional Hero AI tagging), expose it read-only via hero_foundry WebSync, and announce it on hero_aggregator."
+source_hash = "sha256:7f2704e2a36f8e7c7d12d2c1f8928f6ffcbc3c556e65ed8b751aa72b24e6c60e"
+
+purposes = [
+  "Publish my foundry directory as a public page",
+  "Publish my book folder from my repo to the aggregator",
+  "Generate AI tags for my repo folder and publish it",
+  "Tag my HTML folder with AI ontology and publish",
+  "How do I publish a foundry directory to the aggregator",
+  "Display the draft summary and keywords before I publish my HTML page",
+  "List the audience groups targeted in my publish draft for the ebook",
+  "Why is my published foundry directory missing from aggregator search",
+  "Check why the AI tagging step on my publish draft returned no keywords",
+  "The link to my published docs folder is broken",
+  "Make my published project folder visible only to a circle",
+  "Grant WebSync and aggregator access to my ebook directory",
+  "Make my code documentation folder public through WebSync",
+  "Give the engineering team WebSync access to a repo subdirectory",
+  "Publish and announce my key-gated foundry directory on the aggregator",
+  "Restrict my published repo directory to a specific circle",
+  "Set my hero_docs folder to publish on the main branch",
+  "How do I publish the tutorials repo docs folder on the local aggregator node",
+  "CI job: inspect and publish after every merge to main",
+  "Set up CI to publish a folder from my repo after each commit",
+]
+
+[[method]]
+name    = "publish_inspect"
+summary = "Inspects directory metadata and optionally drafts 6-axis ontology tags via Hero AI"
+purposes = [
+  "Create AI ontology tags for my book folder before publishing",
+  "Produce a publish summary with AI keywords for my HTML directory",
+  "The AI tagging didn't produce any keywords for my HTML folder",
+  "Inspect my ebook directory and show me the AI-suggested tags before publishing",
+  "Run inspect on /docs in my-ebook repo without AI tagging",
+]
+
+[[method]]
+name    = "publish_expose_and_announce"
+summary = "Exposes path read-only in hero_foundry WebSync and announces it on hero_aggregator"
+purposes = [
+  "Expose my book folder via WebSync and announce it to the aggregator",
+  "Verify my published repo folder is publicly viewable on WebSync",
+  "Ensure my foundry directory is properly exposed via WebSync and announced on aggregator",
+  "I need to make my HTML folder available read-only on WebSync and aggregator",
+  "Make the tutorials repo main branch accessible as an unlisted foundry directory on WebSync and aggregator",
+]

@@ -1,0 +1,100 @@
+/// What this machine is: read once at the start, because a task cannot read the environment.
+namespace workbench
+
+pub struct Facts {
+    /// `$PATH_CODE`: every repository is in here.
+    pub code: str,
+    /// Our own folder in `$PATH_VAR`.
+    pub data: str,
+    pub pads: str,
+    pub scratch: str,
+    pub home: str,
+    pub socket: str,
+    pub user: str,
+    pub lab: str,
+    pub rules: Vec<str>,
+    pub search: Vec<str>,
+    /// Of the monotonic clock, in ns.
+    pub started: u64,
+}
+
+pub shareable service Home {
+    fn facts() -> Facts
+    fn proc_place() -> proc.Place
+}
+
+pub layer Home.Is(f: Facts, p: proc.Place): Home {
+    fn facts() -> Facts { f.clone() }
+    fn proc_place() -> proc.Place { proc.Place { router: rpcbin.Peer { service: p.router.service.clone(), path: p.router.path.clone(), session: p.router.session.clone() }, path: p.path.clone() } }
+}
+
+pub fn read_facts(service: str) -> Facts needs { std.sys.Env, std.sys.Fs, std.sys.Clock } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let root = std.sys.Env.var("PATH_ROOT") ?? "$home/hero"
+    let data = std.sys.Env.var("PATH_VAR") ?? "$root/var"
+    let search = (std.sys.Env.var("PATH") ?? "/usr/bin:/bin").split(":")
+    for more in ["$home/.local/bin", "$root/bin", "$home/.local/blood", "/opt/homebrew/bin", "/usr/local/bin"] { search.push(more.clone()) }
+    let lab = "lab"
+    for d in ["$home/.local/bin", "$root/bin"] { if std.sys.Fs.exists("$d/lab") ?? false { lab = "$d/lab"; break } }
+    Facts { code: std.sys.Env.var("PATH_CODE") ?? "$root/code", data: "$data/blood_code", pads: "$data/scratchpads", scratch: "$data/scratch", home: home.clone(), socket: rpcbin.socket_of(service), user: std.sys.Env.var("USER") ?? "", lab, rules: git_work.ignore_rules(), search, started: std.sys.Clock.now() }
+}
+
+/// The caller gave something that cannot be.
+pub fn wrong(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32602, text: text.clone() } }
+
+/// It went wrong here.
+pub fn broken(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32603, text: text.clone() } }
+
+pub fn missing(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 1, code: -32002, text: text.clone() } }
+
+pub fn now_secs() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
+
+pub fn time_of(s: std.sys.Stat) -> rpcbin.Time { rpcbin.Time { secs: s.modified.ns / 1_000_000_000 } }
+
+/// A repository by the name of its folder, by `org/name`, or by its path. It is always one of the code folder.
+pub fn repo_path(name: str) -> str needs { Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let code = Home.facts().code
+    let last = name.split("/")
+    let short = last[last.len() - 1].clone()
+    let there = try code_tree.inside(code, if name.starts_with("/") { name.clone() } else { short.clone() })
+    if there.ok() is .Some(p) { if std.sys.Fs.exists("$p/.git") ?? false { return p.clone() } }
+    if name.starts_with("/") { fail wrong("$name is not a repository in $code") }
+    let found: Vec<str> = []
+    for p in code_tree.repos(code) {
+        let parts = p.split("/")
+        if code_tree.name_fix(parts[parts.len() - 1]) != code_tree.name_fix(short) { continue }
+        if last.len() == 2 && code_tree.name_fix(parts[parts.len() - 2]) != code_tree.name_fix(last[0]) && code_tree.name_fix(git_work.full_name(git_work.Look.origin(p))) != code_tree.name_fix(name) { continue }
+        found.push(p.clone())
+    }
+    if found.len() == 1 { found[0].clone() } else if found.len() == 0 { fail missing("there is no repository '$name' in $code") } else { fail wrong("${found.len()} repositories have the name '$name': say <org>/<name>") }
+}
+
+/// Runs a program and gives what it wrote.
+pub fn run(program: str, args: Vec<str>, dir: str, secs: u64) -> std.sys.Output needs { std.sys.Process } fails { rpcbin.Fault } {
+    let out = std.sys.Process.run_status(std.sys.Command { args: args.clone(), cwd: dir.clone(), timeout_ns: secs * 1_000_000_000, ..std.sys.command(program) }) catch { _ => fail broken("$program cannot be started") }
+    if out.timed_out { fail broken("$program took more than $secs seconds") }
+    out
+}
+
+pub fn went_well(o: std.sys.Output) -> bool { o.status is .Code(0) }
+
+/// Our own tables, beside the rows that `store` keeps.
+priv const OWN_TABLES: str = "
+CREATE TABLE IF NOT EXISTS own_repo (path TEXT PRIMARY KEY, hidden INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS own_pad (name TEXT PRIMARY KEY, display TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE IF NOT EXISTS own_mcp (name TEXT PRIMARY KEY, entry TEXT NOT NULL);
+"
+
+pub fn make_own_tables() needs { sql.Db } fails { sql.Error } { sql.exec_script(OWN_TABLES)? }
+
+/// A list of words as it is kept in a table.
+pub fn words_of(json: str) -> Vec<str> { std.json.decode<Vec<str>>(json) ?? [] }
+
+/// Every collection of this machine, each repository looked at by a task of its own.
+pub fn collections_here() -> Vec<code_tree.Collection> needs { Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+    let from = code_tree.repos(Home.facts().code)
+    let parts = std.tasks.par_map(from.view_of(), { p => code_tree.collections(p) })
+    let out: Vec<code_tree.Collection> = []
+    for p in parts { for c in p { if c.kind != "slides" { out.push(code_tree.Collection { kind: c.kind.clone(), name: c.name.clone(), path: c.path.clone() }) } } }
+    out
+}

@@ -1,0 +1,70 @@
+/// What the domain `skills` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.skills
+
+priv const REPO: str = "hero_skills"
+
+priv fn branch_of(path: str) -> Option<str> needs { git_work.Look, std.sys.Fs } { if (try git_work.Look.state(path, [])).ok() is .Some(s) { .Some(s.branch.clone()) } else { .None } }
+
+/// The skills of hero_skills, and of every collection of the kind `skills`. The first with a name wins.
+priv fn every() -> Vec<skill_book.Skill> needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+    let f = workbench.Home.facts()
+    let places: Vec<(str, str)> = [("${f.code}/$REPO/skills", REPO.clone())]
+    for c in workbench.collections_here() { if c.kind == "skills" && c.path != places[0].0 { places.push((c.path.clone(), c.name.clone())) } }
+    let out: Vec<skill_book.Skill> = []
+    let seen: Set<str> = Set.new()
+    for p in places { for s in skill_book.read(p.0, p.1) { if seen.insert(s.name.clone()) { out.push(s.clone()) } } }
+    out.sort_by { a, b => std.Ord.cmp(a.name, b.name) }
+    out
+}
+
+priv fn one(name: str) -> skill_book.Skill needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } fails { rpcbin.Fault } {
+    for s in every() { if s.name == name { return s.clone() } }
+    fail workbench.missing("there is no skill '$name'")
+}
+
+pub layer SkillsApi.Live: SkillsApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    fn checkout(branch: Option<str>) -> SkillsCheckoutResult fails { rpcbin.Fault } {
+        let f = workbench.Home.facts()
+        let path = "${f.code}/$REPO"
+        let there = std.sys.Fs.exists(path) ?? false
+        if !there {
+            let out = workbench.run(f.lab, ["repo", "pull", "lhumina_code/$REPO"], f.code, 900)?
+            if !workbench.went_well(out) { fail workbench.broken("$REPO cannot be cloned: ${workbench.cut(out.stderr.trim(), 400)}") }
+        }
+        if branch is .Some(b) && b != "" { git_work.switch_to(path, b) catch { t => fail workbench.broken(t.text) } }
+        SkillsCheckoutResult { ok: true, cloned: !there, path: path.clone(), branch: branch_of(path) }
+    }
+    fn list(force: Option<bool>) -> SkillsListResult fails { rpcbin.Fault } {
+        let path = "${workbench.Home.facts().code}/$REPO"
+        SkillsListResult {
+            skills: [SkillEntry { name: s.name.clone(), description: s.description.clone(), category: s.category.clone(), tags: s.tags.clone(), technology: s.technology.clone(), purposes: s.purposes.clone(), path: s.path.clone(), collection: s.collection.clone() } for s in every()],
+            repo_present: std.sys.Fs.exists(path) ?? false, repo_path: path.clone(), branch: branch_of(path), tags: skill_book.known_tags(),
+        }
+    }
+    fn get(name: str) -> SkillsGetResult fails { rpcbin.Fault } {
+        let s = one(name)?
+        SkillsGetResult { name: s.name.clone(), markdown: std.sys.Fs.read_text(s.path) catch { _ => fail workbench.broken("${s.path} cannot be read") }, path: s.path.clone() }
+    }
+    fn save(input: SkillsSaveRequest) -> bool fails { rpcbin.Fault } {
+        let s = one(input.name)?
+        std.sys.Fs.write(s.path, std.bytes.of_str(input.markdown)) catch { _ => fail workbench.broken("${s.path} cannot be written") }
+        true
+    }
+    fn tag_set(input: SkillsTagSetRequest) -> bool fails { rpcbin.Fault } {
+        let s = one(input.name)?
+        skill_book.tag(s, (input.tags ?? []).clone()) catch { t => fail workbench.broken(t.text) }
+        true
+    }
+    fn validate() -> SkillsIssuesResult fails { rpcbin.Fault } {
+        let f = workbench.Home.facts()
+        let out = workbench.run(f.lab, ["skills", "check"], f.code, 300)?
+        let issues = [l.trim().clone() for l in "${out.stdout}\n${out.stderr}".lines() if l.contains("WARN") || l.contains("ERROR") || l.trim().starts_with("error")]
+        SkillsIssuesResult { ok: workbench.went_well(out) && issues.len() == 0, issues }
+    }
+    fn fix() -> SkillsIssuesResult fails { rpcbin.Fault } { rpcbin.not_made("fix")? }
+    fn sync() -> SkillsSyncResult fails { rpcbin.Fault } {
+        let f = workbench.Home.facts()
+        let out = workbench.run(f.lab, ["skills", "sync"], f.code, 900)?
+        SkillsSyncResult { ok: workbench.went_well(out), log: "${out.stdout}${out.stderr}" }
+    }
+}

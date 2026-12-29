@@ -1,0 +1,32 @@
+/// The jobs that hero_proc runs for us.
+namespace workbench
+
+/// Every job of ours has it, so we find our own and leave those of others alone. It is not that of hero_code.
+pub const TAG: str = "blood_code"
+pub const RUN_GIT: str = "blood_code_git"
+pub const RUN_JOB: str = "blood_code_job"
+
+pub fn state_word(s: proc.jobs.Status) -> str {
+    match s { .Running => "running", .Succeeded => "succeeded", .Failed => "failed", .Cancelled => "cancelled", .Stopping => "stopping", _ => "pending" }
+}
+
+/// One job in the folder of a repository. It answers its sid.
+pub fn repo_job(op: str, script: str, path: str) -> str needs { Home, git_work.Look, std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
+    let name = std.path.file_name(path) ?? path
+    let sids = proc.submit(Home.proc_place(), RUN_GIT, [repo_work(op, script, path)], 5)?
+    if sids.len() == 0 || sids[0] == "" { fail broken("hero_proc did not say which job $op of $name is") }
+    sids[0].clone()
+}
+
+pub fn repo_work(op: str, script: str, path: str) -> proc.Work {
+    let net = op == "clone" || op == "pull" || op == "fetch"
+    proc.Work { name: "$op:${std.path.file_name(path) ?? path}", script: script.clone(), dir: path.clone(), tag: TAG, tags: [op.clone()], attempts: if net { 3 } else { 1 } }
+}
+
+pub fn our_jobs(status: str, limit: u32, offset: u64) -> Vec<proc.jobs.JobInfo> needs { Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
+    let phase: Option<proc.jobs.Status> = match status {
+        "" => .None, "running" => .Some(.Running), "pending" => .Some(.Pending), "succeeded" => .Some(.Succeeded), "failed" => .Some(.Failed), "cancelled" => .Some(.Cancelled),
+        _ => fail wrong("'$status' is not a state of a job"),
+    }
+    proc.find(proc.open(Home.proc_place())?, proc.jobs.JobFilter { phase, tags: [TAG], limit: .Some(limit), offset })?
+}

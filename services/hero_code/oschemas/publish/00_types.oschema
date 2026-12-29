@@ -1,0 +1,57 @@
+# hero_code.publish — inspect, expose via hero_foundry WebSync, and announce on hero_aggregator
+
+PublishInspectReq = {
+  repo_name: str @nonblank
+  rel_path:  str        # ""=repo root
+  branch?:   str        # ?=default branch
+  use_ai:    bool = true
+}
+
+PublishDraft = {
+  repo_name:       str
+  branch:          str
+  rel_path:        str
+  kind:            str # hero_ebook | hero_docs | html_page | foundry_dir
+  collection?:     str
+  title:           str
+  summary:         str
+  outline_excerpt?: str
+  domains:         [str]
+  audiences:       [str]
+  intents:         [str]
+  keywords:        [str]
+  ai_used:         bool
+}
+
+PublishRunReq = {
+  repo_name:         str @nonblank
+  branch?:           str
+  rel_path:          str
+  kind:              str = "foundry_dir"
+  visibility:        str = "public" # public | unlisted | circle_only | key_gated
+  title:             str @nonblank
+  summary:           str @nonblank
+  outline_excerpt?:  str
+  domains:           [str]
+  audiences:         [str]
+  intents:           [str]
+  keywords:          [str]
+  circle_sids:       [str]
+  allowed_user_keys: [str]
+  aggregator_node:   str = "local" # "local" or 64-hex cooperative router_key
+  author_user_key?:  str
+  sig_armored?:      str
+  web_url?:          str
+}
+
+PublishRunResult = {
+  announcement_sid: str
+  repo_name:        str
+  branch:           str
+  rel_path:         str
+  commit_hash:      str
+  include_pattern:  str
+  matched_files:    u64
+  aggregator_node:  str
+  router_key:       str
+}

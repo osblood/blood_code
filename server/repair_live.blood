@@ -1,0 +1,17 @@
+/// What the domain `repair` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.repair
+
+pub layer RepairApi.Live: RepairApi {
+    fn open(input: RepairOpenRequest) -> RepairOpened fails { rpcbin.Fault } { rpcbin.not_made("open")? }
+    fn get(input: RepairAuth) -> RepairWorkspace fails { rpcbin.Fault } { rpcbin.not_made("get")? }
+    fn renew(input: RepairOwnerRequest) -> RepairOpened fails { rpcbin.Fault } { rpcbin.not_made("renew")? }
+    fn park(input: RepairAuth) -> RepairWorkspace fails { rpcbin.Fault } { rpcbin.not_made("park")? }
+    fn takeover(input: RepairOwnerRequest) -> RepairOpened fails { rpcbin.Fault } { rpcbin.not_made("takeover")? }
+    fn close(input: RepairAuth) -> RepairWorkspace fails { rpcbin.Fault } { rpcbin.not_made("close")? }
+    fn diff(input: RepairDiffRequest) -> RepairDiff fails { rpcbin.Fault } { rpcbin.not_made("diff")? }
+    fn grant(input: RepairGrantRequest) -> RepairGrant fails { rpcbin.Fault } { rpcbin.not_made("grant")? }
+    fn act(input: RepairActRequest) -> RepairStep fails { rpcbin.Fault } { rpcbin.not_made("act")? }
+    fn job(input: RepairAuth) -> RepairStep fails { rpcbin.Fault } { rpcbin.not_made("job")? }
+    fn stop(input: RepairAuth) -> RepairStep fails { rpcbin.Fault } { rpcbin.not_made("stop")? }
+    fn revoke(input: RepairRevokeRequest) -> RepairStep fails { rpcbin.Fault } { rpcbin.not_made("revoke")? }
+}

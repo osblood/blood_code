@@ -1,0 +1,21 @@
+namespace schema_read
+
+test "the schemas of this repository can be read" {
+    provide { std.sys.Host } {
+        let o = outline("services/hero_code/oschemas/git/git.oschema", .None, false)
+        assert o.wrong.len() == 0
+        assert o.methods == 13
+        assert o.services == 1
+        assert o.symbols.any({ s => s.name == "GitChange" && s.shape is .Object && s.parts.len() == 3 })
+    }
+}
+
+test "what is wrong is said with its line" {
+    provide { std.sys.Host } {
+        let o = outline("services/hero_code/oschemas/git/git.oschema", .Some("A = {\n  b: Nothing\n}\n"), false)
+        assert o.wrong.len() == 1
+        assert o.wrong[0].line == 1
+        let broken = outline("x/y.oschema", .Some("A = {\n  b str\n}\n"), true)
+        assert broken.wrong.len() == 1 && broken.wrong[0].line == 2
+    }
+}

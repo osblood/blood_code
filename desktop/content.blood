@@ -1,0 +1,142 @@
+/// Books, scratchpads, what WebDAV serves, and the schemas.
+namespace code_app
+
+pub fn collections(s: State, name: str, about: str, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, about, t) { mut v => find(s, .Content, "Filter…", .Fixed(220.0), mut v) }
+    let q = s.field(.Content).trim().lower()
+    let list = [c.clone() for c in s.collections if q == "" || c.path.lower().contains(q) || c.name.lower().contains(q)]
+    if list.len() == 0 { blank(mut v, "none", .BookOpen, "Nothing is found", "A folder with a .collection_docs file is shown here.", t) { mut _v => () }; return }
+    framed(mut v, "list", t) { mut v =>
+        head(mut v, "head", t) { mut v => strong(mut v, "n", count_of(list.len(), "collection", "collections"), t) }
+        for c in list {
+            line_under(mut v, "line-${c.path}", t)
+            let rel = if c.path.starts_with("${s.root}/") { c.path[s.root.len() + 1..c.path.len()].clone() } else { c.path.clone() }
+            v.col("w-${c.path}", ui.Box { pad: sides(6.0, 2.0) }) { mut v => pressed_row(mut v, "open", "Collection ${c.name}", s.collection == c.path, 42.0, 10.0, t, act(.Collection, c.path)) { mut v =>
+                icon(mut v, "icon", .BookOpen, t.accent)
+                hero.text(mut v, "name", c.name, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM })
+                mono(mut v, "path", rel, t.muted, .Fill, t)
+                outline(mut v, "type", c.r#type, t)
+                if c.elements_count is .Some(n) { counter(mut v, "n", "$n", t) }
+            } }
+            if s.collection == c.path { v.col("in-${c.path}", ui.Box { pad: ui.Insets { left: 40.0, right: 16.0, top: 4.0, bottom: 12.0 } }) { mut v => for e in s.elements {
+                let (repo, path) = split_repo(s, if e.path.starts_with("${s.root}/") { e.path[s.root.len() + 1..e.path.len()].clone() } else { joined(rel, e.path) }, "")
+                pressed_row(mut v, "e-${e.path}", "Open ${e.name}", false, 28.0, 6.0, t, if e.kind is .Dir { act(.ToIde, repo) } else { act(.Hit, "$repo\n$path\n0") }) { mut v =>
+                    hero.hero_icon(mut v, "icon", file_icon(e.name, e.kind is .Dir), 15.0, t.muted, "")
+                    hero.text(mut v, "name", e.name, t, hero.Text { size: 13.0, width: .Fill })
+                }
+            } } }
+        }
+    }
+}
+
+pub fn pads(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let q = s.field(.Pads).trim().lower()
+    let list = [p.clone() for p in s.pads if q == "" || p.display_name.lower().contains(q) || p.canonical_name.contains(q) || p.tags.any({ x => x.lower().contains(q) })]
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("list", ui.Box { w: .Fixed(280.0), h: .Fill, pad: all(10.0), gap: 4.0 }) { mut v =>
+            v.row("do", ui.Box { gap: 6.0, align: .Center }) { mut v => find(s, .Pads, "Filter pads…", .Fill, mut v); hero.button(mut v, "new", "New scratchpad", t, hero.Button { size: .Sm, radius: .Md, icon: .Some(.Plus), icon_only: true }, ask(.NewPad, "")) }
+            if list.len() == 0 { v.row("none", ui.Box { pad: all(8.0) }) { mut v => quiet(mut v, "text", "No scratchpad here.", t) } }
+            for p in list { pressed_row(mut v, "pad-${p.canonical_name}", "Scratchpad ${p.display_name}", s.pad == p.canonical_name, 48.0, 10.0, t, act(.Pad, p.canonical_name)) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+                hero.text(mut v, "name", short(p.display_name, 32), t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fill })
+                quiet(mut v, "about", "${count_of(p.file_count, "file", "files")} · ${size_text(p.size)} · ${ago(p.modified.secs, s.now)}", t)
+            } } }
+        }
+        edge("e1", t, mut v)
+        let one: Option<workbench.scratchpad.ScratchpadEntry> = .None
+        for p in s.pads { if p.canonical_name == s.pad { one = .Some(p.clone()) } }
+        let .Some(p) = one else { nothing(mut v, .Clipboard, "A place for loose work", "Choose a scratchpad, or make a new one.", t); return }
+        v.scroll("files", ui.Box { w: .Fixed(250.0), h: .Fill, pad: all(10.0), gap: 2.0 }) { mut v =>
+            v.row("head", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+                strong(mut v, "name", p.display_name, t)
+                icon_button(mut v, "edit", "Edit the scratchpad", .Pencil, t, ask(.EditPad, p.canonical_name))
+                icon_button(mut v, "drop", "Delete the scratchpad", .Trash2, t, ask(.DropPad, p.canonical_name))
+            }
+            if p.description != "" { quiet(mut v, "about", p.description, t) }
+            if p.tags.len() > 0 { v.row("tags", ui.Box { gap: 4.0, pad: sides(0.0, 4.0) }) { mut v => for g in p.tags { hero.chip(mut v, "tag-$g", g, t, hero.Chip { color: .Accent, size: .Sm }) } } }
+            if s.pad_at != "" { pressed_row(mut v, "up", "Up", false, 28.0, 6.0, t, act(.PadUp, "")) { mut v => icon(mut v, "icon", .CornerDownLeft, t.muted); quiet(mut v, "text", s.pad_at, t) } }
+            if s.pad_files.len() == 0 { quiet(mut v, "none", "It is empty.", t) }
+            for e in s.pad_files { pressed_row(mut v, "e-${e.path}", "Open ${e.path}", s.view is .Some(x) && x.path == e.path, 28.0, 6.0, t, act(.PadFile, e.path)) { mut v =>
+                hero.hero_icon(mut v, "icon", file_icon(e.name, e.kind is .Dir), 15.0, if e.kind is .Dir { hue(t, .Folder) } else { t.muted }, "")
+                hero.text(mut v, "name", short(e.name, 28), t, hero.Text { size: 13.0, width: .Fill })
+            } }
+        }
+        edge("e2", t, mut v)
+        v.col("file", ui.Box { w: .Fill, h: .Fill }) { mut v => if s.view is .Some(x) { file_view(x, x.path, false, t, mut v) } else { nothing(mut v, .FileText, "No file is open", "Choose one at the left.", t) } }
+    }
+}
+
+pub fn dav(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, "What other programs can open as a folder", t) { mut v => pick(s, .DavKind, "What", 170.0, mut v); find(s, .Dav, "Filter…", .Fixed(200.0), mut v) }
+    hero.alert(mut v, "from", t, hero.Alert { title: "hero_code serves these folders", description: "This program lists them. The WebDAV server itself still runs in hero_code.", color: .Accent }, .None)
+    if s.conflicts.len() > 0 { framed(mut v, "conflicts", t) { mut v =>
+        head(mut v, "head", t) { mut v => icon(mut v, "icon", .TriangleAlert, t.warning); strong(mut v, "text", count_of(s.conflicts.len(), "conflict", "conflicts"), t) }
+        for i in 0..std.num.min(s.conflicts.len(), 30) { let c = s.conflicts[i]; line_under(mut v, "line$i", t); v.col("c$i", ui.Box { pad: sides(16.0, 8.0), gap: 2.0 }) { mut v => plain(mut v, "name", "${c.name} (${c.r#type})", t); quiet(mut v, "what", if c.message == "" { std.text.join(c.paths, ", ") } else { c.message }, t) } }
+        if s.conflicts.len() > 30 { v.row("more", ui.Box { pad: sides(16.0, 8.0) }) { mut v => quiet(mut v, "text", "And ${s.conflicts.len() - 30} more.", t) } }
+    } }
+    let q = s.field(.Dav).trim().lower()
+    let list = [x.clone() for x in s.dav if q == "" || x.name.lower().contains(q)]
+    framed(mut v, "list", t) { mut v =>
+        head(mut v, "head", t) { mut v => strong(mut v, "n", count_of(list.len(), "folder", "folders"), t) }
+        for i in 0..list.len() { let x = list[i]; line_under(mut v, "line$i", t); v.row("d$i", ui.Box { h: .Fixed(38.0), gap: 10.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v =>
+            icon(mut v, "icon", .Folder, hue(t, .Folder))
+            hero.text(mut v, "name", x.name, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fixed(260.0) })
+            mono(mut v, "path", x.path, t.muted, .Fill, t)
+            icon_button(mut v, "copy", "Copy the path of ${x.name}", .Copy, t, act(.CopyText, x.path))
+        } }
+    }
+}
+
+pub fn schemas(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let .Some(found) = s.schemas else { return }
+    let q = s.field(.Schemas).trim().lower()
+    let list = [d.clone() for d in found.domains if q == "" || d.domain.lower().contains(q) || d.repo.lower().contains(q)]
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("list", ui.Box { w: .Fixed(320.0), h: .Fill, pad: all(10.0), gap: 2.0 }) { mut v =>
+            find(s, .Schemas, "Filter schemas…", .Fill, mut v)
+            v.row("sum", ui.Box { pad: sides(8.0, 6.0) }) { mut v => quiet(mut v, "text", "${count_of(list.len(), "domain", "domains")} in ${count_of(found.repos.len(), "repository", "repositories")}", t) }
+            for i in 0..list.len() {
+                let d = list[i]
+                if i == 0 || list[i - 1].repo != d.repo { v.row("repo-${d.repo}", ui.Box { pad: ui.Insets { left: 6.0, right: 0.0, top: 10.0, bottom: 2.0 } }) { mut v => hero.text(mut v, "text", d.repo, t, hero.Text { size: 12.5, face: ui.FACE_SEMIBOLD, muted: true, width: .Fill }) } }
+                pressed_row(mut v, "d-${d.domain_dir}", "Schema ${d.domain} of ${d.repo}", s.domain == d.domain_dir, 28.0, 8.0, t, act(.Schema, d.domain_dir)) { mut v =>
+                    icon(mut v, "icon", .Database, t.muted)
+                    hero.text(mut v, "name", d.domain, t, hero.Text { size: 13.0, width: .Fill })
+                    if d.files > 1 { note(mut v, "n", "${d.files} files", t) }
+                }
+            }
+        }
+        edge("e", t, mut v)
+        let .Some(o) = s.symbols else { nothing(mut v, .Database, "What the services say", "Choose a domain to see its types and methods.", t); return }
+        v.col("right", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.row("files", ui.Box { h: .Fixed(46.0), gap: 6.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+                hero.toggle_button(mut v, "outline", "Outline", s.view is .None, t, hero.Button { size: .Sm, radius: .Md, icon: .Some(.List) }, act(.Schema, ""))
+                for f in o.files { hero.toggle_button(mut v, "f-$f", name_of(f), s.view is .Some(x) && x.path == f, t, hero.Button { size: .Sm, radius: .Md, icon: .Some(.FileCode) }, act(.Schema, f)) }
+            }
+            line_under(mut v, "files-line", t)
+            if s.view is .Some(x) {
+                if x.wrong.len() > 0 { v.col("wrong", ui.Box { gap: 6.0, pad: all(12.0) }) { mut v => for i in 0..std.num.min(x.wrong.len(), 6) { let w = x.wrong[i]; hero.alert(mut v, "w$i", t, hero.Alert { title: "Line ${w.line}: ${w.message}", color: if w.severity is .Error { .Danger } else { .Warning } }, .None) } } }
+                file_view(x, x.path, false, t, mut v)
+                return
+            }
+            v.scroll("symbols", ui.Box { h: .Fill, pad: all(16.0), gap: 8.0 }) { mut v =>
+                for i in 0..o.symbols.len() {
+                    let y = o.symbols[i]
+                    v.row("y$i", ui.Box { gap: 10.0, align: .Start, pad: sides(0.0, 3.0) }) { mut v =>
+                        v.row("kind", ui.Box { w: .Fixed(84.0) }) { mut v => hero.chip(mut v, "text", kind_word(y.kind), t, hero.Chip { color: match y.kind { .Method => .Accent, .Service => .Success, .Enum | .TypedEnum => .Warning, _ => .Default }, size: .Sm }) }
+                        v.col("in", ui.Box { w: .Fill, gap: 2.0 }) { mut v =>
+                            mono(mut v, "sign", if y.signature == "" { y.name } else { y.signature }, t.foreground, .Fill, t)
+                            if y.doc != "" { quiet(mut v, "doc", y.doc, t) }
+                            if y.fields.len() > 0 && y.signature == "" { quiet(mut v, "fields", std.text.join([f.name.clone() for f in y.fields], ", "), t) }
+                        }
+                        note(mut v, "line", "${y.line}", t)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn kind_word(k: workbench.oschema.SymbolKind) -> str { match k { .Struct => "struct", .Enum | .TypedEnum => "enum", .Alias => "alias", .Service => "service", .Method => "method", .Builtin => "built in" } }

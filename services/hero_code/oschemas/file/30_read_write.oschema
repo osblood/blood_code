@@ -1,0 +1,13 @@
+# hero_code.file — file_read & file_write
+
+FileReadResult = {
+  path:    str
+  content: str
+  engine?: str  # reserved; currently None
+}
+
+FileWriteRequest = {
+  path:    str       # rel: root (creates missing parents; no "..")
+  content: str       # full text; replaces existing
+  root?:   FileRoot  # ?=code root
+}

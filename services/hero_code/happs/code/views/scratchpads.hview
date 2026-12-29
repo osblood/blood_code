@@ -1,0 +1,206 @@
+# Scratchpads (CODE-EDIT-S02): every scratchpad with its tags, size and last
+# change, and every live share link with Revoke. Find, tag and tab are in the
+# address (UI-R02); a row opens the pad, its menu holds the rest
+# (CODE-PAD-R01..R07, R15..R19, R25).
+view scratchpads "Scratchpads"
+
+import "widgets/frame"
+import "widgets/pads"
+import "widgets/know"
+
+use hero_code.scratchpad
+
+state q: string = "" route
+state tag: string = "" route
+state tab: string = "pads" route
+
+state adding: bool = false
+state title: string = ""
+state description: string = ""
+state create_error: string = ""
+state editing: string = ""
+state e_title: string = ""
+state e_description: string = ""
+state e_tags: [string] = []
+state agent: bool = false
+
+query pads = hero_code.scratchpad.list()
+    remote
+query shares = hero_code.scratchpad.share_list()
+    remote
+
+# The canonical folder name, as hero_code derives it (scratchpad.mcp
+# namefix): lowercase, a-z 0-9 and _, runs of anything else one _.
+fn canon(s: string) -> string = s.lowerAscii().split("").map(ch, ch.matches("^[a-z0-9]$") ? ch : "_").join("").split("_").filter(p, p != "").join("_")
+
+let node = ui.node == "" ? "local" : ui.node
+let all = pads.?value.orValue([])
+let word = q.trim().lowerAscii()
+let rows = all.filter(p, (word == "" || p.canonical_name.lowerAscii().contains(word) || p.display_name.lowerAscii().contains(word) || p.description.lowerAscii().contains(word)) && (tag == "" || tag in p.tags))
+let tags = all.map(p, p.tags).flatten().distinct().sort()
+let share_n = shares.?value.orValue([]).size()
+let new_name = canon(title)
+let scanned = all.map(p, p.scanned).sort().last().orValue(0)
+
+# The agent information (root, naming rule, addresses): scratchpad.mcp is
+# typed as a write in the contract, so it is asked for on demand.
+action agent_info = call hero_code.scratchpad.mcp()
+    remote
+    on ok: set agent = true
+    on err: toast error err.message
+
+action rescan = call hero_code.scratchpad.scan()
+    remote
+    on ok
+        toast ok ("Rescanned: " + string(result.size()) + " scratchpads")
+        reload pads
+    on err: toast error err.message
+
+action create = call hero_code.scratchpad.create(input={display_name=title.trim(), name=new_name})
+    remote
+    on ok
+        set adding = false
+        set title = ""
+        set create_error = ""
+        toast ok ("Created " + result.canonical_name)
+        reload pads
+        go scratchpad(name=result.canonical_name)
+    on err: set create_error = err.message
+
+action describe(name: string, display: string, text: string) = call hero_code.scratchpad.update(input={name=name, display_name=display, description=text})
+    remote
+    on ok: reload pads
+    on err: toast error err.message
+
+action retag(name: string, list: [string]) = call hero_code.scratchpad.tag_set(input={name=name, tags=list})
+    remote
+    on ok
+        set editing = ""
+        toast ok ("Saved " + name)
+        reload pads
+    on err: toast error err.message
+
+action remove(name: string, files: int) = call hero_code.scratchpad.delete(name=name)
+    remote
+    confirm {title="Delete the scratchpad " + name + "?", effect="Its " + string(files) + " files are deleted from disk. This cannot be undone.", object=[["Scratchpad", name], ["Files", string(files)]], verb="Delete", type=name}
+    on ok
+        toast ok ("Deleted " + name)
+        reload pads
+    on err: toast error err.message
+
+let root = agent_info.?result.?scratchpads_root.orValue("~/hero/var/scratchpads")
+
+CodeFrame "scratchpads" count=all.size()
+    PageHead "Scratchpads" sub=(string(all.size()) + " scratchpads · " + root)
+        Button "Agent info" disabled=agent_info.running
+            on click: agent_info()
+        Button "Rescan" icon="refresh" disabled=rescan.running
+            on click: rescan()
+        Button "New scratchpad" tone=primary
+            on click
+                set create_error = ""
+                set adding = true
+    KnowTabs tabs=[{label="Scratchpads " + string(all.size()), to="pads"}, {label="Shares " + string(share_n), to="shares"}] on=tab
+        on pick: set tab = to
+    if tab != "shares"
+        Column gap=3
+            Row gap=2 align=center wrap=true
+                TextInput value<=>q placeholder="Find a scratchpad" label="Find a scratchpad"
+                Select ([""] + tags) labels=(["Tag: any"] + tags.map(t, "Tag: " + t)) value<=>tag
+                if q != "" || tag != ""
+                    Button "Clear filters" size=sm
+                        on click
+                            set q = ""
+                            set tag = ""
+            LoadError of=pads method="hero_code.scratchpad.list" retry=true
+                on retry: reload pads
+            if pads.loading && !pads.?value.hasValue()
+                Skeleton rows=6
+            elif pads.?error.hasValue() && !pads.?value.hasValue()
+                EmptyState "The scratchpads could not be listed: see the error above."
+            else
+                Table rows as p key=p.canonical_name search=false
+                    on select: go scratchpad(name=key)
+                    Col "Name" by=p.display_name
+                        Column gap=0
+                            El p.display_name tag="b"
+                            Text p.canonical_name tone=mut size=12 mono=true
+                            if p.description != ""
+                                Text p.description tone=mut size=12
+                    Col "Tags" sort=false
+                        TagList p.tags
+                    Col "Files" width="70px" by=p.file_count align=right
+                        Text (string(p.file_count) + (p.truncated ? "+" : ""))
+                    Col "Size" width="90px" by=p.size align=right
+                        Size p.size
+                    Col "Changed" width="110px" by=p.modified
+                        Ago p.modified
+                    Col "Has" width="120px" sort=false
+                        Row gap=1
+                            if p.has_readme
+                                Pill "README"
+                            if p.has_index_html
+                                Pill "site" tone=info
+                    Col "" width="60px" sort=false
+                        MenuButton "⋯" size=sm title=("Actions for " + p.canonical_name)
+                            menu
+                                MenuItem "Open"
+                                    on click: go scratchpad(name=p.canonical_name)
+                                MenuItem "Copy WebDAV address"
+                                    on click
+                                        copy ("/" + node + "/hero_code/webdav/scratch/" + p.canonical_name + "/")
+                                        toast ("Copied the WebDAV address of " + p.canonical_name)
+                                MenuItem "Download"
+                                    on click: browse ("/" + node + "/hero_code/scratchpads/" + p.canonical_name + "/download")
+                                MenuItem "Edit…"
+                                    on click
+                                        set e_title = p.display_name
+                                        set e_description = p.description
+                                        set e_tags = p.tags
+                                        set editing = p.canonical_name
+                                MenuSeparator
+                                MenuItem "Delete…" tone=danger
+                                    on click: remove(name=p.canonical_name, files=p.file_count)
+                    empty
+                        if q != "" || tag != ""
+                            EmptyState "No scratchpad matches"
+                        else
+                            EmptyState "No scratchpad yet. Agents and people write notes, drafts and small sites here."
+    else
+        PadShares shares=shares.?value.orValue([]) of=shares
+            on changed: reload shares
+            on retry: reload shares
+    Modal "New scratchpad" open=adding
+        on close: set adding = false
+        Column gap=3
+            Field "Name" hint="Shown as written"
+                TextInput value<=>title placeholder="Research notes"
+            Field "Folder" hint="The folder name it gets, derived from the name"
+                Text (new_name == "" ? "—" : root + "/" + new_name) mono=true tone=mut
+            if create_error != ""
+                Alert create_error title="hero_code refused it (scratchpad.create)" tone=danger
+        slot actions
+            Button "Cancel"
+                on click: set adding = false
+            Button "Create" tone=primary disabled=(new_name == "" || create.running)
+                on click: create()
+    Modal ("Edit " + editing) open=(editing != "")
+        on close: set editing = ""
+        Column gap=3
+            Field "Display name" hint=("The folder stays " + editing)
+                TextInput value<=>e_title
+            Field "Description"
+                TextInput value<=>e_description placeholder="What this pad holds"
+            Field "Tags"
+                TagInput value<=>e_tags placeholder="Add a tag"
+        slot actions
+            Button "Cancel"
+                on click: set editing = ""
+            Button "Save" tone=primary disabled=(describe.running || retag.running)
+                on click
+                    describe(name=editing, display=e_title.trim(), text=e_description.trim())
+                    retag(name=editing, list=e_tags)
+    Modal "Agent information" open=agent width=640
+        on close: set agent = false
+        Column gap=2
+            KeyValue [["Root", root], ["Naming", agent_info.?result.?namefix.orValue("")], ["Raw file", "/" + node + "/hero_code" + agent_info.?result.?raw_url_pattern.orValue("")], ["Site", "/" + node + "/hero_code" + agent_info.?result.?site_url_pattern.orValue("")], ["Download", "/" + node + "/hero_code" + agent_info.?result.?download_url_pattern.orValue("")], ["List call", agent_info.?result.?list_rpc.orValue("")], ["Resolve call", agent_info.?result.?resolve_rpc.orValue("")]]

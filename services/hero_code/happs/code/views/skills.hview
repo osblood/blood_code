@@ -1,0 +1,294 @@
+# Skills (CODE-AGENT-S01): every skill of every skills collection, one
+# skills.list loaded whole (UI-R04: ~120 rows) and filtered here by text, tag,
+# technology and collection, all in the address. Checked skills save as a
+# named selection; the Selections tab loads, updates, renames and deletes
+# them. Validate shows the issues in a drawer; Sync commits and pushes
+# hero_skills after a confirmation naming the branch and the changed files.
+# The count and branch are in the head: nothing polls for a badge (UI-R05).
+view skills "Skills"
+
+import "widgets/frame"
+import "widgets/agents"
+
+use hero_code.skills
+use hero_code.code
+use hero_code.repo
+use hero_system_sal.git
+
+state tab: string = "skills" route
+state q: string = "" route
+state tag: string = "" route
+state tech: string = "" route
+state collection: string = "" route
+
+state sel: [string] = []
+state checking: bool = false
+state issues: [string] = []
+state checked_ok: bool = false
+state synced: string = ""
+state sync_ok: bool = false
+state branches_open: bool = false
+# The selection dialog: new, rename or update.
+state saving: bool = false
+state s_sid: string = ""
+state s_name: string = ""
+state s_description: string = ""
+state s_names: [string] = []
+state s_error: string = ""
+
+query sk = hero_code.skills.list(force=false)
+    remote
+query sels = hero_code.skills.skills_selection_list_full()
+    remote
+# The changed files of hero_skills, for the Sync confirmation.
+query pending = hero_system_sal.git.status(input={at={path=sk.?value.?repo_path.orValue("")}})
+    when sk.?value.?repo_path.orValue("") != ""
+    remote
+# The branch dialog (CODE-SKILL-T16): local branches and the forge's.
+query clones = hero_code.code.list(input={force=false})
+    when branches_open
+    remote
+query local_branches = hero_system_sal.git.branch_list(input={at={path=sk.?value.?repo_path.orValue("")}})
+    when branches_open && sk.?value.?repo_path.orValue("") != ""
+    remote
+let repo_path = sk.?value.?repo_path.orValue("")
+let full_name = clones.?value.?repos.orValue([]).filter(r, r.path == repo_path || r.?local_path.orValue("") == repo_path).map(r, r.?full_name.orValue("")).first().orValue("")
+query forge_branches = hero_code.repo.branches(full_name=full_name)
+    when branches_open && full_name != ""
+    remote
+
+fn uniq(xs: [string]) -> [string] = lists.range(size(xs)).filter(i, !(xs.slice(i, i + 1).first().orValue("") in xs.slice(0, i))).map(i, xs.slice(i, i + 1).first().orValue(""))
+
+let rows = sk.?value.?skills.orValue([])
+let names = rows.map(s, s.name)
+let branch = sk.?value.?branch.orValue("")
+let word = q.trim().lowerAscii()
+let tag_names = uniq(rows.map(s, s.?tags.orValue([])).flatten().sortBy(t, t))
+let tech_names = uniq(rows.map(s, s.?technology.orValue([])).flatten().sortBy(t, t))
+let coll_names = uniq(rows.map(s, s.?collection.orValue("")).sortBy(c, c)).filter(c, c != "")
+let listed = rows.filter(s, (word == "" || s.name.lowerAscii().contains(word) || s.?description.orValue("").lowerAscii().contains(word)) && (tag == "" || tag in s.?tags.orValue([])) && (tech == "" || tech in s.?technology.orValue([])) && (collection == "" || s.?collection.orValue("") == collection))
+let has_filter = word != "" || tag != "" || tech != "" || collection != ""
+let saved = sels.?value.orValue([]).sortBy(x, x.name)
+let changed = pending.?value.?entries.orValue([]).map(e, e.path)
+
+action rescan = call hero_code.skills.list(force=true)
+    remote
+    on ok
+        reload sk
+        toast ok ("Read " + string(result.?skills.orValue([]).size()) + " skills from disk")
+    on err: toast error ("skills.list: " + err.message)
+
+action validate = call hero_code.skills.validate()
+    remote
+    on ok
+        set issues = result.?issues.orValue([])
+        set checked_ok = result.?ok.orValue(false)
+        set checking = true
+    on err: toast error ("skills.validate: " + err.message)
+
+action sync = call hero_code.skills.sync()
+    remote
+    confirm {title="Commit and push hero_skills?", effect=(size(changed) == 0 ? "hero_skills has no change to commit; Sync pulls and pushes it." : "Every change below is committed on " + branch + " and pushed to the forge: " + lists.range(size(changed)).filter(i, i < 8).map(i, changed.slice(i, i + 1).first().orValue("")).join(", ") + (size(changed) > 8 ? " and " + string(size(changed) - 8) + " more." : ".")), object=[["Repository", repo_path], ["Branch", branch], ["Changed files", string(size(changed))]], verb="Commit and push", tone="primary"}
+    on ok
+        set synced = result.?log.orValue("")
+        set sync_ok = result.?ok.orValue(false)
+        if result.?ok.orValue(false): toast ok "hero_skills committed and pushed"
+        if !result.?ok.orValue(false): toast error "The sync failed: its log is on the screen"
+        reload pending
+    on err: toast error ("skills.sync: " + err.message)
+
+action checkout = call hero_code.skills.checkout(branch="")
+    remote
+    on ok
+        toast ok ("hero_skills checked out at " + result.?path.orValue(""))
+        rescan()
+    on err: toast error ("skills.checkout: " + err.message)
+
+action put_selection = call hero_code.skills.skills_selection_set(data={name=s_name.trim(), description=s_description.trim(), skill_names=s_names})
+    remote
+    on ok
+        set saving = false
+        toast ok ("Selection " + s_name.trim() + " saved with " + string(size(s_names)) + " skills") action "Show the selections": set tab = "selections"
+        reload sels
+    on err: set s_error = err.message
+
+action update_selection = call hero_code.skills.skills_selection_set(data={sid=saved.filter(r, string(r.?sid.orValue("0000")) == s_sid).map(r, r.?sid.orValue("0000")).first().orValue("0000"), name=s_name.trim(), description=s_description.trim(), skill_names=s_names})
+    remote
+    on ok
+        set saving = false
+        toast ok ("Selection " + s_name.trim() + " saved with " + string(size(s_names)) + " skills") action "Show the selections": set tab = "selections"
+        reload sels
+    on err: set s_error = err.message
+
+action drop_selection(sid: string, name: string) = call hero_code.skills.skills_selection_delete(sid=sid)
+    remote
+    confirm {title="Delete the selection " + name + "?", effect="The named set goes; the skills themselves stay. This cannot be undone.", object=[["Selection", name]], verb="Delete"}
+    on ok
+        toast ok ("Deleted the selection " + name)
+        reload sels
+    on err: toast error ("skills_selection_delete: " + err.message)
+
+CodeFrame "skills" count=(sk.?value.hasValue() ? rows.size() : -1)
+    PageHead "Skills" sub=(sk.?value.hasValue() ? string(rows.size()) + " skills · " + (sk.?value.?repo_present.orValue(false) ? "hero_skills on " + branch + " · " + repo_path : "hero_skills is not checked out") : "Reading the skills…")
+        Button ("Branch: " + (branch != "" ? branch : "none")) label="hero_skills branches"
+            on click: set branches_open = true
+        Button "Rescan" disabled=rescan.running
+            on click: rescan()
+        Button "Validate" disabled=validate.running
+            on click: validate()
+        Button "Sync…" tone=primary disabled=(sync.running || !sk.?value.?repo_present.orValue(false))
+            on click: sync()
+    if sk.?value.hasValue() && !sk.?value.?repo_present.orValue(true)
+        Banner "hero_skills is not checked out: only the other skills collections are listed. Check it out to edit and sync it." tone=warning action="Check out"
+            on action: checkout()
+    if validate.running
+        Alert "Validating every skill (skills.validate)…" tone=info
+    if sync.running
+        Alert "Committing and pushing hero_skills (skills.sync)…" tone=info
+    if synced != ""
+        Card ((sync_ok ? "Sync done" : "Sync failed") + " · its log")
+            TermOutput synced
+            Button "Close" size=sm
+                on click: set synced = ""
+    LoadError of=sk method="hero_code.skills.list" title="The skills could not be listed" retry=true
+        on retry: reload sk
+    if sk.loading && !sk.?value.hasValue()
+        Skeleton rows=8
+    elif !sk.?value.hasValue()
+        EmptyState "The skills could not be listed: see the error above."
+    else
+        Tabs value<=>tab
+            Tab ("Skills " + string(rows.size())) value="skills"
+                Column gap=3
+                    Row gap=2 align=center wrap=true
+                        TextInput value<=>q placeholder="Find a skill" label="Find a skill"
+                        Select ([""] + tag_names) labels=(["Tag: all"] + tag_names.map(t, "Tag: " + t)) value<=>tag width="150px"
+                        Select ([""] + tech_names) labels=(["Technology: all"] + tech_names.map(t, "Technology: " + t)) value<=>tech width="190px"
+                        Select ([""] + coll_names) labels=(["Collection: all"] + coll_names.map(t, "Collection: " + t)) value<=>collection width="190px"
+                        if has_filter
+                            Button "Clear filters" size=sm
+                                on click
+                                    set q = ""
+                                    set tag = ""
+                                    set tech = ""
+                                    set collection = ""
+                    Text (string(listed.size()) + " of " + string(rows.size()) + " skills" + (size(sel) > 0 ? " · " + string(size(sel)) + " checked: " + sel.join(", ") : "")) tone=mut size=12
+                    Table listed as s key=s.name search=false page_size=50 multi=true selection<=>sel
+                        on select: go skill(name=key)
+                        Col "Skill" by=s.name
+                            Column gap=0
+                                El s.name tag="b" title=s.name
+                                Text s.?description.orValue("") tone=mut size=12
+                        Col "Tags" width="200px" sort=false
+                            TagList s.?tags.orValue([])
+                        Col "Technology" width="160px" by=s.?technology.orValue([]).join(", ")
+                            Text s.?technology.orValue([]).join(", ") tone=mut
+                        Col "Collection" width="150px" by=s.?collection.orValue("")
+                            Text s.?collection.orValue("") tone=mut
+                        BulkAction "Save as selection…" once=true
+                            on run
+                                set s_sid = ""
+                                set s_name = ""
+                                set s_description = ""
+                                set s_names = keys
+                                set s_error = ""
+                                set saving = true
+                        empty
+                            if has_filter
+                                EmptyState "No skill matches these filters"
+                            else
+                                EmptyState "No skill found: no skills collection under the code root"
+            Tab ("Selections " + string(saved.size())) value="selections"
+                Column gap=3
+                    LoadError error=sels.?error.orValue({message="", code=0}) method="hero_code.skills.skills_selection_list_full" title="The selections could not be listed" retry=true of=sels
+                        on retry: reload sels
+                    for x in saved key x.name max 200
+                        Card
+                            Row gap=3 align=center wrap=true
+                                Column gap=1 grow=1
+                                    El x.name tag="b"
+                                    Text (string(size(x.?skill_names.orValue([]))) + " skills: " + x.?skill_names.orValue([]).join(", ")) tone=mut size=12
+                                    if x.?description.orValue("") != ""
+                                        Text x.?description.orValue("") size=12
+                                    if x.?skill_names.orValue([]).exists(n, !(n in names))
+                                        Text ("No longer exist: " + x.?skill_names.orValue([]).filter(n, !(n in names)).join(", ")) tone=warn size=12
+                                Button "Load" size=sm
+                                    on click
+                                        set sel = x.?skill_names.orValue([]).filter(n, n in names)
+                                        set q = ""
+                                        set tag = ""
+                                        set tech = ""
+                                        set collection = ""
+                                        set tab = "skills"
+                                        toast ("Loaded " + x.name + ": " + string(size(x.?skill_names.orValue([]).filter(n, n in names))) + " skills checked")
+                                Button ("Update with " + string(size(sel)) + " checked") size=sm disabled=(size(sel) == 0)
+                                    on click
+                                        set s_sid = string(x.?sid.orValue("0000"))
+                                        set s_name = x.name
+                                        set s_description = x.?description.orValue("")
+                                        set s_names = sel
+                                        set s_error = ""
+                                        set saving = true
+                                Button "Rename…" size=sm
+                                    on click
+                                        set s_sid = string(x.?sid.orValue("0000"))
+                                        set s_name = x.name
+                                        set s_description = x.?description.orValue("")
+                                        set s_names = x.?skill_names.orValue([])
+                                        set s_error = ""
+                                        set saving = true
+                                Button "Delete…" size=sm tone=danger
+                                    on click: drop_selection(sid=string(x.?sid.orValue("0000")), name=x.name)
+                    empty
+                        EmptyState "No selection yet. Check skills on the Skills tab, then press Save as selection… in the bar under the list: a selection is a named set an agent can be started with."
+    Drawer "Validation" open=checking width=560
+        on close: set checking = false
+        Column gap=3
+            if checked_ok && size(issues) == 0
+                Alert "No problems found" tone=success
+            else
+                Text (string(size(issues)) + " issues") weight=bold
+                for i in issues key i max 500
+                    Text i mono=true size=12
+            Note "Fixable issues are fixed with lab skills fix in the hero_skills checkout; this screen only reports them."
+    Modal (s_sid == "" ? "Save as a selection" : "Selection " + s_name) open=saving width=520
+        on close: set saving = false
+        Form gap=3
+            Text (string(size(s_names)) + " skills: " + s_names.join(", ")) tone=mut size=12
+            Field "Name"
+                TextInput value<=>s_name placeholder="my_agent_skills" label="Selection name"
+            Field "Description"
+                TextInput value<=>s_description placeholder="What an agent started with it does" label="Selection description"
+            if s_error != ""
+                LoadError text=s_error title="Could not save the selection" method="hero_code.skills.skills_selection_set"
+        slot actions
+            Button "Cancel"
+                on click: set saving = false
+            Button "Save selection" tone=primary disabled=(s_name.trim() == "" || put_selection.running || update_selection.running)
+                on click
+                    if s_sid == "": put_selection()
+                    if s_sid != "": update_selection()
+    Modal "Branches of hero_skills" open=branches_open width=520
+        on close: set branches_open = false
+        Column gap=3
+            Text ("Checked out here: " + branch + " · on the forge: " + (full_name != "" ? full_name : "…")) tone=mut
+            LoadError error=forge_branches.?error.orValue({message="", code=0}) method="hero_code.repo.branches" title="The forge's branches could not be read"
+            if forge_branches.loading || clones.loading
+                Skeleton rows=4
+            for b in uniq(local_branches.?value.orValue([]).filter(x, !x.?remote.orValue(false)).map(x, x.name) + forge_branches.?value.?branches.orValue([])) key b max 100
+                Row gap=2 align=center
+                    El b tag="code" style="flex:1"
+                    if b == branch
+                        Pill "current here" tone=primary
+                    if b == forge_branches.?value.?default.orValue("")
+                        Pill "default on the forge" tone=info
+                    if b in forge_branches.?value.?branches.orValue([]) && !(b in local_branches.?value.orValue([]).map(x, x.name))
+                        Text "forge only" tone=faint size=12
+                    if !(b in forge_branches.?value.?branches.orValue([])) && forge_branches.?value.hasValue()
+                        Text "local only" tone=faint size=12
+            Note "Switching and creating branches of hero_skills is done on its Repository screen."
+        slot actions
+            Button "Open hero_skills"
+                on click: go repo(name="hero_skills")
+            Button "Close" tone=primary
+                on click: set branches_open = false

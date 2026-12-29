@@ -1,0 +1,8 @@
+/// `skill_book`: skills on disk: a Markdown file, with a TOML file of the same name beside it that says what it is for.
+Package {
+    name: "skill_book"
+    deps: [
+        Dep { name: "code_tree" },
+        Dep { name: "toml", source: .Blood },
+    ]
+}

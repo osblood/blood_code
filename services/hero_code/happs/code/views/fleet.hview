@@ -1,0 +1,111 @@
+# Fleet build (CODE-BUILD-S02): one build on the build fleet, by its id in
+# the address, from queued to done: the steps, the builder's report, the log
+# (followed while it runs), and the thing to do with a green build: install
+# its binaries here, after asking. Releases are the build farm's: it publishes
+# the final build of every pushed base-branch commit.
+view fleet "Fleet build"
+
+import "widgets/frame"
+import "widgets/code"
+import "widgets/repos"
+
+use hero_code.build_flow
+
+state run: string = "" route
+state part: string = "" route
+
+state installing: bool = false
+state dest: string = ""
+state installed: [{name: string, path: string, platform: string}] = []
+
+query st = hero_code.build_flow.run_status(id=run)
+    remote
+    when run != ""
+query log = hero_code.build_flow.run_logs(input={id=run, lines=400, part=part})
+    remote
+    when run != ""
+
+let state = string(st.?value.?state.orValue("queued"))
+let live = state in ["queued", "running"]
+let retried = st.?value.?retry.?ran.orValue(false)
+let split = st.?value.?split.?ran.orValue(false)
+let failed_step = st.?value.?failed_step.orValue("")
+let steps = ["Queued", "Resolved", "Building", "Retry", "Done"]
+let current = state == "queued" ? 0 : state == "running" ? (retried ? 3 : 2) : 5
+let source = st.?value.?source.orValue("git")
+let dirty = st.?value.?dirty.orValue(false)
+let short = run.size() > 8 ? run.substring(0, 8) : run
+
+every 5s
+    if live: reload st
+    if live: reload log
+
+action install = call hero_code.build_flow.artifacts_install(input={id=run, dest_dir=dest.trim()})
+    remote
+    on ok
+        set installing = false
+        set installed = result.map(a, {name=a.name, path=a.path, platform=a.platform})
+        toast ok ("Installed " + string(result.size()) + " binaries of build " + short)
+    on err: toast error ("Install failed (build_flow.artifacts_install): " + err.message)
+
+
+CodeFrame "fleet" crumbs=[{label="Builds", to="builds"}, {label="Fleet builds", to="builds?tab=fleet"}, {label=short, to=""}]
+    PageHead ((st.?value.?repo.orValue("") != "" ? st.?value.?repo.orValue("") : "Build " + short) + " on the fleet") sub=("Build " + short + " · " + source + " · commit " + st.?value.?commit.orValue("").substring(0, st.?value.?commit.orValue("").size() < 7 ? st.?value.?commit.orValue("").size() : 7) + " on " + st.?value.?branch.orValue("") + " · builder " + st.?value.?builder.orValue("not chosen yet"))
+        if st.?value.hasValue()
+            JobWord state
+            Button "Install binaries…" disabled=(state != "succeeded")
+                on click: set installing = true
+    if run == ""
+        EmptyState "No build chosen: pick one on Builds, Fleet builds" icon="play"
+    elif st.?error.hasValue() && !st.?value.hasValue()
+        Banner ("No fleet build " + run + " on " + (ui.node == "" ? "local" : ui.node) + ": " + st.?error.?message.orValue("")) tone=warning action="Back to Builds"
+            on action: go builds(tab="fleet")
+    elif st.loading && !st.?value.hasValue()
+        Skeleton rows=8
+    else
+        Steps steps current=current
+        if state == "failed"
+            Alert ("Failed at " + (failed_step == "" ? "an unnamed step" : failed_step) + (st.?value.?error.orValue("") != "" ? ": " + st.?value.?error.orValue("") : "")) tone=danger
+        Grid columns=2 gap=4
+            Card "Report"
+                KeyValue [["Started", st.?value.?started_at.orValue(0) > 0 ? string(timestamp(st.?value.?started_at.orValue(0))) : "not started"], ["Took", st.?value.?ended_at.orValue(0) > 0 && st.?value.?started_at.orValue(0) > 0 ? string((st.?value.?ended_at.orValue(0) - st.?value.?started_at.orValue(0)) / 60) + " min " + string((st.?value.?ended_at.orValue(0) - st.?value.?started_at.orValue(0)) % 60) + " s" : "running"], ["Class", st.?value.?class.orValue("") == "" ? "none" : st.?value.?class.orValue("")], ["Summary", st.?value.?summary.orValue("")], ["Locks", (st.?value.?lock_stale.orValue(false) ? "stale · " : "fresh · ") + string(st.?value.?lock_diff.orValue([]).size()) + " changes"], ["Linked", st.?value.?linked.orValue([]).size() == 0 ? "none" : st.?value.?linked.orValue([]).join(", ")], ["Warnings", st.?value.?warnings.orValue([]).size() == 0 ? "none" : st.?value.?warnings.orValue([]).join("; ")]]
+                if st.?value.?first_error.?message.orValue("") != ""
+                    Alert ((st.?value.?first_error.?file.orValue("") != "" ? st.?value.?first_error.?file.orValue("") + ":" + string(st.?value.?first_error.?line.orValue(0)) + " " : "") + st.?value.?first_error.?message.orValue("")) title="First error" tone=danger
+            Card "Binaries"
+                # What the build made (run_status binaries), then what was installed here.
+                if st.?value.?binaries.orValue([]).size() > 0 && installed.size() == 0
+                    Table st.?value.?binaries.orValue([]) as a key=(a.?name.orValue("") + "|" + a.?triple.orValue("")) search=false
+                        Col "Binary"
+                            Text a.?name.orValue("") mono=true
+                        Col "Platform" width="130px"
+                            Text a.?platform.orValue("") tone=mut
+                        Col "Target"
+                            Text a.?triple.orValue("") mono=true size=12
+                elif installed.size() > 0
+                    Table installed as a key=a.path search=false
+                        Col "Binary"
+                            Text a.name mono=true
+                        Col "Platform" width="130px"
+                            Text a.platform tone=mut
+                        Col "Installed at"
+                            Text a.path mono=true size=12
+                else
+                    Text (state == "succeeded" ? "Install binaries puts them on this machine and lists them here." : "The binaries are known once the build has succeeded.") tone=mut
+        Card "Log"
+            slot actions
+                CopyButton log.?value.?lines.orValue([]).join("\n") label="Copy" what="the build log" size=sm
+            Tabs value<=>part
+                Tab "Build" value=""
+                if retried
+                    Tab "Retry" value="retry"
+                if split
+                    Tab "Split" value="split"
+            if log.?error.hasValue()
+                LoadError error=log.?error.orValue({message="", code=0}) method="hero_code.build_flow.run_logs" retry=true of=log
+                    on retry: reload log
+            TermOutput log.?value.?lines.orValue([]).join("\n")
+            if live
+                Spinner "following the log"
+    Confirm open=installing title=("Install the binaries of build " + short + "?") effect=("Fetches the binaries this build made for this machine and puts them in " + (dest.trim() == "" ? "the default bin directory" : dest.trim()) + ", replacing files of the same name.") object=[["Build", run], ["Repository", st.?value.?repo.orValue("")], ["Commit", st.?value.?commit.orValue("")]] verb="Install binaries" tone=primary
+        on confirm: install()
+        on cancel: set installing = false

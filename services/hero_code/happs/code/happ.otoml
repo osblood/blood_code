@@ -1,0 +1,15 @@
+O:
+format = "hero.happ/1"
+name   = "code"
+id     = "hero.code"
+title  = "Code"
+line   = "Your Hero's code: repositories, builds and the editor."
+stage  = "test"
+entry  = "views/main.hview"
+icon   = "code"
+group  = "My apps"
+
+[needs]
+services = ["hero_code", "hero_proc", "hero_reflex", "hero_router", "hero_system_sal", "hero_voice"]
+rpc      = ["hero_code.system.*", "hero_code.code.*", "hero_code.repo.*", "hero_code.git_flow.*", "hero_code.build_flow.*", "hero_code.job.*", "hero_code.file.*", "hero_code.context.*", "hero_code.dav.*", "hero_code.mdedit.*", "hero_code.oschema.*", "hero_code.collections.*", "hero_code.docs_build.*", "hero_code.skills.*", "hero_code.mcp.*", "hero_code.scratchpad.*", "hero_code.logs.*", "hero_code.publish.*", "hero_proc.logs.log_stream_job", "hero_reflex.logging.log_count", "hero_reflex.logging.log_find", "hero_reflex.logging.log_sources", "hero_router.remoting.*", "hero_router.catalog.*", "hero_router.router.router_status", "hero_system_sal.git.*", "hero_voice.voice.transcribe"]
+streams  = ["hero_code.job", "hero_proc.logs"]

@@ -1,0 +1,137 @@
+/// The real service at its usual socket. What it makes is named `test_..`, and is taken away again.
+namespace code_check
+
+priv struct Wrong { priv text: str }
+
+priv fn say(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$text\n") ?? () }
+
+priv fn must(ok: bool, what: str) needs { std.sys.Stdio } fails { Wrong } {
+    if !ok { fail Wrong { text: what.clone() } }
+    say("  ok  $what")
+}
+
+priv fn refused<T>(r: Result<T, rpcbin.Fault>, code: i64) -> bool { match r { .Ok(_) => false, .Err(f) => f.code == code } }
+
+priv fn system(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio } fails { Wrong, rpcbin.Fault } {
+    provide { workbench.system.SystemApi.Remote(at) } {
+        must(workbench.system.SystemApi.ping()? != "", "system: ping")?
+        let e = workbench.system.SystemApi.engine_info()?
+        must(e.engines.any({ x => x.name == "git" && x.available }), "system: git is here, code in ${e.coderoot}")?
+        let s = workbench.system.SystemApi.stats()?
+        must((s.memory_rss_mb ?? 0) > 0 && s.jobs is .Some(_), "system: ${s.memory_rss_mb ?? 0} MB, up ${s.uptime ?? ""}, and hero_proc answers")?
+    }
+}
+
+priv fn repos(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { Wrong, rpcbin.Fault } {
+    provide { workbench.code.CodeApi.Remote(at), workbench.git.GitApi.Remote(at) } {
+        let from = std.sys.Clock.now()
+        let l = workbench.code.CodeApi.list(workbench.code.CodeListRequest {})?
+        must(l.repos.any({ r => r.name == "blood_code" }), "code: ${l.repos.len()} repositories in ${(std.sys.Clock.now() - from) / 1_000_000} ms")?
+        let _ = workbench.code.CodeApi.tag_set(workbench.code.CodeTagSetRequest { path: "blood_code", tags: ["test_tag"] })?
+        must(workbench.code.CodeApi.tag_get("blood_code")?.contains("test_tag"), "code: a tag is kept")?
+        let _ = workbench.code.CodeApi.tag_set(workbench.code.CodeTagSetRequest { path: "blood_code", tags: [] })?
+        must(refused(try workbench.code.CodeApi.pull("/etc"), -32602), "code: what is outside the code folder is refused")?
+        let s = workbench.git.GitApi.status("blood_code")?
+        must(s.branch == "development", "git: status, ${s.changes.len()} changes")?
+        let log = workbench.git.GitApi.log(workbench.git.GitLogRequest { repo: "hero_code", limit: .Some(20) })?
+        must(log.len() == 20, "git: 20 commits of hero_code")?
+        let files = workbench.git.GitApi.commit_files(workbench.git.GitRevRequest { repo: "hero_code", rev: log[0].hash.clone() })?
+        if files.len() > 0 {
+            let d = workbench.git.GitApi.diff(workbench.git.GitDiffRequest { repo: "hero_code", file: files[0].path.clone(), rev: .Some(log[0].hash.clone()) })?
+            must(d.binary || d.hunks.len() > 0, "git: what a commit did to a file")?
+        }
+        from = std.sys.Clock.now()
+        let a = workbench.git.GitApi.activity(workbench.git.GitActivityRequest { days: 84 })?
+        must(a.days.len() == 84 && a.recent.len() > 0, "git: activity of ${a.authors} authors in ${(std.sys.Clock.now() - from) / 1_000_000} ms")?
+    }
+}
+
+priv fn files(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { Wrong, rpcbin.Fault } {
+    let root: Option<workbench.file.FileRoot> = .Some(workbench.file.FileRoot { kind: .Tmp })
+    provide { workbench.file.FileApi.Remote(at) } {
+        let _ = workbench.file.FileApi.file_delete(workbench.file.FilePathRequest { root: root.clone(), path: "test_check" }) ?? workbench.file.FileWriteResult { path: "" }
+        let _ = workbench.file.FileApi.file_write(workbench.file.FileWriteRequest { root: root.clone(), path: "test_check/a/one.txt", content: "Hello\nthe needle is here\n" })?
+        must(workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root: root.clone(), path: "test_check/a/one.txt" })?.content.starts_with("Hello\n"), "file: written and read")?
+        let _ = workbench.file.FileApi.file_copy(workbench.file.FileCopyRequest { root: root.clone(), src: "test_check/a", dst: "test_check/b" })?
+        let _ = workbench.file.FileApi.file_rename(workbench.file.FileMoveRequest { root: root.clone(), src: "test_check/b/one.txt", dst: "test_check/b/two.txt" })?
+        let g = workbench.file.FileApi.file_grep(workbench.file.FileGrepRequest { root: root.clone(), path: "test_check", pattern: "NEEDLE", recursive: true })?
+        must(g.matches.len() == 2 && g.matches[0].line_number == 2 && g.matches[0].column == 5, "file: copied, renamed and found")?
+        let x = workbench.file.FileApi.file_grep(workbench.file.FileGrepRequest { root: root.clone(), path: "test_check", pattern: "n.*le", regex: true, case_sensitive: true, recursive: true })?
+        must(x.matches.len() == 2, "file: found with a regular expression")?
+        must(refused(try workbench.file.FileApi.file_copy(workbench.file.FileCopyRequest { root: root.clone(), src: "test_check/a", dst: "test_check/b" }), -32010), "file: nothing is written over unasked")?
+        must(refused(try workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root: root.clone(), path: "../../../../.ssh/config" }), -32602), "file: a path that leaves the folder is refused")?
+        must(refused(try workbench.file.FileApi.file_delete(workbench.file.FilePathRequest { root: root.clone(), path: "" }), -32602), "file: the folder itself is not deleted")?
+        let _ = workbench.file.FileApi.file_delete(workbench.file.FilePathRequest { root: root.clone(), path: "test_check" })?
+        must(!workbench.file.FileApi.file_stat(workbench.file.FilePathRequest { root: root.clone(), path: "test_check" })?.exists, "file: deleted")?
+        let from = std.sys.Clock.now()
+        let all = workbench.file.FileApi.file_grep(workbench.file.FileGrepRequest { path: "hero_code", pattern: "ScratchpadEntry", recursive: true })?
+        must(all.matches.len() > 0, "file: ${all.files_scanned} files of hero_code searched in ${(std.sys.Clock.now() - from) / 1_000_000} ms")?
+    }
+}
+
+priv fn jobs(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { Wrong, rpcbin.Fault } {
+    provide { workbench.job.JobApi.Remote(at), workbench.logs.LogsApi.Remote(at) } {
+        let sid = workbench.job.JobApi.submit(workbench.job.JobSubmitRequest { engine: "bash", inline_source: .Some("echo test_said_this; echo test_wrong >&2") })?
+        let j = workbench.job.JobApi.get(sid)?
+        for _ in 0..100 { if (j.status ?? "") == "succeeded" || (j.status ?? "") == "failed" { break }; std.sys.Clock.sleep(std.time.millis(100)); j = workbench.job.JobApi.get(sid)? }
+        must((j.status ?? "") == "succeeded", "job: a script ran in hero_proc")?
+        let said = std.text.join(workbench.job.JobApi.logs(workbench.job.JobLogsRequest { job_id: sid.clone() })?, "\n")
+        must(said.contains("[stdout] test_said_this") && said.contains("[stderr] test_wrong"), "job: what it wrote")?
+        must(workbench.job.JobApi.delete([sid.clone()])? == 1, "job: deleted")?
+        must(refused(try workbench.job.JobApi.submit(workbench.job.JobSubmitRequest { engine: "cobol", inline_source: .Some("x") }), -32602), "job: an engine that is not there is refused")?
+        must(workbench.logs.LogsApi.sources()?.len() > 0, "logs: the sources")?
+        let _ = workbench.logs.LogsApi.get(workbench.logs.LogsGetRequest { limit: .Some(5) })?
+        must(refused(try workbench.logs.LogsApi.delete(workbench.logs.LogsDeleteRequest {}), -32602), "logs: not all of them at once")?
+    }
+}
+
+priv fn pages(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio } fails { Wrong, rpcbin.Fault } {
+    provide { workbench.scratchpad.ScratchpadApi.Remote(at), workbench.skills.SkillsApi.Remote(at), workbench.mcp.McpApi.Remote(at), workbench.context.ContextApi.Remote(at), workbench.context.ContextRows.Remote(at), workbench.collections.CollectionsApi.Remote(at), workbench.oschema.OschemaApi.Remote(at), workbench.dav.DavApi.Remote(at) } {
+        let _ = workbench.scratchpad.ScratchpadApi.delete("test_check_pad") ?? ""
+        let p = workbench.scratchpad.ScratchpadApi.create(workbench.scratchpad.ScratchpadCreateRequest { name: "Test check: pad!" })?
+        must(p.canonical_name == "test_check_pad", "scratchpad: made")?
+        let e = workbench.scratchpad.ScratchpadApi.update(workbench.scratchpad.ScratchpadUpdateRequest { name: "test_check_pad", description: .Some("for a test") })?
+        must(e.description == "for a test" && e.display_name == "Test check: pad!", "scratchpad: described")?
+        let _ = workbench.scratchpad.ScratchpadApi.delete("test_check_pad")?
+        let k = workbench.skills.SkillsApi.list(.None)?
+        must(k.skills.len() > 50, "skills: ${k.skills.len()}")?
+        must(workbench.skills.SkillsApi.get(k.skills[0].name)?.markdown != "", "skills: one of them read")?
+        let _ = workbench.mcp.McpApi.delete("test_check") ?? []
+        let env: Map<str, str> = Map.new()
+        env.insert("KEY", "secret")
+        let m = workbench.mcp.McpApi.add(workbench.mcp.McpEntry { name: "test_check", command: .Some("git"), env: .Some(env) })?
+        must(m.any({ x => x.name == "test_check" && (if x.env is .Some(v) { (v.get("KEY") ?? "gone") == "" } else { false }) }), "mcp: added, and its key is not shown")?
+        must(workbench.mcp.McpApi.r#test("test_check")?.ok, "mcp: its program is here")?
+        let _ = workbench.mcp.McpApi.delete("test_check")?
+        let sid = workbench.context.ContextRows.context_set(workbench.context.Context { name: "test_check", selected_paths: ["blood_code/README.md", "blood_code/server/main.blood"] })?
+        let r = workbench.context.ContextApi.context_render(sid)?
+        must(r.text.contains("server/main.blood") && r.file_count > 0, "context: ${r.file_count} files, ${r.byte_count} bytes")?
+        let _ = workbench.context.ContextRows.context_delete(sid)?
+        must(workbench.collections.CollectionsApi.list_types(.None)?.types.len() > 0, "collections: the kinds")?
+        must(!workbench.collections.CollectionsApi.list_types(.None)?.types.contains("slides"), "collections: no slides")?
+        must((try workbench.dav.DavApi.list(workbench.dav.DavListRequest { category: "slides" })).is_err(), "dav: no slides")?
+        let o = workbench.oschema.OschemaApi.scan_summary(workbench.oschema.SchemaScanRequest { repo: "blood_code" })?
+        must(o.domains.count({ d => d.domain_dir.contains("services/hero_code/") }) == 20, "oschema: the 20 domains of blood_code")?
+        let bad = workbench.oschema.OschemaApi.check(workbench.oschema.SchemaCheckRequest { path: "blood_code/services/hero_code/oschemas/git/git.oschema", content: "A = {\n  b: Nothing\n}\n", r#scope: true })?
+        must(!bad.ok && bad.diagnostics.len() == 1, "oschema: says what is wrong")?
+        must(workbench.dav.DavApi.list(workbench.dav.DavListRequest { category: "repos" })?.resources.len() > 0, "dav: the repositories")?
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let at = command_line.connect("blood_code")?
+            system(at)?
+            repos(at)?
+            files(at)?
+            jobs(at)?
+            pages(at)?
+            say("ok: the service does what it says")
+            0
+        } catch {
+            Wrong { text } => { std.sys.Stdio.eprintln("FAILED  $text"); 1 },
+            rpcbin.Fault { code, text, .. } => { std.sys.Stdio.eprintln("FAILED  $code $text"); 1 },
+        }
+    }
+}

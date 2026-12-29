@@ -1,0 +1,58 @@
+namespace git_work
+
+test "org and name of a remote" {
+    assert full_name("https://forge.ourworld.tf/lhumina_code/hero_lib.git") == "lhumina_code/hero_lib"
+    assert full_name("git@forge.ourworld.tf:lhumina_code/hero_lib") == "lhumina_code/hero_lib"
+    assert full_name("ssh://git@host/a/b/") == "a/b"
+    assert full_name("") == ""
+}
+
+test "a changed line in a hunk, with what is around it" {
+    let old = std.bytes.of_str("one\ntwo\nthree\nfour\nfive\n")
+    let new = std.bytes.of_str("one\ntwo\nTHREE\nfour\nfive\nsix")
+    let d = compare("x", old.view_of(), new.view_of(), 1)
+    assert d.added == 2 && d.removed == 1
+    let words = ""
+    for h in d.hunks { for l in h.lines { words = "$words${match l.side { .Same => " ", .Old => "-", .New => "+" }}${l.text}|" } }
+    assert words == " two|-three|+THREE| four| five|+six|"
+    assert d.hunks[0].old_from == 2 && d.hunks[0].new_from == 2
+}
+
+test "a new file and an empty one" {
+    let some = std.bytes.of_str("a\nb\n")
+    let none: Vec<u8> = []
+    assert compare("x", none.view_of(), some.view_of(), 3).added == 2
+    assert compare("x", some.view_of(), none.view_of(), 3).removed == 2
+    assert compare("x", none.view_of(), none.view_of(), 3).hunks.len() == 0
+}
+
+test "a name that is an option is refused" {
+    assert (try plain("--force")).is_err()
+    assert (try plain(" ")).is_err()
+    assert plain("feature/x")? == "feature/x"
+}
+
+/// `git` itself is the judge, on this repository. Nothing is written.
+test "it sees the same as git" {
+    provide { std.sys.Host } {
+        let s = state(".", ignore_rules())?
+        assert s.branch == run(".", ["branch", "--show-current"], 1)?.trim()
+        assert s.head == run(".", ["rev-parse", "HEAD"], 1)?.trim()
+        let theirs = [l.clone() for l in run(".", ["status", "--porcelain", "--untracked-files=all"], 1)?.lines() if l != ""]
+        assert s.changes.len() == theirs.len()
+        let commits = log(".", "", 5)?
+        assert commits[0].hash == s.head
+        assert commit_changes(".", s.head)?.len() == run(".", ["show", "--format=", "--name-only", "HEAD"], 1)?.trim().lines().len()
+    }
+}
+
+test "an ignore file of the person" {
+    assert ignores("**/.claude/settings.local.json", ".claude/settings.local.json")
+    assert ignores("**/.claude/settings.local.json", "a/b/.claude/settings.local.json")
+    assert !ignores("**/.claude/settings.local.json", ".claude/settings.json")
+    assert ignores(".DS_Store", "a/b/.DS_Store")
+    assert ignores("*.log", "x/y.log")
+    assert ignores("build/", "a/build/x.o")
+    assert ignores("/top/x", "top/x")
+    assert !ignores("/top/x", "a/top/x")
+}

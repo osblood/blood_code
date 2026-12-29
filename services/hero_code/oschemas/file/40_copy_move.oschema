@@ -1,0 +1,15 @@
+# hero_code.file — file_copy, file_move & file_rename (same root only)
+
+FileCopyRequest = {
+  src:        str
+  dst:        str
+  root?:      FileRoot  # ?=code root
+  overwrite?: bool      # ?/false=fail with DST_EXISTS (-32010)
+}
+
+FileMoveRequest = {
+  src:        str
+  dst:        str
+  root?:      FileRoot  # ?=code root
+  overwrite?: bool      # ?/false=fail with DST_EXISTS (-32010)
+}

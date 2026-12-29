@@ -1,0 +1,108 @@
+/// Skills, MCP servers and contexts: what an agent is given to work with.
+namespace code_app
+
+pub fn skills(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let list = s.shown_skills()
+    v.row("bar", ui.Box { h: .Fixed(50.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        find(s, .Skills, "Filter skills…", .Fixed(200.0), mut v)
+        pick(s, .SkillTag, "Tag", 130.0, mut v)
+        if v.width() > 1200.0 { pick(s, .SkillTech, "Technology", 150.0, mut v); pick(s, .SkillFrom, "Collection", 150.0, mut v) }
+        gap(mut v)
+        if s.skills is .Some(l) && l.branch is .Some(b) { outline(mut v, "branch", b, t) }
+        grey(mut v, "check", "Validate", .Some(.ShieldCheck), t, act(.SkillCheck, ""))
+        blue(mut v, "sync", "Sync", .Some(.RefreshCw), false, t, act(.SkillSync, ""))
+    }
+    line_under(mut v, "bar-line", t)
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.col("left", ui.Box { w: .Fixed(380.0), h: .Fill }) { mut v =>
+            if s.sets.len() > 0 || s.picked_skills.len() > 0 { v.row("sets", ui.Box { gap: 6.0, align: .Center, pad: sides(12.0, 8.0) }) { mut v =>
+                for x in s.sets { grey(mut v, "set-${x.name}", "${short(x.name, 18)} ${x.skill_names.len()}", .Some(.Bookmark), t, act(.SkillSet, x.sid ?? "")) }
+                gap(mut v)
+                if s.picked_skills.len() > 0 { note(mut v, "n", "${s.picked_skills.len()} selected", t); grey(mut v, "keep", "Keep", .Some(.Save), t, ask(.KeepSkills, "")) }
+            } }
+            v.scroll("list", ui.Box { h: .Fill, pad: all(8.0), gap: 2.0 }) { mut v =>
+                quiet(mut v, "sum", "  ${count_of(list.len(), "skill", "skills")}", t)
+                for x in list { v.row("s-${x.name}", ui.Box { gap: 6.0, align: .Center, pad: ui.Insets { left: 6.0, right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+                    hero.checkbox(mut v, "mark", "Select ${x.name}", s.picked_skills.contains(x.name), t, hero.Choice { size: .Sm, compact: true }, act(.SkillMark, x.name))
+                    v.col("w", ui.Box { w: .Fill }) { mut v => pressed_row(mut v, "open", "Skill ${x.name}", s.skill == x.name, 46.0, 6.0, t, act(.Skill, x.name)) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+                        hero.text(mut v, "name", x.name, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fill })
+                        quiet(mut v, "about", short(x.description, 50), t)
+                    } } }
+                } }
+            }
+        }
+        edge("e", t, mut v)
+        v.col("right", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            let one: Option<workbench.skills.SkillEntry> = .None
+            if s.skills is .Some(l) { for x in l.skills { if x.name == s.skill { one = .Some(x.clone()) } } }
+            if one is .Some(x) && s.view is .Some(f) {
+                v.col("about", ui.Box { gap: 8.0, pad: all(16.0) }) { mut v =>
+                    strong(mut v, "name", x.name, t)
+                    hero.text(mut v, "what", x.description, t, hero.Text { size: 13.5, muted: true, width: .Fill })
+                    v.row("tags", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                        for g in x.tags { hero.chip(mut v, "tag-$g", g, t, hero.Chip { color: .Accent, size: .Sm }) }
+                        for g in x.technology { hero.chip(mut v, "tech-$g", g, t, hero.Chip { size: .Sm }) }
+                        grey(mut v, "edit", "Tags", .Some(.Tag), t, ask(.SkillTags, x.name))
+                    }
+                }
+                line_under(mut v, "about-line", t)
+                file_view(f, f.path, false, t, mut v)
+            } else { nothing(mut v, .GraduationCap, "What an agent can learn here", "Choose a skill to read or change it.", t) }
+        }
+    }
+}
+
+pub fn mcps(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, "Tools that an agent can use, as this Hero knows them", t) { mut v =>
+        grey(mut v, "import", "Import", .Some(.Upload), t, ask(.ImportMcp, ""))
+        grey(mut v, "export", "Export", .Some(.Download), t, act(.McpExport, ""))
+        blue(mut v, "new", "New server", .Some(.Plus), false, t, ask(.Mcp, ""))
+    }
+    if s.mcps.len() == 0 { blank(mut v, "none", .Puzzle, "No server yet", "Add one, or import the mcpServers of another program.", t) { mut _v => () }; return }
+    for m in s.mcps { hero.card(mut v, "mcp-${m.name}", t, hero.Card { width: .Fill, padding: 16.0, gap: 8.0, bordered: true }) { mut v =>
+        v.row("head", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            icon(mut v, "icon", if m.url is .Some(_) { .Globe } else { .Terminal }, t.muted)
+            hero.text(mut v, "name", m.name, t, hero.Text { size: 15.0, face: ui.FACE_SEMIBOLD })
+            outline(mut v, "way", m.transport ?? "stdio", t)
+            gap(mut v)
+            hero.switch(mut v, "on", "Use ${m.name}", m.enabled ?? true, t, hero.Choice { size: .Sm, compact: true }, act(.McpOn, m.name))
+            grey(mut v, "test", "Test", .Some(.Zap), t, act(.McpTest, m.name))
+            icon_button(mut v, "edit", "Edit ${m.name}", .Pencil, t, ask(.Mcp, m.name))
+            icon_button(mut v, "drop", "Remove ${m.name}", .Trash2, t, ask(.DropMcp, m.name))
+        }
+        if (m.description ?? "") != "" { plain(mut v, "about", m.description ?? "", t) }
+        mono(mut v, "what", if (m.url ?? "") != "" { (m.url ?? "").clone() } else { "${m.command ?? ""} ${std.text.join(m.args ?? [], " ")}" }, t.muted, .Fill, t)
+        if (try s.tested.get(m.name)).ok() is .Some(r) { hero.alert(mut v, "result", t, hero.Alert { title: if m.url is .Some(_) { if r.ok { "It answers" } else { "It does not answer" } } else { if r.ok { "The program is here" } else { "The program is not here" } }, description: short(r.detail, 240), color: if r.ok { .Success } else { .Danger } }, .None) }
+    } }
+}
+
+pub fn contexts(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, "Files that belong together, as one text for an agent", t) { mut v => blue(mut v, "new", "New context", .Some(.Plus), false, t, ask(.Context, "")) }
+    if s.contexts.len() == 0 { blank(mut v, "none", .Layers, "No context yet", "Choose the files and folders that a question is about, and copy them as one text.", t) { mut _v => () }; return }
+    for c in s.contexts {
+        let sid = (c.sid ?? "").clone()
+        framed(mut v, "c-$sid", t) { mut v =>
+            head(mut v, "head", t) { mut v =>
+                icon(mut v, "icon", .Layers, t.muted)
+                go(mut v, "open", c.name, 14.0, ui.FACE_SEMIBOLD, t.foreground, act(.Context, sid))
+                quiet(mut v, "about", c.description ?? "", t)
+                note(mut v, "n", count_of(c.selected_paths.len(), "path", "paths"), t)
+                icon_button(mut v, "edit", "Edit ${c.name}", .Pencil, t, ask(.Context, sid))
+                icon_button(mut v, "drop", "Delete ${c.name}", .Trash2, t, ask(.DropContext, sid))
+            }
+            if s.context == sid { v.col("in", ui.Box { gap: 10.0, pad: all(16.0) }) { mut v =>
+                for i in 0..c.selected_paths.len() { mono(mut v, "path$i", c.selected_paths[i], t.foreground, .Fill, t) }
+                if c.allowed_extensions.len() > 0 { quiet(mut v, "only", "Only ${std.text.join(c.allowed_extensions, ", ")}", t) }
+                v.row("do", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                    if s.estimate is .Some(e) { strong(mut v, "sum", "${count_of(e.file_count.to_u64(), "file", "files")} · ${size_text(e.byte_count)} · about ${e.token_count} tokens", t) } else { gap(mut v) }
+                    grey(mut v, "show", "Preview", .Some(.Eye), t, act(.Render, "show"))
+                    blue(mut v, "copy", "Copy as text", .Some(.Copy), false, t, act(.Render, "copy"))
+                }
+                if s.rendered != "" { v.col("text", ui.Box { pad: all(12.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.surface_secondary)), radius: 8.0 }) }) { mut v => hero.text(mut v, "text", cut_at(s.rendered, 12000), t, hero.Text { size: 12.0, face: ui.FACE_MONO, width: .Fill }) } }
+            } }
+        }
+    }
+}

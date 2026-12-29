@@ -1,0 +1,162 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "docs_build"
+summary = "Hero Code docs_build domain — build, author, search, and share collection_doc books"
+source_hash = "sha256:29b45b592cadd66235b563fc738bf2d936947cb1e0920fb0c2e010b808c8a99b"
+
+purposes = [
+  "build the collection doc for the getting started book",
+  "publish the docs book as a shareable link",
+  "add a new chapter to the setup guide",
+  "show me the build state of every doc book",
+  "how do I turn a collection doc into a pdf",
+  "can I see which books failed to build",
+  "which docs books are out of date right now",
+  "the book's pdf never appears after I edit a chapter",
+  "the collection doc build for the onboarding book is stuck",
+  "the chapter order looks wrong in the built book",
+  "I want a shareable link for the team handbook book",
+  "I need the docs rebuilt after my last edit",
+  "make my notes into a nice book",
+  "why does the build report warnings for my cookbook",
+  "rebuild stale books, all of them",
+  "status on the handbook build",
+  "the security guide build is taking forever",
+  "make the design system doc available as a web page",
+  "ci job: make sure every collection doc is built before release",
+  "automation wants the collection doc build state as json",
+]
+
+[[method]]
+name    = "ensure"
+summary = "SLOW (<=5m)"
+purposes = [
+  "get the getting-started book built and up to date",
+  "make sure the onboarding book is current before the demo",
+  "I need the migration guide book ready for tomorrow's demo",
+  "our release checklist needs the runbook book built",
+  "before the docs site goes live, the team wiki book must be up to date",
+]
+
+[[method]]
+name    = "rebuild"
+summary = "SLOW (<=5m)"
+purposes = [
+  "regenerate the design system book even though nothing changed",
+  "the handbook book says it's fresh but I need it built again",
+  "my release-notes book output is outdated, please generate it again",
+  "I want the handbook regenerated from scratch",
+  "force the api-reference book to be generated again right now",
+]
+
+[[method]]
+name    = "status"
+summary = ""
+purposes = [
+  "did the onboarding book finish building yet",
+  "is the handbook book built or still stale",
+  "I can't tell if my book finished building",
+  "has the handbook book's pdf been generated yet",
+  "tell me whether the runbook book is fresh or stale",
+]
+
+[[method]]
+name    = "overview"
+summary = ""
+purposes = [
+  "list every doc book and whether it's built",
+  "which books failed their last build",
+  "show me the repo and folder for every doc book",
+  "I want one view of all the book builds",
+  "show all books under hero_docs with their build state",
+]
+
+[[method]]
+name    = "book_create"
+summary = ""
+purposes = [
+  "create a new collection doc book in the docs folder",
+  "how do I start a brand new doc book in a repo",
+  "turn the onboarding folder in hero_docs into a book titled Getting Started",
+  "set up a new doc book for the design system",
+  "make a book called release-notes in the hero_docs repo",
+]
+
+[[method]]
+name    = "book_get"
+summary = ""
+purposes = [
+  "list the chapters inside the onboarding book",
+  "what chapters does the handbook book have",
+  "fetching the api-reference book returns an empty title",
+  "give me every chapter in the release-notes book",
+  "open the release-notes book and show its metadata",
+]
+
+[[method]]
+name    = "book_meta_set"
+summary = ""
+purposes = [
+  "set the author and subtitle on the handbook book",
+  "how do I change the title of an existing doc book",
+  "the book still shows the old author name",
+  "I want the book's date and author corrected",
+  "change the handbook book title to Team Handbook 2025",
+]
+
+[[method]]
+name    = "chapter_add"
+summary = ""
+purposes = [
+  "add a chapter called Deployment to the handbook book",
+  "how do I append a new chapter to a doc book",
+  "my new section never shows up in the book",
+  "insert a new chapter into the onboarding book",
+  "the team wiki book needs a chapter about backups",
+]
+
+[[method]]
+name    = "chapter_rename"
+summary = ""
+purposes = [
+  "rename the Setup chapter to Installation in the handbook",
+  "can I change a chapter's title without breaking the book",
+  "a chapter heading is misspelled in the built book",
+  "I want the chapter called Intro renamed to Getting Started",
+  "correct the chapter name from Intro to Getting Started in the handbook",
+]
+
+[[method]]
+name    = "chapter_reorder"
+summary = ""
+purposes = [
+  "move the Deployment chapter before Troubleshooting in the handbook",
+  "how do I change the order of chapters in a book",
+  "the chapters came out in the wrong sequence",
+  "I want the intro chapter first in the book",
+  "rearrange the migration guide chapters so setup comes first",
+]
+
+[[method]]
+name    = "book_search"
+summary = ""
+purposes = [
+  "search the doc books for anything about authentication",
+  "which books mention deployment pipelines",
+  "I can't find the book that covers backups",
+  "looking for a doc book that covers database migrations",
+  "find books about oauth in the hero_docs collection",
+]
+
+[[method]]
+name    = "book_share"
+summary = ""
+purposes = [
+  "share the onboarding book as a public link",
+  "give me a public url for the design system book",
+  "the link I sent for the book doesn't open for my colleague",
+  "I want a shareable url for the api-reference book",
+  "send a public link to the release-notes book",
+]

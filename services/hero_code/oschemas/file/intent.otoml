@@ -1,0 +1,160 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "file"
+summary = "Hero Code file domain — list, find, grep, read, write, copy, delete, move, mkdir, stat, archiving"
+source_hash = "sha256:c5703ebcc2ea74aaad1e07d63dc9fe4b024f9f2164189b0213144d02fa1f9d2a"
+
+purposes = [
+  "list all files in the project root",
+  "find all markdown files containing the word TODO",
+  "move the docs folder to the scratchpad workspace",
+  "erase the build artifacts directory from the project",
+  "how can I read the contents of a file",
+  "can I move a file to a different directory",
+  "which files were created in the last hour",
+  "the file listing shows an incorrect modification time",
+  "I got an error when trying to write to a file",
+  "the directory I just created is missing from the file list",
+  "I need to reorganize my source files into subfolders",
+  "search all config files for the database host value",
+  "list the files and subdirectories in the project folder",
+  "help me save this text to a new file",
+  "check if the log file was modified today",
+  "relocate the compiled executables to the release directory",
+  "show the file listing for the source directory",
+  "rename the main Rust source file to lib.rs",
+  "verify that the output directory exists in the project root",
+  "move the version.txt file to the backup directory",
+]
+
+[[not_for]]
+text = "build or compile the project"
+see  = "hero_code.job"
+[[not_for]]
+text = "commit changes to git"
+see  = "hero_code.git"
+[[not_for]]
+text = "open a file in the live editor"
+see  = "hero_code.mdedit"
+
+[[method]]
+name    = "dir_list"
+summary = ""
+purposes = [
+  "I want to see the files in the tmp directory",
+  "can you show me what files are in the data directory",
+  "include hidden files when listing the src directory",
+  "I want to see what files are in the src folder",
+  "could you list the files in the temp directory",
+]
+
+[[method]]
+name    = "file_find"
+summary = ""
+purposes = [
+  "look for files named test in the repository",
+  "find all files with the .json extension in the config directory",
+  "find all test scripts within the project tree",
+  "find all directories named target in the project tree",
+]
+
+[[method]]
+name    = "file_grep"
+summary = ""
+purposes = [
+  "grep for the string error across every log file",
+  "can you grep for a regex pattern in several files at once",
+  "the grep result was cut off due to too many matches",
+  "I need to see 5 lines of context around each grep match",
+  "grep for 'FIXME' in .py files recursively",
+]
+
+[[method]]
+name    = "file_read"
+summary = ""
+purposes = [
+  "I need to see the configuration values in the app.yml file",
+  "open the log file and show me the last error message",
+]
+
+[[method]]
+name    = "file_stat"
+summary = ""
+purposes = [
+  "check the size of the log file before archiving",
+  "I need to know when the config file was last modified",
+  "check if the output file was created successfully by looking at its modification time",
+  "find out if the file was modified after the last backup",
+  "get the size of the nginx error log file",
+]
+
+[[method]]
+name    = "file_write"
+summary = "Creates parent dirs"
+purposes = [
+  "save this text to a new file called output.txt",
+  "how do I write content to a file",
+  "the write operation succeeded but the file content is empty",
+]
+
+[[method]]
+name    = "file_copy"
+summary = ""
+purposes = [
+  "duplicate the report PDF into the backup directory",
+  "can I duplicate a file within the same directory",
+  "duplicate the file /tmp/source.txt to /home/user/destination.txt",
+]
+
+[[method]]
+name    = "file_move"
+summary = ""
+purposes = [
+  "move the file data.csv into the processed folder",
+  "I need to transfer the data.csv file to the processed folder",
+  "I want to transfer the log file to the archive directory",
+  "transfer the file /var/tmp/output.log to /var/log/archive",
+]
+
+[[method]]
+name    = "file_rename"
+summary = "Alias of file_move"
+purposes = [
+  "do you rename a file without altering its contents",
+  "the rename failed because a file with the new name already exists",
+  "rename the configuration file to append the current date",
+  "alter the name of the data file to backup",
+]
+
+[[method]]
+name    = "dir_create"
+summary = "Mkdir -p"
+purposes = [
+  "create a subdirectory called backups under the project root",
+  "how do I make a folder",
+  "creating the folder failed because the parent is missing",
+  "I need to set up a folder structure for the new project",
+  "create a folder structure with subdirectories under project",
+]
+
+[[method]]
+name    = "dir_archive"
+summary = "Writes to scratchpad"
+purposes = [
+  "create a tar.gz archive of the entire project directory",
+  "would you create a tar archive of a folder",
+  "create a zip archive of the test data directory for sharing",
+  "create a tar.gz archive of /var/log to scratchpad archives",
+]
+
+[[method]]
+name    = "file_delete"
+summary = "DESTRUCTIVE: rm -rf, no undo"
+purposes = [
+  "delete the file temp.txt",
+  "delete the temporary file cache.tmp without sending it to trash",
+  "delete the temporary installation files from the temp directory",
+  "I want to permanently erase the cache database from the temp directory",
+]

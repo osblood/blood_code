@@ -1,0 +1,19 @@
+# hero_code.file — dir_archive (writes .tgz/.zip into scratchpad; fetch via WebDAV)
+
+ArchiveFormat = "tgz" | "zip"
+
+FileArchiveRequest = {
+  path:        str            # source dir
+  format?:     ArchiveFormat  # ?="tgz"
+  scratchpad?: str            # target pad (must exist); ?/""="archives"
+  root?:       FileRoot       # jail for source path only
+}
+
+FileArchiveResult = {
+  path:         str
+  filename:     str
+  format:       ArchiveFormat
+  scratchpad:   str
+  archive_path: str            # rel: scratchpad root
+  size:         u64            # bytes
+}

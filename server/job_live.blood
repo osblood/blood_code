@@ -1,0 +1,85 @@
+/// What the domain `job` does: scripts that hero_proc runs. Only our own jobs can be read, stopped or deleted here.
+namespace workbench.job
+
+priv fn job_of(i: proc.jobs.JobInfo) -> Job {
+    Job {
+        sid: i.job.sid.clone(), name: .Some(i.job.name.clone()), status: .Some(workbench.state_word(i.job.status)), engine: .Some(engine_word(i.spec.interpreter)),
+        started_at: i.job.started_at, finished_at: i.job.finished_at, error: if i.job.error == "" { .None } else { .Some(i.job.error.clone()) }, script: .Some(i.spec.script.clone()), tags: .Some(i.job.tags.clone()),
+    }
+}
+
+priv fn engine_word(e: proc.jobs.Interpreter) -> str { match e { .Bash => "bash", .Sh => "sh", .Python3 => "python3", .Bun => "bun", .Node => "node", .Nushell => "nushell", .Exec => "exec", .Ai => "ai" } }
+
+priv fn engine_of(word: str) -> proc.jobs.Interpreter fails { rpcbin.Fault } {
+    match word { "bash" => .Bash, "sh" => .Sh, "python" | "python3" => .Python3, "bun" => .Bun, "node" | "nodejs" => .Node, "nu" | "nushell" => .Nushell, "exec" => .Exec, "ai" => .Ai, _ => fail workbench.wrong("there is no engine '$word'") }
+}
+
+priv fn ours(at: rpcbin.Peer, sid: str) -> proc.jobs.JobInfo needs { std.sys.Net } fails { rpcbin.Fault } {
+    let i = proc.info(at, sid)?
+    if !i.job.tags.contains(workbench.TAG) { fail workbench.missing("job $sid is not one of blood_code") }
+    i
+}
+
+/// Stops those that still run, then takes them away.
+priv fn drop(sids: Vec<str>) -> u32 needs { workbench.Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
+    let peer = proc.open(workbench.Home.proc_place())?
+    provide { proc.jobs.JobsApi.Remote(peer.clone()), proc.jobs.JobsRows.Remote(peer.clone()) } {
+        let n: u32 = 0
+        for sid in sids {
+            let i = ours(peer, sid)?
+            if !proc.ended(i.job.status) { let _ = proc.jobs.JobsApi.job_stop(sid)? }
+            if proc.jobs.JobsRows.job_delete(sid)? { n += 1 }
+        }
+        n
+    }
+}
+
+pub layer JobApi.Live: JobApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+    fn list(input: JobListRequest) -> Vec<Job> fails { rpcbin.Fault } { [job_of(i) for i in workbench.our_jobs(input.status ?? "", input.limit ?? 1000, (input.offset ?? 0).to_u64())?] }
+    fn get(id: str) -> Job fails { rpcbin.Fault } { job_of(ours(proc.open(workbench.Home.proc_place())?, id)?) }
+    fn logs(input: JobLogsRequest) -> Vec<str> fails { rpcbin.Fault } {
+        let peer = proc.open(workbench.Home.proc_place())?
+        provide { proc.jobs.JobsApi.Remote(peer.clone()) } {
+            let _ = ours(peer, input.job_id)?
+            let lines = proc.jobs.JobsApi.job_logs(proc.jobs.JobLogsArgs { sid: input.job_id.clone(), lines: .Some(std.num.min(input.limit ?? 200, 20_000).to_i32()) })?
+            ["[${if l.stream is .Stderr { "stderr" } else { "stdout" }}] ${l.line}" for l in lines]
+        }
+    }
+    fn submit(input: JobSubmitRequest) -> str fails { rpcbin.Fault } {
+        let engine = engine_of(input.engine)?
+        let code = workbench.Home.facts().code
+        let script = if input.inline_source is .Some(s) { s.clone() } else if input.script_path is .Some(p) {
+            let full = code_tree.inside(code, p) catch { o => fail workbench.wrong(o.text) }
+            std.sys.Fs.read_text(full) catch { _ => fail workbench.wrong("the script '$p' cannot be read") }
+        } else { fail workbench.wrong("inline_source or script_path is needed") }
+        let asked = input.working_dir ?? ""
+        let dir = if asked == "" || asked == "." { code.clone() } else { code_tree.inside(code, asked) catch { o => fail workbench.wrong(o.text) } }
+        let sids = proc.submit(workbench.Home.proc_place(), workbench.RUN_JOB, [proc.Work { name: "script", script, dir, tag: workbench.TAG, interpreter: engine, env: if input.env_vars is .Some(e) { e.clone() } else { Map.new() }, timeout_ms: input.timeout_ms ?? (if engine is .Ai { 1_800_000 } else { 30_000 }) }], 50)?
+        sids[0].clone()
+    }
+    fn watch(sid: str) -> rpcbin.Follow fails { rpcbin.Fault } { rpcbin.not_made("watch")? }
+    fn cancel(id: str) -> Job fails { rpcbin.Fault } {
+        let peer = proc.open(workbench.Home.proc_place())?
+        provide { proc.jobs.JobsApi.Remote(peer.clone()) } {
+            let _ = ours(peer, id)?
+            let _ = proc.jobs.JobsApi.job_stop(id)?
+            job_of(ours(peer, id)?)
+        }
+    }
+    fn purge(input: JobPurgeRequest) -> u32 fails { rpcbin.Fault } {
+        let status = input.status ?? "succeeded"
+        let before = workbench.now_secs() - (input.age_secs ?? 0).to_i64()
+        let sids: Vec<str> = []
+        for i in workbench.our_jobs(status, 100_000, 0)? {
+            let done = if i.job.finished_at is .Some(t) { t.secs } else { 0 }
+            if proc.ended(i.job.status) && done <= before { sids.push((i.job.sid ?? "").clone()) }
+        }
+        if input.dry_run ?? false { return sids.len().to_u32() }
+        drop(sids)?
+    }
+    fn delete(ids: Vec<str>) -> u32 fails { rpcbin.Fault } { drop(ids)? }
+    fn clear() -> u32 fails { rpcbin.Fault } {
+        let sids = [(i.job.sid ?? "").clone() for i in workbench.our_jobs("", 100_000, 0)?]
+        drop(sids)?
+    }
+}

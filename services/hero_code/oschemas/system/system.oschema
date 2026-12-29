@@ -1,0 +1,79 @@
+# hero_code.system — health, metrics, auto-update schedule
+
+JobStats = {
+  total?:     u64
+  pending?:   u64
+  running?:   u64
+  succeeded?: u64
+  failed?:    u64
+  cancelled?: u64
+}
+
+SystemStats = {
+  uptime_secs?:   u64      # s
+  uptime?:        str      # e.g. "1h 23m"
+  version?:       str
+  memory_rss_mb?: u64      # MiB
+  cpu_percent?:   f64      # 0.0..100.0
+  jobs?:          JobStats # ?=hero_proc unreachable
+}
+
+EngineStatus = {
+  name:         str
+  available:    bool  # found on PATH
+  version?:     str
+  description?: str
+}
+
+EngineInfoResponse = {
+  version:     str
+  coderoot:    str
+  socket_path: str
+  uptime_secs: u64            # s
+  engines:     [EngineStatus]
+}
+
+# ── auto-update ────────────────────────────────────────────────────────────
+
+AutoUpdateSettings = {
+  enabled:              bool  # manages hero_proc schedule
+  interval_mins:        u32   # min, >=1 (default 15)
+  ignore_local_changes: bool  # true=pull --force (discards local edits); false=pull --no-commit, clones with edits left alone
+}
+
+AutoUpdateTickResult = {
+  skipped:     bool   # true=previous download/update running
+  reason:      str    # ""=updated repos
+  checked:     u32    # git ls-remote checks
+  updated:     [str]
+  failed:      [str]
+  books_reset: u32    # invalidated book caches
+}
+
+AutoUpdateStatus = {
+  settings:      AutoUpdateSettings
+  schedule:      str                 # hero_proc schedule name
+  run:           str                 # reserved hero_proc run name
+  scheduled:     bool
+  active_jobs:   u32
+  last_run?:     otime
+  repos_tracked: u32
+  last_repos?:   u32
+  last_books?:   u32
+  last_done_at?: otime
+}
+
+service SystemService {
+  version:     "0.2.0"
+  description: "Hero Code system domain — health, stats, engine info, shutdown, auto-update"
+
+  ping()                                    -> str                  # returns version
+  whoami()                                  -> str                  # X-Hero-User or $USER/$LOGNAME; ""=unknown
+  shutdown(force?: bool)                    -> bool                 # DESTRUCTIVE: stops server for all callers
+  stats()                                   -> SystemStats
+  engine_info()                             -> EngineInfoResponse
+  autoupdate_get()                          -> AutoUpdateStatus
+  autoupdate_set(input: AutoUpdateSettings) -> AutoUpdateStatus     # creates/updates/removes hero_proc schedule
+  autoupdate_run()                          -> AutoUpdateStatus     # fires schedule immediately; fails if disabled
+  autoupdate_tick()                         -> AutoUpdateTickResult # invoked by hero_proc schedule
+}

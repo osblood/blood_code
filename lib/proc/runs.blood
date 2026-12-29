@@ -1,0 +1,100 @@
+/// Work that hero_proc does for us, in runs with a fixed name. Ported from `hero_code_server::gitrun`.
+namespace proc
+
+/// Where hero_proc answers. Read this in `main`: a task cannot read the environment.
+pub struct Place { pub router: rpcbin.Peer, pub path: str }
+
+pub fn place() -> Place needs { std.sys.Env } { Place { router: rpcbin.router(), path: rpcbin.socket_of("hero_proc") } }
+
+/// A session with hero_proc, which its router gives to who runs on this machine.
+pub fn open(at: Place) -> rpcbin.Peer needs { std.sys.Net } fails { rpcbin.Fault } {
+    let s = provide { rpcbin.Sessions.Remote(at.router) } { rpcbin.Sessions.session_open_local(rpcbin.LocalSession { service: "hero_proc" })? }
+    rpcbin.Peer { service: "hero_proc", path: at.path.clone(), session: s.rpc_session.bytes }
+}
+
+/// The answer of a method that this hero_proc does not have: it is an older one.
+priv const NO_METHOD: i64 = -32601
+
+pub fn find(at: rpcbin.Peer, filter: proc.jobs.JobFilter) -> Vec<proc.jobs.JobInfo> needs { std.sys.Net } fails { rpcbin.Fault } {
+    let r = provide { proc.jobs.JobsApi.Remote(at.clone()) } { try proc.jobs.JobsApi.job_query_info(filter.clone()) }
+    if older(r) { return provide { proc.before.JobsApi.Remote(at.clone()) } { [proc.before.now_of(i) for i in proc.before.JobsApi.job_query_info(filter.clone())?] } }
+    r?
+}
+
+pub fn info(at: rpcbin.Peer, sid: str) -> proc.jobs.JobInfo needs { std.sys.Net } fails { rpcbin.Fault } {
+    let r = provide { proc.jobs.JobsApi.Remote(at.clone()) } { try proc.jobs.JobsApi.job_info(sid) }
+    if older(r) { return provide { proc.before.JobsApi.Remote(at.clone()) } { proc.before.now_of(proc.before.JobsApi.job_info(sid)?) } }
+    r?
+}
+
+/// The jobs of a run. It fails when there is no such run.
+pub fn of_run(at: rpcbin.Peer, run: str) -> Vec<proc.jobs.JobInfo> needs { std.sys.Net } fails { rpcbin.Fault } {
+    let r = provide { proc.jobs.JobsApi.Remote(at.clone()) } { try proc.jobs.JobsApi.run_jobs(run) }
+    if older(r) { return provide { proc.before.JobsApi.Remote(at.clone()) } { [proc.before.now_of(i) for i in proc.before.JobsApi.run_jobs(run)?] } }
+    r?
+}
+
+priv fn older<T>(r: Result<T, rpcbin.Fault>) -> bool { match r { .Err(f) => f.code == NO_METHOD, .Ok(_) => false } }
+
+pub struct Work {
+    pub name: str,
+    pub script: str,
+    pub dir: str,
+    /// `tag` is on every job of the program, so it finds its own again.
+    pub tag: str,
+    pub tags: Vec<str> = [],
+    pub interpreter: proc.jobs.Interpreter = .Bash,
+    pub env: Map<str, str> = Map.new(),
+    pub timeout_ms: u64 = 1_800_000,
+    pub attempts: u32 = 1,
+}
+
+/// How long a job that ended stays in its run.
+priv const STALE_SECS: i64 = 3600
+
+pub fn ended(s: proc.jobs.Status) -> bool { s is .Succeeded | .Failed | .Cancelled }
+
+priv fn spec(w: Work, run: str) -> proc.jobs.ExecSpec {
+    let tags: Vec<str> = [w.tag.clone(), run.clone()]
+    for t in w.tags { tags.push(t.clone()) }
+    proc.jobs.ExecSpec {
+        name: w.name.clone(), description: w.name.clone(), script: w.script.clone(), interpreter: w.interpreter, dir: w.dir.clone(), env: w.env.clone(), timeout_ms: w.timeout_ms, tags,
+        retry_policy: .Some(proc.jobs.RetryPolicy { max_attempts: w.attempts, delay_ms: 2_000, backoff: true, stability_period_ms: 30_000, start_timeout_ms: 30_000 }),
+    }
+}
+
+/// Takes what ended long ago out of a run, so that it does not grow for ever.
+priv fn tidy(all: Vec<proc.jobs.JobInfo>, run: str, now: i64) needs { proc.jobs.JobsApi, proc.jobs.JobsRows } {
+    for info in all {
+        let sid = info.job.sid ?? ""
+        let done = if info.job.finished_at is .Some(t) { t.secs } else { 0 }
+        if sid == "" || !ended(info.job.status) || done == 0 || now - done < STALE_SECS { continue }
+        let _ = proc.jobs.JobsApi.run_job_remove(proc.jobs.RunJobRef { sid: run.clone(), job_sid: sid.clone() }) ?? false
+        let _ = proc.jobs.JobsRows.job_delete(sid) ?? false
+    }
+}
+
+/// Puts work in a run, which is made when it is not there; at most `wide` jobs of it run at once. It answers their sids.
+pub fn submit(at: Place, run: str, work: Vec<Work>, wide: u32) -> Vec<str> needs { std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
+    if work.len() == 0 { return [] }
+    let now = std.sys.Clock.wall().ns / 1_000_000_000
+    let peer = open(at)?
+    provide { proc.jobs.JobsApi.Remote(peer.clone()), proc.jobs.JobsRows.Remote(peer.clone()) } {
+        let out: Vec<str> = []
+        let from: u64 = 0
+        if (try of_run(peer, run)).ok() is .Some(all) { tidy(all, run, now) } else {
+            let made = try proc.jobs.JobsApi.run_quick_submit(proc.jobs.RunSpec { name: run.clone(), jobs: [spec(work[0], run)], max_concurrency: wide, tags: [work[0].tag.clone(), run.clone()] })
+            // When another made it meanwhile, ours is put in that one.
+            if made.is_ok() {
+                let there = of_run(peer, run)?
+                if there.len() > 0 { out.push((there[there.len() - 1].job.sid ?? "").clone()) }
+                from = 1
+            }
+        }
+        for i in from..work.len() { out.push(proc.jobs.JobsApi.run_job_add(proc.jobs.RunJobAdd { sid: run.clone(), spec: spec(work[i], run) })?) }
+        out
+    }
+}
+
+/// `'` around a word, for a shell.
+pub fn quoted(s: str) -> str { "'${std.text.replace(s, "'", "'\\''")}'" }

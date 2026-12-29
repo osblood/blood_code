@@ -1,0 +1,95 @@
+/// What the domain `mcp` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.mcp
+
+@derive(sql.Row) priv struct Kept { priv entry: str }
+
+priv fn every() -> Vec<McpEntry> needs { sql.Db } fails { rpcbin.Fault } {
+    let out: Vec<McpEntry> = []
+    for k in sql"SELECT entry FROM own_mcp ORDER BY name".query_as<Kept>() catch { e => fail store.broken(e) } { if (try std.json.decode<McpEntry>(k.entry)).ok() is .Some(e) { out.push(e.clone()) } }
+    out
+}
+
+priv fn find(name: str) -> Option<McpEntry> needs { sql.Db } fails { rpcbin.Fault } {
+    for e in every()? { if e.name == name { return .Some(e.clone()) } }
+    .None
+}
+
+priv fn good(e: McpEntry) fails { rpcbin.Fault } {
+    if e.name.trim() == "" { fail workbench.wrong("an MCP server needs a name") }
+    if (e.command ?? "") == "" && (e.url ?? "") == "" { fail workbench.wrong("'${e.name}' needs a command or a url") }
+}
+
+priv fn keep(e: McpEntry) needs { sql.Db } fails { rpcbin.Fault } {
+    good(e)?
+    let text = std.json.encode(e)
+    let _ = sql"INSERT INTO own_mcp (name, entry) VALUES (${e.name}, $text) ON CONFLICT (name) DO UPDATE SET entry = excluded.entry".exec() catch { x => fail store.broken(x) }
+}
+
+priv fn blank(m: Option<Map<str, str>>) -> Option<Map<str, str>> {
+    let .Some(x) = m else { return .None }
+    let out: Map<str, str> = Map.new()
+    for k in x.keys() { out.insert(k.clone(), "") }
+    .Some(out)
+}
+
+/// Without the values of its environment and headers: keys and passwords are there.
+priv fn closed(e: McpEntry) -> McpEntry { McpEntry { env: blank(e.env), headers: blank(e.headers), ..e.clone() } }
+
+/// A value that comes back blank is one that was not shown: the old one stays.
+priv fn filled(old: Option<Map<str, str>>, new: Option<Map<str, str>>) -> Option<Map<str, str>> {
+    let .Some(n) = new else { return old.clone() }
+    let out: Map<str, str> = Map.new()
+    for k in n.keys() {
+        let v = n.get(k) ?? ""
+        if v == "" && old is .Some(o) { v = o.get(k) ?? "" }
+        out.insert(k.clone(), v)
+    }
+    .Some(out)
+}
+
+priv fn merged(old: McpEntry, new: McpEntry) -> McpEntry { McpEntry { env: filled(old.env, new.env), headers: filled(old.headers, new.headers), ..new.clone() } }
+
+/// Whether it could be used: the program is here, or something answers at the address. It is not started.
+priv fn tried(e: McpEntry) -> McpTestResult needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+    good(e)?
+    if e.command is .Some(c) && c != "" {
+        if c.starts_with("/") { let there = std.sys.Fs.exists(c) ?? false; return McpTestResult { ok: there, detail: if there { "$c is there" } else { "$c is not there" } } }
+        for d in workbench.Home.facts().search { if d != "" && (std.sys.Fs.exists("$d/$c") ?? false) { return McpTestResult { ok: true, detail: "found $d/$c" } } }
+        return McpTestResult { ok: false, detail: "'$c' is not in the PATH" }
+    }
+    let url = (e.url ?? "").clone()
+    if !url.starts_with("http://") && !url.starts_with("https://") { fail workbench.wrong("'$url' is not an address") }
+    let out = workbench.run("/usr/bin/curl", ["-s", "-o", "/dev/null", "-m", "8", "-w", "%{http_code}", "--", url.clone()], "/", 12)?
+    let code = out.stdout.trim().clone()
+    let ok = workbench.went_well(out) && code != "000" && !code.starts_with("5")
+    McpTestResult { ok, detail: if code == "000" || code == "" { "nothing answers at $url" } else { "$url answers with $code" } }
+}
+
+pub layer McpApi.Live: McpApi needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs, std.sys.Process } {
+    fn list() -> Vec<McpEntry> fails { rpcbin.Fault } { [closed(e) for e in every()?] }
+    fn add(input: McpEntry) -> Vec<McpEntry> fails { rpcbin.Fault } {
+        if find(input.name)? is .Some(_) { fail workbench.wrong("there is an MCP server '${input.name}' already") }
+        keep(input)?
+        [closed(e) for e in every()?]
+    }
+    fn update(input: McpEntry) -> Vec<McpEntry> fails { rpcbin.Fault } {
+        let old = find(input.name)? ?? fail workbench.missing("there is no MCP server '${input.name}'")
+        keep(merged(old, input))?
+        [closed(e) for e in every()?]
+    }
+    fn delete(name: str) -> Vec<McpEntry> fails { rpcbin.Fault } {
+        let _ = sql"DELETE FROM own_mcp WHERE name = $name".exec() catch { e => fail store.broken(e) }
+        [closed(e) for e in every()?]
+    }
+    fn export() -> Vec<McpEntry> fails { rpcbin.Fault } { [closed(e) for e in every()?] }
+    fn export_full() -> Vec<McpEntry> fails { rpcbin.Fault } { every()? }
+    fn import(input: McpImportRequest) -> Vec<McpEntry> fails { rpcbin.Fault } {
+        for e in input.servers { good(e)? }
+        if !(input.merge ?? true) { let _ = sql"DELETE FROM own_mcp".exec() catch { e => fail store.broken(e) } }
+        for e in input.servers { if find(e.name)? is .Some(old) { keep(merged(old, e))? } else { keep(e)? } }
+        [closed(e) for e in every()?]
+    }
+    fn r#test(name: str) -> McpTestResult fails { rpcbin.Fault } { tried(find(name)? ?? fail workbench.missing("there is no MCP server '$name'"))? }
+    fn test_entry(input: McpEntry) -> McpTestResult fails { rpcbin.Fault } { tried(input)? }
+    fn endpoints() -> Vec<McpDiscoveredEndpoint> fails { rpcbin.Fault } { rpcbin.not_made("endpoints")? }
+}

@@ -1,0 +1,93 @@
+# The drawer of one job on Jobs (CODE-JOB-S01). Apart from widgets/ops so
+# that only Jobs follows one job: its state over hero_code's job stream
+# (`job.watch`) and its output over hero_proc's (`log_stream_job`), with
+# nothing polled (CODE-JOB-R10, UI-R05).
+
+import "widgets/ops"
+
+use hero_code.job
+use hero_proc.logs
+
+# One job, in the drawer of Jobs (CODE-JOB-S01.4, .5): its facts, the script
+# it ran, and its output. While it runs, its state comes from `job.watch`
+# (job.changed) and each line from `log_stream_job` as it is printed; when it
+# ends the job and its whole output are read once more and nothing follows
+# (CODE-JOB-R10). `sid` is the job's id from the address.
+component JobDetail(sid: string)
+    event close()
+    event cancel(sid: string, name: string)
+    query info = hero_code.job.get(id=sid)
+        remote
+        when sid != ""
+    query out = hero_code.job.logs(input={job_id=sid, limit=5000})
+        remote
+        when sid != ""
+    let status = info.?value.?status.orValue("")
+    let active = status in ["running", "pending"]
+    stream watch: hero_code/job/Job = hero_code.job.watch(sid=sid)
+        when sid != "" && active
+        keep 1
+        on job.changed: reload info
+        on job.changed: reload out
+    stream live: {line: string, stream: string} = hero_proc.logs.log_stream_job(job_sid=sid)
+        when sid != "" && active
+        keep 5000
+        append log.line
+        on log.done: reload info
+        on log.done: reload out
+    let name = info.?value.?name.orValue("")
+    let script = info.?value.?script.orValue("")
+    let what = name == "code_job" || name == "" ? script.split("\n").first().orValue(sid) : name
+    let started = info.?value.?started_at.orValue(0)
+    let finished = info.?value.?finished_at.orValue(0)
+    let raw = out.?value.orValue([])
+    let stored = raw.map(l, {at=started, level=(l.startsWith("[stderr]") ? "warn" : "info"), source=(l.startsWith("[stderr]") ? "stderr" : "stdout"), text=(l.startsWith("[stdout] ") ? l.substring(9) : l.startsWith("[stderr] ") ? l.substring(9) : l)})
+    let fresh = live.items.filter(l, active).map(l, {at=int(ui.now), level=(l.stream == "stderr" ? "warn" : "info"), source=l.stream, text=l.line})
+    let lines = stored + fresh
+    let missing = info.?error.hasValue() && (info.?error.?message.orValue("").contains("not found") || info.?error.?message.orValue("").contains("invalid sid"))
+    let node = ui.node == "" ? "local" : ui.node
+    Drawer (missing ? "Job not found" : info.?value.hasValue() ? what : "Job " + sid) open=true width=620
+        on close: emit close()
+        Column gap=3
+            if missing
+                EmptyState ("Job not found: no job " + sid + " on " + node + ". It may have been deleted or purged.")
+            elif info.loading && !info.?value.hasValue()
+                Skeleton rows=6
+            else
+                LoadError of=info method="hero_code.job.get" node=node title="The job could not be read" retry=true stale=info.?value.hasValue()
+                    on retry: reload info
+                Row gap=2 align=center wrap=true
+                    JobStatus status
+                    if active
+                        Text (live.open ? "following live" : watch.open ? "live status (proc log stream unavailable)" : "connecting…") tone=faint size=12
+                        if !live.open
+                            Button "Refresh output" icon="refresh" size=sm
+                                on click: reload out
+                KeyValue [["Job", sid], ["Name", name], ["Engine", info.?value.?engine.orValue("")], ["Tags", info.?value.?tags.orValue([]).join(", ")]]
+                Row gap=4 wrap=true
+                    Row gap=1 align=center
+                        Text "Started" tone=mut
+                        Time started
+                    Row gap=1 align=center
+                        Text "Finished" tone=mut
+                        Time finished never=(active ? "still running" : "never")
+                    Row gap=1 align=center
+                        Text "Took" tone=mut
+                        Duration ((finished > 0 ? finished : int(ui.now)) - started)
+                if info.?value.?error.orValue("") != ""
+                    Alert info.?value.?error.orValue("") title="The job failed" tone=danger
+                Text "Script" tone=mut size=12
+                Code script lang="bash"
+                LoadError of=out method="hero_code.job.logs" node=node title="The output could not be read" retry=true stale=out.?value.hasValue()
+                    on retry: reload out
+                LogView lines height=320 empty=(active ? "No output yet" : "This job printed nothing")
+        slot actions
+            if !missing && info.?value.hasValue()
+                Link "Logs of this job"
+                    on click: go logs(source=(name == "code_job" ? "" : name))
+                Spacer
+                CopyButton lines.map(l, l.text).join("\n") label="Copy" what="the output" disabled=(size(lines) == 0)
+                Download (sid + ".log") label="Download" text=lines.map(l, l.text).join("\n")
+                if active
+                    Button "Cancel job…" tone=danger
+                        on click: emit cancel(sid=sid, name=what)

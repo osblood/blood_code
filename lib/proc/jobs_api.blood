@@ -1,0 +1,1562 @@
+/// oschema 3
+/// Written by `oschema` from the schema of `jobs`. Do not edit: it is written again.
+// a4e34cc0a79f61e3 service_quick_submit
+// 2587b8a983a8d4f7 service_set_status
+// a87a743615985aab service_start
+// 9ded5ba02b5a6528 service_stop
+// ffae8d946f47f9b7 service_stop_one
+// de90427d13f92421 service_running_dependents
+// 7f3f3c9604614d49 service_restart
+// 4afc8e00c10ed07c service_restart_handover
+// 603bb291918b433c service_kill
+// 2d7681bc9d98961f service_status
+// 4f736b8b4afa48ea service_wait
+// 2cd15fcfdf9d7114 service_status_full
+// b134456ccfa40701 service_stats
+// 2670223a50ab4e19 service_is_running
+// e2229431f909ef01 service_children
+// 5042d1267edf807b service_why_blocked
+// 28fca07f4b268e6e service_logs
+// d4b244def88fe868 service_process_list
+// 72e192f269d0551d service_status_all
+// b6363f767c4839a8 service_start_all
+// a5c60caead5c9181 service_stop_all
+// d19ba7a48a1de1ce service_restart_failed
+// 9da79cfec752f812 service_tree
+// 8595ce31e4d5ed80 job_create
+// 0470340f2921d288 job_query
+// 44cc9593f37adf21 job_query_count
+// 169f8ad80c7bf1ca job_query_info
+// 12e13bbcf37f8cb6 job_stop_matching
+// 9770f18d48578918 job_delete_matching
+// a6bf8ee1ee1b75f8 job_info
+// 22ec3621aec8bc76 job_wait
+// d5b61cf858972334 job_logs
+// 06c73a27c6223812 job_stop
+// c1eb58e73178668c job_restart
+// d7c020e135ceb42c job_purge
+// 026922641a21e31e job_clean
+// 6e0b77424091b2aa job_is_running
+// c8584292d5a5adc0 job_elapsed_ms
+// 614c485ea419564c job_process_stats
+// ffce52f298d6ef87 job_why_waiting
+// 906ef0702435d014 job_graph
+// 02f16b15cce49cbd job_graph_for
+// 594dc2fa37f240c7 run_quick_submit
+// 6c5c1b0e8263d011 run_start
+// ab81962d1b5f4808 run_stop
+// d6f217fb4ecfdba9 run_kill
+// e561eaa0540561d5 run_status
+// 510663e567b2ae97 run_stats
+// ec68f5afe38d8108 run_jobs
+// beb96b48d4f25b9b run_logs
+// 85180b5407a37a00 run_export_prompt
+// 15bbf272a71ab245 run_job_add
+// e5a510eb567fbfcd run_job_remove
+// 30200f28b2471f74 run_job_stop
+// 1eb09c0015e5654f run_job_kill
+// 35cce4d7d1f143f5 run_job_info
+// c7f618963458c771 run_admin_url
+// 1380eed52e55f1d5 run_clean
+// 9a95b4fd84031435 run_retry_failed
+// 1f43e2def5e5dbad schedule_enable
+// ff7bf4a1140bd1b9 schedule_disable
+// e289e51dea503406 schedule_trigger
+// 363a3791992d32f5 schedule_trigger_job
+// 4a226daef523444a schedule_clean
+// 85c363be0d376b7c schedule_next
+// 8c20a764030f3f8d cron_check
+// 6f15272342d9d52f services_status_all
+// 15f275d2af71a84b services_start_all
+// 7676c7cacc35848a services_stop_all
+// 607e959d3d0f160a services_restart_failed
+// 470b00edbdc61917 services_tree
+// a7dd50dcef3bea28 jobs_find
+// 4f60f4473aed676e jobs_stop
+// badbe0dc61c26fc4 jobs_delete
+// 219ee78ddb064a6e job_get
+// ad63a205309dd55f job_set
+// 5dc26476056af1d9 job_delete
+// 15330110bc864c80 job_list
+// 2f9aba54a928e7fa job_list_full
+// 55fe9c45dfbd0348 job_exists
+// fedaf807fe50338c job_find
+// ffa88f18daab3139 job_page
+// 694ea01dfb2b6802 job_page_full
+// 1a9037f9c1e8ec44 job_stats_get
+// e207dfe2e888aed9 job_stats_set
+// a37280d5287e81b1 job_stats_delete
+// 4b8983d92e3ab891 job_stats_list
+// 7095ff09e81d30d1 job_stats_list_full
+// 4103fc2753408dce job_stats_exists
+// 899e0ac31a9c7f72 job_stats_find
+// 327de4f78eef6202 job_stats_page
+// c827005f45871d8f job_stats_page_full
+// df383a275efef4ae run_get
+// ff92e73db3151e68 run_set
+// 10846ead6d39f169 run_delete
+// 17d84724464b6d35 run_list
+// 59c8513d6a1e6d89 run_list_full
+// 1132f3486f644c9a run_exists
+// 6a3b78f6bb3b53ba run_find
+// 7fa78affd3e3c53b run_page
+// ea46b00ee9ad72ef run_page_full
+// 70e2e69075c82782 schedule_get
+// c41cf2f622123bbb schedule_set
+// 98c09c3767518738 schedule_delete
+// 5f1087fbe4ed4b15 schedule_list
+// e76bdf1875dd0ac8 schedule_list_full
+// e98a4cb54a97ec00 schedule_exists
+// 29c020d3e53f7a07 schedule_find
+// 6ad8b2e9caef1605 schedule_page
+// 1d36b1e48e4ea251 schedule_page_full
+// a224174150634375 service_get
+// d5f558fa1b6e37c0 service_set
+// 6395a3024acffb05 service_delete
+// ee5d8f8de6c63be5 service_list
+// 877a54e5c8868aab service_list_full
+// a8f154e7d1195e1f service_exists
+// 3ce0e0eb928ebcf9 service_find
+// ab90c0023ef74075 service_page
+// 4044aee49bd1d3b6 service_page_full
+// 7e7f40b45db4a463 export
+// 91b29c47dd85c052 seed
+// 9f47ac6e94a10320 apply
+// dc805988046475fb plan
+namespace proc.jobs
+
+/// blocked=resource conflict; inactive=def-only/idle; unsupervised=service-only external socket up
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum Status {
+    Pending,
+    WaitingDeps,
+    Blocked,
+    Starting,
+    Running,
+    Retrying,
+    Stopping,
+    Succeeded,
+    Failed,
+    Cancelled,
+    Inactive,
+    Unsupervised,
+}
+
+/// interpreters run script via -c; exec=argv split whitespace; ai=herox prompt turn
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum Interpreter {
+    Bash,
+    Sh,
+    Python3,
+    Bun,
+    Node,
+    Nushell,
+    Exec,
+    Ai,
+}
+
+/// chat=no tools; agent=tool loop in dir
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum AiMode {
+    Chat,
+    Agent,
+}
+
+/// plan=read-only; yolo=auto-approve
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum AiApproval {
+    Plan,
+    Yolo,
+}
+
+/// extra settings when interpreter is "ai" (herox)
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct AiOptions {
+    /// herox --agent
+    pub persona: std.Option<str> = .None,
+    /// herox --aiconfig; ?=hero_agent default
+    pub aiconfig: std.Option<str> = .None,
+    /// ?=chat
+    pub mode: std.Option<AiMode> = .None,
+    /// agent only; ?=plan
+    pub approval: std.Option<AiApproval> = .None,
+}
+
+/// where a process runs: local, via ssh, or on a remote node through the router
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum ExecTargetKind {
+    Local,
+    Ssh,
+    Router,
+}
+
+/// only fields for selected kind apply
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct ExecTarget {
+    pub kind: ExecTargetKind,
+    /// router: node name in mycelium.remote_list
+    pub node: std.Option<str> = .None,
+    /// ssh host
+    pub host: std.Option<str> = .None,
+    /// ssh; ?=22
+    pub port: std.Option<u16> = .None,
+    /// ssh; ?="root"
+    pub user: std.Option<str> = .None,
+    /// ssh key name; ?=default key
+    pub ssh_key: std.Option<str> = .None,
+}
+
+/// after=ordering; requires=must succeed
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum DepType {
+    After,
+    Requires,
+}
+
+/// one dependency edge of a job inside a run
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct JobDep {
+    /// sibling job name in run, or job sid
+    pub job: str = "",
+    pub dep_type: DepType,
+}
+
+/// automatic restart/retry behaviour for a failing process
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct RetryPolicy {
+    /// min 1 (incl. first)
+    pub max_attempts: u32 = 0,
+    /// ms, =1000
+    pub delay_ms: u64 = 0,
+    /// 2x/attempt
+    pub backoff: bool = false,
+    /// ms cap when backoff=true
+    pub max_delay_ms: std.Option<u64> = .None,
+    /// ms healthy before stable, =30000
+    pub stability_period_ms: u64 = 0,
+    /// ms, =30000
+    pub start_timeout_ms: u64 = 0,
+}
+
+/// timing of a health check
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct HealthCheckPolicy {
+    /// ms, =10000
+    pub interval_ms: u64 = 0,
+    /// ms, =5000
+    pub timeout_ms: u64 = 0,
+    /// consecutive failures, =3
+    pub retries: u32 = 0,
+    /// ms grace, =0
+    pub start_period_ms: u64 = 0,
+}
+
+/// health probe of a running process; set one of tcp_port, http_url, openrpc_socket, openrpc_http_url
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct HealthCheck {
+    /// 0=unused
+    pub tcp_port: u16 = 0,
+    /// ""=unused
+    pub http_url: str = "",
+    /// 0=any <500
+    pub expect_status: u16 = 0,
+    /// unix path; ""=unused
+    pub openrpc_socket: str = "",
+    /// ""=unused
+    pub openrpc_http_url: str = "",
+    /// ?=server defaults
+    pub health_check_policy: std.Option<HealthCheckPolicy> = .None,
+}
+
+/// evicted before start
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct KillOther {
+    /// * wildcard patterns
+    pub process_filters: std.Vec<str> = [],
+    /// TCP ports
+    pub port: std.Vec<u16> = [],
+    /// unix paths
+    pub socket: std.Vec<str> = [],
+}
+
+/// upload=local to remote, download=remote to local
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum SshCopyDirection {
+    Upload,
+    Download,
+}
+
+/// SFTP copy; replaces script on ssh target
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct SshCopy {
+    pub direction: SshCopyDirection,
+    pub local_path: str,
+    /// rel=from login dir
+    pub remote_path: str,
+    pub recursive: bool = false,
+}
+
+/// local=ssh -L; remote=ssh -R
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum SshTunnelDirection {
+    Local,
+    Remote,
+}
+
+/// held port forward; replaces script on ssh target
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct SshTunnel {
+    pub direction: SshTunnelDirection,
+    pub bind_host: str = "",
+    pub bind_port: u16 = 0,
+    pub dest_host: str = "",
+    pub dest_port: u16 = 0,
+    /// local only: unix listen (bind_port=0)
+    pub bind_socket: std.Option<str> = .None,
+    /// local only: remote unix dest (dest_port=0)
+    pub dest_socket: std.Option<str> = .None,
+    /// HTTP GET path; 3 fails reconnect
+    pub health_path: std.Option<str> = .None,
+}
+
+/// embedded in Job, Service.processes, Schedule.job
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct ExecSpec {
+    /// unique within run/service
+    pub name: str = "",
+    /// body, argv (exec), or prompt (ai); unused by ssh_copy/ssh_tunnel
+    pub script: str = "",
+    pub interpreter: Interpreter,
+    /// ""=server default (ssh: login dir)
+    pub dir: str = "",
+    /// outranks stored secrets
+    pub env: std.Map<str, str> = std.Map.new(),
+    pub args: std.Option<std.Map<str, str>> = .None,
+    /// outranked by stored secrets
+    pub env_defaults: std.Option<std.Map<str, str>> = .None,
+    /// ms; 0=∞
+    pub timeout_ms: u64 = 0,
+    /// within run
+    pub depends_on: std.Vec<JobDep> = [],
+    pub tags: std.Vec<str> = [],
+    pub description: str = "",
+    /// ="SIGTERM"
+    pub stop_signal: str = "",
+    /// ms before SIGKILL, =10000
+    pub stop_timeout_ms: u64 = 0,
+    /// ?=no retries
+    pub retry_policy: std.Option<RetryPolicy> = .None,
+    /// local only
+    pub health_checks: std.Vec<HealthCheck> = [],
+    /// local only
+    pub kill_other: std.Option<KillOther> = .None,
+    /// 0 debug..5 error, =5
+    pub log_level_max: u8 = 0,
+    pub tty: bool = false,
+    /// true=service process; false=one-shot
+    pub is_process: bool = false,
+    /// local only: 1 active per name
+    pub singleton: bool = false,
+    /// ?=local
+    pub target: std.Option<ExecTarget> = .None,
+    /// ssh target only
+    pub ssh_copy: std.Option<SshCopy> = .None,
+    /// ssh target only
+    pub ssh_tunnel: std.Option<SshTunnel> = .None,
+    /// interpreter="ai" only
+    pub ai: std.Option<AiOptions> = .None,
+}
+
+/// ignore=unmanaged; spec=def-only
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum ServiceWantedStatus {
+    Start,
+    Stop,
+    Ignore,
+    Spec,
+}
+
+/// user=normal service; system=core, skipped by bulk start/stop/restart operations
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum ServiceClass {
+    User,
+    System,
+}
+
+/// never=no restarts; always/on-failure defer to process retry_policy
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum ServiceRestartPolicy {
+    Always,
+    @rpcbin.Wire(word: "on-failure") @store.Obin(word: "on-failure") @std.Json(rename: "on-failure") OnFailure,
+    Never,
+}
+
+/// tcp=port connect, http=GET, open_rpc_socket=rpc over unix socket, open_rpc_http=rpc over http
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum ServiceProbeKind {
+    Tcp,
+    Http,
+    OpenRpcSocket,
+    OpenRpcHttp,
+}
+
+/// endpoint by kind: tcp=host:port | http=url or http+unix://.../x.sock/path | open_rpc_socket=path | open_rpc_http=url
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct ServiceProbe {
+    pub kind: ServiceProbeKind,
+    pub endpoint: str = "",
+    /// ms, =5000
+    pub interval_ms: u64 = 0,
+    /// ms, =1000
+    pub timeout_ms: u64 = 0,
+    pub consecutive_failures_to_red: u32 = 0,
+    /// ms grace; ?=keep stored (=15000 new)
+    pub start_period_ms: std.Option<u64> = .None,
+    /// http only; ?=keep stored; 0=any <500 (mismatch kills)
+    pub expect_status: std.Option<u16> = .None,
+}
+
+/// fields by kind: forge_release=repo,tag,asset | git=repo,git_ref,subpath | url=url,digest | local_path=path
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum ServiceSourceKind {
+    ForgeRelease,
+    Git,
+    Url,
+    LocalPath,
+}
+
+/// tracked upstream record only (never auto-fetches)
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct ServiceSource {
+    pub kind: ServiceSourceKind,
+    /// "owner/repo"
+    pub repo: str = "",
+    /// release tag
+    pub tag: str = "",
+    /// ""=single asset or <service>_server
+    pub asset: str = "",
+    /// branch/tag/sha
+    pub git_ref: str = "",
+    /// ""=whole tree
+    pub subpath: str = "",
+    pub url: str,
+    /// abs local path
+    pub path: str,
+    /// "sha256:<hex>"
+    pub digest: str = "",
+    /// ""=$PATH_ROOT/bin/<asset|basename>
+    pub dest: str = "",
+}
+
+/// service_set merges: omitted optional field=keep stored; []=clear
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct Service {
+    /// unique key
+    pub name: str = "",
+    pub description: str = "",
+    pub status: ServiceWantedStatus,
+    pub restart: ServiceRestartPolicy,
+    pub class: ServiceClass,
+    /// failure logs error + prefixes status error
+    pub critical: bool = false,
+    /// target must be local
+    pub processes: std.Vec<ExecSpec> = [],
+    /// hard deps (must run first)
+    pub dependency_names: std.Vec<str> = [],
+    /// soft ordering only
+    pub after: std.Option<std.Vec<str>> = .None,
+    /// started detached after; failures ignored
+    pub wants: std.Option<std.Vec<str>> = .None,
+    /// stopped before start; first up wins at boot
+    pub conflicts: std.Option<std.Vec<str>> = .None,
+    pub probes: std.Vec<ServiceProbe> = [],
+    /// at most 1 honoured
+    pub sources: std.Option<std.Vec<ServiceSource>> = .None,
+    pub sockets: std.Vec<str> = [],
+    pub ipv6_ports: std.Vec<u16> = [],
+    pub ipv4_ports: std.Vec<u16> = [],
+    /// block dependents until probes pass
+    pub require_ready: bool = false,
+    /// ?=false; opt-in for service_restart_handover (<socket>.next)
+    pub handover: std.Option<bool> = .None,
+    pub tags: std.Vec<str> = [],
+    /// secret keys delivered to env; missing key fails spawn
+    pub secrets: std.Option<std.Vec<str>> = .None,
+    pub sleep: std.Option<ServiceSleep> = .None,
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+/// brief live status of a service
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceStatus {
+    pub name: str = "",
+    pub state: Status,
+    pub restarts: u32 = 0,
+    /// last finished process in current run; 0=none exited
+    pub exit_code: i32 = 0,
+    /// ""=none
+    pub error: str = "",
+    /// why the last start was refused, "waiting on X, Y"; ?=none
+    pub not_started: std.Option<str> = .None,
+}
+
+/// input of job_wait
+@derive(rpcbin.Wire, std.Json)
+pub struct JobWaitArgs {
+    pub sid: str,
+    /// ms; 0=60000, max 300000
+    pub timeout_ms: u32 = 0,
+}
+
+/// input of service_wait
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceWaitArgs {
+    /// service name
+    pub sid: str,
+    /// ms; 0=60000, max 300000
+    pub timeout_ms: u32 = 0,
+}
+
+/// one hard dependency and whether it is currently satisfied
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceDepInfo {
+    pub name: str = "",
+    pub satisfied: bool = false,
+}
+
+/// unstamped=no commit; unanswerable=legacy binary; boots_instead=probe started service & killed
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum BuildIdentityState {
+    Stamped,
+    Unstamped,
+    Unanswerable,
+    BootsInstead,
+    Unknown,
+}
+
+/// detailed live status of a service incl. dependencies, active jobs, build identity
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceStatusFull {
+    pub name: str = "",
+    pub state: Status,
+    pub restarts: u32 = 0,
+    /// last finished process in current run; 0=none exited
+    pub exit_code: i32 = 0,
+    /// ""=none
+    pub error: str = "",
+    pub dependencies: std.Vec<ServiceDepInfo> = [],
+    /// active jobs
+    pub jobs: std.Vec<JobInfo> = [],
+    /// ?=older supervisor
+    pub wanted: std.Option<ServiceWantedStatus> = .None,
+    /// ""=untracked
+    pub source_tag: std.Option<str> = .None,
+    /// earliest job; "" unless stamped
+    pub build_sha: std.Option<str> = .None,
+    pub build_state: std.Option<BuildIdentityState> = .None,
+    /// per running job, start order
+    pub job_builds: std.Option<std.Vec<JobBuildIdentity>> = .None,
+    /// last probe error; ""=none; ?=older supervisor
+    pub probe_error: std.Option<str> = .None,
+    /// why the last start was refused, "waiting on X, Y"; ?=none
+    pub not_started: std.Option<str> = .None,
+}
+
+/// build commit of one running job of a service
+@derive(rpcbin.Wire, std.Json)
+pub struct JobBuildIdentity {
+    /// job sid
+    pub job: str = "",
+    /// process name
+    pub name: str = "",
+    /// "" unless stamped
+    pub build_sha: str = "",
+    pub build_state: BuildIdentityState,
+}
+
+/// foreign processes that match a service's kill/conflict filter
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceProcessConflictDetails {
+    pub filter: str = "",
+    pub processes: std.Vec<ProcessInfo> = [],
+}
+
+/// diagnosis of why a service is held back; ascii is a human-readable rendering
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceWhyBlocked {
+    pub name: str = "",
+    pub blocked: bool = false,
+    /// hard deps not yet running
+    pub waiting_on: std.Vec<str> = [],
+    /// conflicting services currently up
+    pub conflicts_with: std.Vec<str> = [],
+    /// ""=none
+    pub port_conflict: str = "",
+    pub process_conflict: std.Option<ServiceProcessConflictDetails> = .None,
+    /// human-readable explanation
+    pub ascii: str = "",
+}
+
+/// never_sleep wins over idle_sleep_secs
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct ServiceSleep {
+    pub never_sleep: bool = false,
+    /// s; ?=stay awake unless never_sleep
+    pub idle_sleep_secs: std.Option<u64> = .None,
+}
+
+/// quick-submit payload (not rootobject; decomposed on arrival)
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceSpec {
+    pub name: str = "",
+    pub description: str = "",
+    /// target must be local
+    pub processes: std.Vec<ExecSpec> = [],
+    pub status: ServiceWantedStatus,
+    pub restart: ServiceRestartPolicy,
+    pub class: ServiceClass,
+    pub critical: bool = false,
+    pub dependency_names: std.Vec<str> = [],
+    pub after: std.Option<std.Vec<str>> = .None,
+    pub wants: std.Option<std.Vec<str>> = .None,
+    pub conflicts: std.Option<std.Vec<str>> = .None,
+    pub probes: std.Vec<ServiceProbe> = [],
+    pub sources: std.Option<std.Vec<ServiceSource>> = .None,
+    pub sockets: std.Vec<str> = [],
+    pub ipv6_ports: std.Vec<u16> = [],
+    pub ipv4_ports: std.Vec<u16> = [],
+    pub require_ready: bool = false,
+    /// ?=false; opt-in for service_restart_handover
+    pub handover: std.Option<bool> = .None,
+    pub tags: std.Vec<str> = [],
+    /// ?=keep stored; []=clear
+    pub secrets: std.Option<std.Vec<str>> = .None,
+    /// ?=keep stored
+    pub sleep: std.Option<ServiceSleep> = .None,
+}
+
+/// writes persisted intent only (call service_start/stop to apply)
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceStatusUpdate {
+    /// service name (legacy `name` accepted)
+    pub sid: str,
+    pub status: ServiceWantedStatus,
+}
+
+/// input of service_process_list
+@derive(rpcbin.Wire, std.Json)
+pub struct ServiceProcessListArgs {
+    /// service name
+    pub sid: str,
+    /// ?=0 = current generation
+    pub generation: std.Option<u32> = .None,
+}
+
+/// what created the job: standalone=job_create, run=part of a run, service=a service process
+@derive(rpcbin.Wire, store.Obin, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum JobOwner {
+    Standalone,
+    Run,
+    Service,
+}
+
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct Job {
+    pub name: str = "",
+    pub description: str = "",
+    /// "local" | "ssh:<user>@<host>:<port>" | "router:<node>"
+    pub target: str = "",
+    /// router target remote job sid
+    pub remote_sid: std.Option<str> = .None,
+    pub status: Status,
+    /// 1-based
+    pub attempt: u32 = 0,
+    /// ?=not started
+    pub started_at: std.Option<rpcbin.Time> = .None,
+    /// ?=unfinished
+    pub finished_at: std.Option<rpcbin.Time> = .None,
+    /// ?=not exited
+    pub exit_code: std.Option<i32> = .None,
+    /// ""=none
+    pub error: str = "",
+    pub tags: std.Vec<str> = [],
+    /// OS pid of the live process; ?=none yet or exited
+    pub pid: std.Option<u32> = .None,
+    /// ?=not service job
+    pub service_sid: std.Option<str> = .None,
+    /// ?=not run job (exclusive with service_sid)
+    pub run_sid: std.Option<str> = .None,
+    /// read-only, derived
+    pub owner: std.Option<JobOwner> = .None,
+    /// service jobs only; read-only
+    pub generation: std.Option<u32> = .None,
+    /// X-Hero-User; read-only
+    pub submitter: std.Option<str> = .None,
+    /// ?=ASAP; stays pending until reached
+    pub run_at: std.Option<rpcbin.Time> = .None,
+    pub is_process: bool = false,
+    pub tty: bool = false,
+    pub archived: bool = false,
+    /// current phase; ""=unreported
+    pub step: str = "",
+    /// 0=unreported
+    pub steps_done: u32 = 0,
+    /// 0=unreported (spinner)
+    pub steps_total: u32 = 0,
+    /// ms total (user+sys) after exit; ?=running/unmeasured
+    pub cpu_time_ms: std.Option<i64> = .None,
+    /// KB peak after exit; ?=running/unmeasured
+    pub max_rss_kb: std.Option<u64> = .None,
+    /// total runs for this job name; read-only
+    pub run_count: u64 = 0,
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+/// live resource sample while running
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct JobStats {
+    /// the job these samples belong to
+    pub job_sid: str,
+    pub cpu_percent: f32 = 0.0,
+    /// RSS bytes
+    pub memory_bytes: u64 = 0,
+    /// s
+    pub uptime_secs: u64 = 0,
+    pub stats_samples: u64 = 0,
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+/// input of job_create: one job to run
+@derive(rpcbin.Wire, std.Json)
+pub struct JobCreate {
+    /// the job to run
+    pub spec: ExecSpec,
+    /// JSON object rendered via {{var}} & HERO_INPUT_<UPPER>; ""=none
+    pub inputs: str = "",
+    /// total attempts (0/1=no retry, =1); ignored if spec.retry_policy set
+    pub retry: u32 = 0,
+    /// ?=ASAP
+    pub run_at: std.Option<rpcbin.Time> = .None,
+}
+
+/// which output stream a log line came from
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum JobLogStream {
+    Stdout,
+    Stderr,
+}
+
+/// fields ANDed; ?=unconstrained; service jobs excluded unless service_sid or owner="service"
+@derive(rpcbin.Wire, std.Json)
+pub struct JobFilter {
+    pub phase: std.Option<Status> = .None,
+    pub owner: std.Option<JobOwner> = .None,
+    pub service_sid: std.Option<str> = .None,
+    pub name: std.Option<str> = .None,
+    /// case-insensitive
+    pub name_contains: std.Option<str> = .None,
+    pub run_sid: std.Option<str> = .None,
+    /// all required; []=any
+    pub tags: std.Vec<str> = [],
+    pub created_after: std.Option<rpcbin.Time> = .None,
+    pub created_before: std.Option<rpcbin.Time> = .None,
+    /// ?=default (1000 query, 100 info)
+    pub limit: std.Option<u32> = .None,
+    pub offset: u64 = 0,
+    pub include_archived: bool = false,
+    /// implies include_archived
+    pub archived_only: bool = false,
+}
+
+/// input of job_graph_for
+@derive(rpcbin.Wire, std.Json)
+pub struct JobGraphForArgs {
+    pub sid: str,
+    pub depth: std.Option<i32> = .None,
+}
+
+/// input of job_purge
+@derive(rpcbin.Wire, std.Json)
+pub struct JobPurgeArgs {
+    /// ms age since finished (or created)
+    pub older_than_ms: u64 = 0,
+    /// true=count only
+    pub dry_run: bool = false,
+}
+
+/// input of job_logs
+@derive(rpcbin.Wire, std.Json)
+pub struct JobLogsArgs {
+    pub sid: str,
+    /// ?=0 = server default
+    pub lines: std.Option<i32> = .None,
+}
+
+/// answer of job_why_waiting; waiting=false means the job is not pending
+@derive(rpcbin.Wire, std.Json)
+pub struct WhyWaiting {
+    pub job_sid: str,
+    pub waiting: bool = false,
+    pub reason: str = "",
+}
+
+/// a job together with its live stats and spec
+@derive(rpcbin.Wire, std.Json)
+pub struct JobInfo {
+    pub job: Job,
+    pub stat: JobStats,
+    pub spec: ExecSpec,
+}
+
+/// one job in a dependency graph
+@derive(rpcbin.Wire, std.Json)
+pub struct JobGraphNode {
+    /// job sid
+    pub id: str,
+    pub name: std.Option<str> = .None,
+    pub phase: Status,
+}
+
+/// dependency edge: from_sid waits on to_sid
+@derive(rpcbin.Wire, std.Json)
+pub struct JobGraphEdge {
+    /// depends on to_sid
+    pub from_sid: str,
+    pub to_sid: str,
+    /// "after" | "requires"
+    pub dep_type: str = "",
+}
+
+/// job dependency graph
+@derive(rpcbin.Wire, std.Json)
+pub struct JobGraph {
+    pub nodes: std.Vec<JobGraphNode> = [],
+    pub edges: std.Vec<JobGraphEdge> = [],
+}
+
+/// one captured log line of a job
+@derive(rpcbin.Wire, std.Json)
+pub struct JobLogLine {
+    /// epoch ms (sub-second merge ordering)
+    pub timestamp_ms: u64 = 0,
+    pub stream: JobLogStream,
+    /// text without trailing newline
+    pub line: str = "",
+}
+
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct Run {
+    /// ""=auto
+    pub name: str = "",
+    /// DEPRECATED, always None (non-empty refused)
+    pub service_sid: std.Option<str> = .None,
+    /// ?=not started
+    pub started_at: std.Option<rpcbin.Time> = .None,
+    /// ?=running
+    pub finished_at: std.Option<rpcbin.Time> = .None,
+    pub status: Status,
+    /// job sids in dispatch order
+    pub job_sequence: std.Vec<str> = [],
+    /// prerequisite run sids
+    pub dependencies: std.Vec<str> = [],
+    pub archived: bool = false,
+    pub tags: std.Vec<str> = [],
+    /// 0=∞, else 1..100
+    pub max_concurrency: u32 = 0,
+    pub cleanup_on_success: bool = false,
+    pub archive_on_finish: bool = false,
+    /// X-Hero-User; read-only
+    pub submitter: std.Option<str> = .None,
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+/// quick-submit payload (not rootobject; decomposed in array order)
+@derive(rpcbin.Wire, std.Json)
+pub struct RunSpec {
+    /// ""=auto
+    pub name: str = "",
+    pub jobs: std.Vec<ExecSpec> = [],
+    /// DEPRECATED, must be None
+    pub service_sid: std.Option<str> = .None,
+    /// prerequisite run sids
+    pub dependencies: std.Vec<str> = [],
+    /// 0=∞, else 1..100
+    pub max_concurrency: u32 = 0,
+    pub cleanup_on_success: bool = false,
+    pub archive_on_finish: bool = false,
+    pub tags: std.Vec<str> = [],
+    /// JSON object rendered via {{var}} & HERO_INPUT_<UPPER>; ""=none
+    pub inputs: str = "",
+}
+
+/// state of a run plus its jobs
+@derive(rpcbin.Wire, std.Json)
+pub struct RunStatus {
+    /// run sid
+    pub sid: str,
+    pub name: str = "",
+    /// aggregate run status
+    pub state: Status,
+    pub jobs: std.Vec<JobInfo> = [],
+}
+
+/// live resource totals of a run
+@derive(rpcbin.Wire, std.Json)
+pub struct RunStats {
+    pub pid: std.Option<u32> = .None,
+    /// total RSS bytes across active jobs
+    pub memory_bytes: u64 = 0,
+    pub cpu_percent: f32 = 0.0,
+}
+
+/// addresses one job inside a run
+@derive(rpcbin.Wire, std.Json)
+pub struct RunJobRef {
+    /// run sid or name (most recent)
+    pub sid: str,
+    pub job_sid: str,
+}
+
+/// input of run_job_add: append a job to an existing run
+@derive(rpcbin.Wire, std.Json)
+pub struct RunJobAdd {
+    /// run sid or name
+    pub sid: str,
+    /// job to append
+    pub spec: ExecSpec,
+    /// JSON object; ""=none
+    pub inputs: str = "",
+    /// ?=ASAP; run waits until executed
+    pub run_at: std.Option<rpcbin.Time> = .None,
+}
+
+/// input of run_admin_url
+@derive(rpcbin.Wire, std.Json)
+pub struct RunAdminUrlArgs {
+    /// run sid or name
+    pub sid: str,
+    /// ""=relative path
+    pub base_url: str = "",
+}
+
+/// when a schedule fires: cron or interval (not both), inside the optional start/end window
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct SchedulePolicy {
+    /// max concurrent, =1
+    pub nr_of_instances: std.Option<u8> = .None,
+    /// 5-field crontab or 6/7-field cron crate (DOM+DOW=AND); ""=disabled
+    pub cron: str = "",
+    /// ms; 0=disabled
+    pub interval_ms: u32 = 0,
+    /// ?=no lower bound
+    pub start_time: std.Option<rpcbin.Time> = .None,
+    /// ?=no upper bound
+    pub end_time: std.Option<rpcbin.Time> = .None,
+}
+
+@derive(rpcbin.Wire, store.Obin, std.Json)
+pub struct Schedule {
+    /// unique key & sid
+    pub name: str = "",
+    /// job.name overridden by schedule name
+    pub job: ExecSpec,
+    pub policy: SchedulePolicy,
+    pub enabled: bool = false,
+    pub active_jobs: u32 = 0,
+    /// ?=never fired
+    pub last_run: std.Option<rpcbin.Time> = .None,
+    pub tags: std.Vec<str> = [],
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+/// input of schedule_next
+@derive(rpcbin.Wire, std.Json)
+pub struct ScheduleNextArgs {
+    /// schedule name
+    pub sid: str,
+    /// ?=3, max 50
+    pub count: std.Option<u32> = .None,
+}
+
+/// input of cron_check
+@derive(rpcbin.Wire, std.Json)
+pub struct CronCheckArgs {
+    /// 5 or 6/7 fields
+    pub cron: str = "",
+    /// ?=3, max 50
+    pub count: std.Option<u32> = .None,
+}
+
+/// result of validating a cron line
+@derive(rpcbin.Wire, std.Json)
+pub struct CronCheck {
+    pub valid: bool = false,
+    /// ""=valid
+    pub error: str = "",
+    /// 7-field form
+    pub normalized: str = "",
+    /// oldest first; []=invalid
+    pub next: std.Vec<rpcbin.Time> = [],
+}
+
+/// live CPU/memory of one process
+@derive(rpcbin.Wire, std.Json)
+pub struct ResourceStats {
+    pub pid: u32 = 0,
+    /// RSS bytes
+    pub memory_bytes: u64 = 0,
+    pub cpu_percent: f32 = 0.0,
+}
+
+/// input of service_logs and run_logs
+@derive(rpcbin.Wire, std.Json)
+pub struct LogsTailInput {
+    /// service name or run sid/name (legacy `name` accepted)
+    pub sid: str,
+    /// ?=0 = server default
+    pub lines: std.Option<i32> = .None,
+}
+
+/// one OS process
+@derive(rpcbin.Wire, std.Json)
+pub struct ProcessInfo {
+    pub pid: u32 = 0,
+    pub name: str = "",
+    pub cmdline: str = "",
+    /// RSS bytes
+    pub memory_bytes: u64 = 0,
+}
+
+/// Which `Job` rows. A field that is left out matches any value.
+@derive(rpcbin.Wire)
+pub struct JobFindParams {
+    pub name: std.Option<rpcbin.TextFilter> = .None,
+    pub description: std.Option<rpcbin.TextFilter> = .None,
+    pub target: std.Option<rpcbin.TextFilter> = .None,
+    pub remote_sid: std.Option<rpcbin.TextFilter> = .None,
+    pub status: std.Option<rpcbin.WordFilter> = .None,
+    pub attempt: std.Option<rpcbin.NumFilter> = .None,
+    pub exit_code: std.Option<rpcbin.NumFilter> = .None,
+    pub error: std.Option<rpcbin.TextFilter> = .None,
+    pub tags: std.Option<rpcbin.TextFilter> = .None,
+    pub pid: std.Option<rpcbin.NumFilter> = .None,
+    pub service_sid: std.Option<rpcbin.TextFilter> = .None,
+    pub run_sid: std.Option<rpcbin.TextFilter> = .None,
+    pub owner: std.Option<rpcbin.WordFilter> = .None,
+    pub generation: std.Option<rpcbin.NumFilter> = .None,
+    pub submitter: std.Option<rpcbin.TextFilter> = .None,
+    pub is_process: std.Option<rpcbin.FlagFilter> = .None,
+    pub tty: std.Option<rpcbin.FlagFilter> = .None,
+    pub archived: std.Option<rpcbin.FlagFilter> = .None,
+    pub step: std.Option<rpcbin.TextFilter> = .None,
+    pub steps_done: std.Option<rpcbin.NumFilter> = .None,
+    pub steps_total: std.Option<rpcbin.NumFilter> = .None,
+    pub cpu_time_ms: std.Option<rpcbin.NumFilter> = .None,
+    pub max_rss_kb: std.Option<rpcbin.NumFilter> = .None,
+    pub run_count: std.Option<rpcbin.NumFilter> = .None,
+}
+
+/// One window of `Job` rows.
+@derive(rpcbin.Wire)
+pub struct JobPageReq {
+    pub filter: std.Option<JobFindParams> = .None,
+    pub offset: std.Option<u64> = .None,
+    pub limit: std.Option<u64> = .None,
+    pub order: std.Option<PageOrder> = .None,
+}
+
+/// One window of `Job` rows.
+@derive(rpcbin.Wire, std.Json)
+pub struct JobPageResult {
+    pub items: std.Vec<Job> = [],
+    pub total: std.Option<u64> = .None,
+    /// Absent at the end.
+    pub next_offset: std.Option<u64> = .None,
+}
+
+/// Which `JobStats` rows. A field that is left out matches any value.
+@derive(rpcbin.Wire)
+pub struct JobStatsFindParams {
+    pub job_sid: std.Option<rpcbin.TextFilter> = .None,
+    pub cpu_percent: std.Option<rpcbin.NumFilter> = .None,
+    pub memory_bytes: std.Option<rpcbin.NumFilter> = .None,
+    pub uptime_secs: std.Option<rpcbin.NumFilter> = .None,
+    pub stats_samples: std.Option<rpcbin.NumFilter> = .None,
+}
+
+/// One window of `JobStats` rows.
+@derive(rpcbin.Wire)
+pub struct JobStatsPageReq {
+    pub filter: std.Option<JobStatsFindParams> = .None,
+    pub offset: std.Option<u64> = .None,
+    pub limit: std.Option<u64> = .None,
+    pub order: std.Option<PageOrder> = .None,
+}
+
+/// One window of `JobStats` rows.
+@derive(rpcbin.Wire, std.Json)
+pub struct JobStatsPageResult {
+    pub items: std.Vec<JobStats> = [],
+    pub total: std.Option<u64> = .None,
+    /// Absent at the end.
+    pub next_offset: std.Option<u64> = .None,
+}
+
+/// Which `Run` rows. A field that is left out matches any value.
+@derive(rpcbin.Wire)
+pub struct RunFindParams {
+    pub name: std.Option<rpcbin.TextFilter> = .None,
+    pub service_sid: std.Option<rpcbin.TextFilter> = .None,
+    pub status: std.Option<rpcbin.WordFilter> = .None,
+    pub job_sequence: std.Option<rpcbin.TextFilter> = .None,
+    pub dependencies: std.Option<rpcbin.TextFilter> = .None,
+    pub archived: std.Option<rpcbin.FlagFilter> = .None,
+    pub tags: std.Option<rpcbin.TextFilter> = .None,
+    pub max_concurrency: std.Option<rpcbin.NumFilter> = .None,
+    pub cleanup_on_success: std.Option<rpcbin.FlagFilter> = .None,
+    pub archive_on_finish: std.Option<rpcbin.FlagFilter> = .None,
+    pub submitter: std.Option<rpcbin.TextFilter> = .None,
+}
+
+/// One window of `Run` rows.
+@derive(rpcbin.Wire)
+pub struct RunPageReq {
+    pub filter: std.Option<RunFindParams> = .None,
+    pub offset: std.Option<u64> = .None,
+    pub limit: std.Option<u64> = .None,
+    pub order: std.Option<PageOrder> = .None,
+}
+
+/// One window of `Run` rows.
+@derive(rpcbin.Wire, std.Json)
+pub struct RunPageResult {
+    pub items: std.Vec<Run> = [],
+    pub total: std.Option<u64> = .None,
+    /// Absent at the end.
+    pub next_offset: std.Option<u64> = .None,
+}
+
+/// Which `Schedule` rows. A field that is left out matches any value.
+@derive(rpcbin.Wire)
+pub struct ScheduleFindParams {
+    pub name: std.Option<rpcbin.TextFilter> = .None,
+    pub enabled: std.Option<rpcbin.FlagFilter> = .None,
+    pub active_jobs: std.Option<rpcbin.NumFilter> = .None,
+    pub tags: std.Option<rpcbin.TextFilter> = .None,
+}
+
+/// One window of `Schedule` rows.
+@derive(rpcbin.Wire)
+pub struct SchedulePageReq {
+    pub filter: std.Option<ScheduleFindParams> = .None,
+    pub offset: std.Option<u64> = .None,
+    pub limit: std.Option<u64> = .None,
+    pub order: std.Option<PageOrder> = .None,
+}
+
+/// One window of `Schedule` rows.
+@derive(rpcbin.Wire, std.Json)
+pub struct SchedulePageResult {
+    pub items: std.Vec<Schedule> = [],
+    pub total: std.Option<u64> = .None,
+    /// Absent at the end.
+    pub next_offset: std.Option<u64> = .None,
+}
+
+/// Which `Service` rows. A field that is left out matches any value.
+@derive(rpcbin.Wire)
+pub struct ServiceFindParams {
+    pub name: std.Option<rpcbin.TextFilter> = .None,
+    pub description: std.Option<rpcbin.TextFilter> = .None,
+    pub status: std.Option<rpcbin.WordFilter> = .None,
+    pub restart: std.Option<rpcbin.WordFilter> = .None,
+    pub class: std.Option<rpcbin.WordFilter> = .None,
+    pub critical: std.Option<rpcbin.FlagFilter> = .None,
+    pub dependency_names: std.Option<rpcbin.TextFilter> = .None,
+    pub after: std.Option<rpcbin.TextFilter> = .None,
+    pub wants: std.Option<rpcbin.TextFilter> = .None,
+    pub conflicts: std.Option<rpcbin.TextFilter> = .None,
+    pub sockets: std.Option<rpcbin.TextFilter> = .None,
+    pub ipv6_ports: std.Option<rpcbin.NumFilter> = .None,
+    pub ipv4_ports: std.Option<rpcbin.NumFilter> = .None,
+    pub require_ready: std.Option<rpcbin.FlagFilter> = .None,
+    pub handover: std.Option<rpcbin.FlagFilter> = .None,
+    pub tags: std.Option<rpcbin.TextFilter> = .None,
+    pub secrets: std.Option<rpcbin.TextFilter> = .None,
+}
+
+/// One window of `Service` rows.
+@derive(rpcbin.Wire)
+pub struct ServicePageReq {
+    pub filter: std.Option<ServiceFindParams> = .None,
+    pub offset: std.Option<u64> = .None,
+    pub limit: std.Option<u64> = .None,
+    pub order: std.Option<PageOrder> = .None,
+}
+
+/// One window of `Service` rows.
+@derive(rpcbin.Wire, std.Json)
+pub struct ServicePageResult {
+    pub items: std.Vec<Service> = [],
+    pub total: std.Option<u64> = .None,
+    /// Absent at the end.
+    pub next_offset: std.Option<u64> = .None,
+}
+
+/// One window of sids.
+@derive(rpcbin.Wire, std.Json)
+pub struct SidPage {
+    pub sids: std.Vec<str> = [],
+    pub total: std.Option<u64> = .None,
+    /// Absent at the end.
+    pub next_offset: std.Option<u64> = .None,
+}
+
+/// The order a window is cut in.
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum PageOrder {
+    SidAsc,
+    SidDesc,
+}
+
+/// Supervisor: services, jobs, runs, schedules, stats, logs.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "jobs")
+pub service JobsApi {
+    /// ── service lifecycle ─────────────────────────────────────────────────────
+    /// creates/updates; returns sid
+    fn service_quick_submit(r#service: ServiceSpec) -> str fails { rpcbin.Fault }
+    /// intent only; no start/stop
+    fn service_set_status(req: ServiceStatusUpdate) -> bool fails { rpcbin.Fault }
+    /// start one service by name now (honours deps); refused if a hard dep names no service; persists wanted status `start`
+    fn service_start(sid: str) -> bool fails { rpcbin.Fault }
+    /// cascades to dependents; persists wanted status `stop` for the named service
+    fn service_stop(sid: str) -> bool fails { rpcbin.Fault }
+    /// no cascade; persists wanted status `stop`
+    fn service_stop_one(sid: str) -> bool fails { rpcbin.Fault }
+    /// []=safe to sleep
+    fn service_running_dependents(sid: str) -> std.Vec<str> fails { rpcbin.Fault }
+    /// stop then start one service (brief downtime); for zero downtime use service_restart_handover for zero-downtime
+    fn service_restart(sid: str) -> bool fails { rpcbin.Fault }
+    /// opt-in handover=true on <socket>.next, else plain restart
+    fn service_restart_handover(sid: str) -> bool fails { rpcbin.Fault }
+    /// SIGKILL
+    fn service_kill(sid: str) -> bool fails { rpcbin.Fault }
+    /// one-line state of a service: state, restart count, last exit code, error; use service_status_full for deps, jobs and probe detail
+    fn service_status(sid: str) -> ServiceStatus fails { rpcbin.Fault }
+    /// waits for state event
+    fn service_wait(req: ServiceWaitArgs) -> ServiceStatus fails { rpcbin.Fault }
+    /// full live view of one service: state, dependency verdicts, active jobs, build identity, probe error
+    fn service_status_full(sid: str) -> ServiceStatusFull fails { rpcbin.Fault }
+    /// live CPU and RSS of the service's running process (pid 0 = not running)
+    fn service_stats(sid: str) -> ResourceStats fails { rpcbin.Fault }
+    /// true only if a process of the service is actually alive (false while crash-loop retry backoff)
+    fn service_is_running(sid: str) -> bool fails { rpcbin.Fault }
+    /// live OS processes owned by the service (pid, name, cmdline, RSS); empty when not running
+    fn service_children(sid: str) -> std.Vec<ProcessInfo> fails { rpcbin.Fault }
+    /// explain why a service is not starting: unstarted deps, conflicts, port or process clashes
+    fn service_why_blocked(sid: str) -> ServiceWhyBlocked fails { rpcbin.Fault }
+    /// last log lines of the service across its recent jobs (up to 100 jobs, lines default 100)
+    fn service_logs(req: LogsTailInput) -> std.Vec<str> fails { rpcbin.Fault }
+    /// generation ?=current
+    fn service_process_list(req: ServiceProcessListArgs) -> std.Vec<JobInfo> fails { rpcbin.Fault }
+    /// live full status of every service (system-class included), one entry each
+    fn service_status_all() -> std.Vec<ServiceStatusFull> fails { rpcbin.Fault }
+    /// start every non-system service that has processes; always true, per-service failures are ignored
+    fn service_start_all() -> bool fails { rpcbin.Fault }
+    /// gracefully stop every non-system, non-core service (hero_proc's own core services stay up)
+    fn service_stop_all() -> bool fails { rpcbin.Fault }
+    /// restart every non-system service currently failed; always true
+    fn service_restart_failed() -> bool fails { rpcbin.Fault }
+    /// ASCII dep tree
+    fn service_tree() -> str fails { rpcbin.Fault }
+    /// ── job lifecycle ─────────────────────────────────────────────────────────
+    /// ASYNC→job_get; returns sid
+    fn job_create(req: JobCreate) -> str fails { rpcbin.Fault }
+    /// jobs matching a filter (limit default 1000, offset paging); bare Job rows, use job_query_info for stats and spec
+    fn job_query(filter: JobFilter) -> std.Vec<Job> fails { rpcbin.Fault }
+    /// ignores limit/offset
+    fn job_query_count(filter: JobFilter) -> u64 fails { rpcbin.Fault }
+    /// includes stats + spec
+    fn job_query_info(filter: JobFilter) -> std.Vec<JobInfo> fails { rpcbin.Fault }
+    /// count stopped; refuses service jobs
+    fn job_stop_matching(filter: JobFilter) -> u32 fails { rpcbin.Fault }
+    /// count deleted; refuses service jobs
+    fn job_delete_matching(filter: JobFilter) -> u32 fails { rpcbin.Fault }
+    /// one job with live stats and its ExecSpec
+    fn job_info(sid: str) -> JobInfo fails { rpcbin.Fault }
+    /// waits for terminal event
+    fn job_wait(req: JobWaitArgs) -> Job fails { rpcbin.Fault }
+    /// log lines of one job (stdout/stderr, timestamped); lines default 100
+    fn job_logs(req: JobLogsArgs) -> std.Vec<JobLogLine> fails { rpcbin.Fault }
+    /// refused for service jobs
+    fn job_stop(sid: str) -> bool fails { rpcbin.Fault }
+    /// refused for service jobs
+    fn job_restart(sid: str) -> bool fails { rpcbin.Fault }
+    /// count purged
+    fn job_purge(req: JobPurgeArgs) -> u32 fails { rpcbin.Fault }
+    /// delete finished; count
+    fn job_clean() -> u64 fails { rpcbin.Fault }
+    /// true if the job has a live process; false for finished or waiting jobs
+    fn job_is_running(sid: str) -> bool fails { rpcbin.Fault }
+    /// ms since start
+    fn job_elapsed_ms(sid: str) -> u64 fails { rpcbin.Fault }
+    /// live CPU and RSS sample of one job
+    fn job_process_stats(sid: str) -> JobStats fails { rpcbin.Fault }
+    /// explain why a pending job has not started: scheduled run_at, unmet depends_on, or its actual state
+    fn job_why_waiting(sid: str) -> WhyWaiting fails { rpcbin.Fault }
+    /// active jobs
+    fn job_graph() -> JobGraph fails { rpcbin.Fault }
+    /// dependency graph reachable from one job, depth 0 = unlimited
+    fn job_graph_for(req: JobGraphForArgs) -> JobGraph fails { rpcbin.Fault }
+    /// ── run lifecycle ─────────────────────────────────────────────────────────
+    /// ASYNC→run_get; returns sid
+    fn run_quick_submit(spec: RunSpec) -> str fails { rpcbin.Fault }
+    /// (re)start a run: resets all its jobs to pending and re-dispatches them; sid = run sid or name
+    fn run_start(sid: str) -> bool fails { rpcbin.Fault }
+    /// gracefully stop all processes of a run; use run_kill for SIGKILL
+    fn run_stop(sid: str) -> bool fails { rpcbin.Fault }
+    /// SIGKILL active jobs
+    fn run_kill(sid: str) -> bool fails { rpcbin.Fault }
+    /// run state with its jobs (info each)
+    fn run_status(sid: str) -> RunStatus fails { rpcbin.Fault }
+    /// summed live RSS and CPU over the run's active jobs; pid = first live job pid
+    fn run_stats(sid: str) -> RunStats fails { rpcbin.Fault }
+    /// dispatch order
+    fn run_jobs(sid: str) -> std.Vec<JobInfo> fails { rpcbin.Fault }
+    /// log lines from all jobs of a run, lines default 100
+    fn run_logs(req: LogsTailInput) -> std.Vec<str> fails { rpcbin.Fault }
+    /// the run, its jobs with phases and the log tail as fenced text, ANSI stripped, secrets redacted on the server
+    fn run_export_prompt(sid: str) -> str fails { rpcbin.Fault }
+    /// returns job sid
+    fn run_job_add(req: RunJobAdd) -> str fails { rpcbin.Fault }
+    /// detach only, no kill
+    fn run_job_remove(req: RunJobRef) -> bool fails { rpcbin.Fault }
+    /// gracefully stop one job inside a run (SIGTERM), keep it attached
+    fn run_job_stop(req: RunJobRef) -> bool fails { rpcbin.Fault }
+    /// SIGKILL
+    fn run_job_kill(req: RunJobRef) -> bool fails { rpcbin.Fault }
+    /// one job of a run with stats and spec
+    fn run_job_info(req: RunJobRef) -> JobInfo fails { rpcbin.Fault }
+    /// admin UI path for a run (/runs/<sid>), prefixed by base_url when given
+    fn run_admin_url(req: RunAdminUrlArgs) -> str fails { rpcbin.Fault }
+    /// delete finished runs + jobs/logs
+    fn run_clean() -> u64 fails { rpcbin.Fault }
+    /// restarted job sids
+    fn run_retry_failed(sid: str) -> std.Vec<str> fails { rpcbin.Fault }
+    /// ── schedule lifecycle ────────────────────────────────────────────────────
+    /// turn on a schedule so it fires on its cron/interval
+    fn schedule_enable(sid: str) -> bool fails { rpcbin.Fault }
+    /// stop a schedule firing; running jobs are not stopped
+    fn schedule_disable(sid: str) -> bool fails { rpcbin.Fault }
+    /// fire now
+    fn schedule_trigger(sid: str) -> bool fails { rpcbin.Fault }
+    /// fire now; returns job sid
+    fn schedule_trigger_job(sid: str) -> str fails { rpcbin.Fault }
+    /// delete disabled/expired
+    fn schedule_clean() -> u64 fails { rpcbin.Fault }
+    /// []=disabled/ended
+    fn schedule_next(req: ScheduleNextArgs) -> std.Vec<rpcbin.Time> fails { rpcbin.Fault }
+    /// validate a cron line without saving it: normalized 7-field form and the next fire times
+    fn cron_check(req: CronCheckArgs) -> CronCheck fails { rpcbin.Fault }
+    /// ── deprecated aliases ────────────────────────────────────────────────────
+    /// DEPRECATED→service_status_all
+    fn services_status_all() -> std.Vec<ServiceStatusFull> fails { rpcbin.Fault }
+    /// DEPRECATED→service_start_all
+    fn services_start_all() -> bool fails { rpcbin.Fault }
+    /// DEPRECATED→service_stop_all
+    fn services_stop_all() -> bool fails { rpcbin.Fault }
+    /// DEPRECATED→service_restart_failed
+    fn services_restart_failed() -> bool fails { rpcbin.Fault }
+    /// DEPRECATED→service_tree
+    fn services_tree() -> str fails { rpcbin.Fault }
+    /// DEPRECATED→job_query_info
+    fn jobs_find(filter: JobFilter) -> std.Vec<JobInfo> fails { rpcbin.Fault }
+    /// DEPRECATED→job_stop_matching
+    fn jobs_stop(filter: JobFilter) -> u32 fails { rpcbin.Fault }
+    /// DEPRECATED→job_delete_matching
+    fn jobs_delete(filter: JobFilter) -> u32 fails { rpcbin.Fault }
+}
+
+/// The methods of the stored types. `JobsRows.Stored` does them.
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "jobs")
+pub service JobsRows {
+    /// One `Job`.
+    @rpcbin.Op(reads: true)
+    fn job_get(sid: str) -> Job fails { rpcbin.Fault }
+    /// Makes a `Job`, or changes the one with this sid. Gives its sid.
+    fn job_set(data: Job) -> str fails { rpcbin.Fault }
+    /// False: it was not there.
+    fn job_delete(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sid of each `Job`.
+    @rpcbin.Op(reads: true)
+    fn job_list() -> std.Vec<str> fails { rpcbin.Fault }
+    /// Each `Job`, whole.
+    @rpcbin.Op(reads: true)
+    fn job_list_full() -> std.Vec<Job> fails { rpcbin.Fault }
+    /// Whether this `Job` is there.
+    @rpcbin.Op(reads: true)
+    fn job_exists(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sids that match, at most 10000.
+    @rpcbin.Op(reads: true)
+    fn job_find(params: std.Option<JobFindParams>) -> std.Vec<str> fails { rpcbin.Fault }
+    /// One window of sids, at most 1000.
+    @rpcbin.Op(reads: true)
+    fn job_page(req: std.Option<JobPageReq>) -> SidPage fails { rpcbin.Fault }
+    /// One window of rows, at most 200.
+    @rpcbin.Op(reads: true)
+    fn job_page_full(req: std.Option<JobPageReq>) -> JobPageResult fails { rpcbin.Fault }
+    /// One `JobStats`.
+    @rpcbin.Op(reads: true)
+    fn job_stats_get(sid: str) -> JobStats fails { rpcbin.Fault }
+    /// Makes a `JobStats`, or changes the one with this sid. Gives its sid.
+    fn job_stats_set(data: JobStats) -> str fails { rpcbin.Fault }
+    /// False: it was not there.
+    fn job_stats_delete(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sid of each `JobStats`.
+    @rpcbin.Op(reads: true)
+    fn job_stats_list() -> std.Vec<str> fails { rpcbin.Fault }
+    /// Each `JobStats`, whole.
+    @rpcbin.Op(reads: true)
+    fn job_stats_list_full() -> std.Vec<JobStats> fails { rpcbin.Fault }
+    /// Whether this `JobStats` is there.
+    @rpcbin.Op(reads: true)
+    fn job_stats_exists(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sids that match, at most 10000.
+    @rpcbin.Op(reads: true)
+    fn job_stats_find(params: std.Option<JobStatsFindParams>) -> std.Vec<str> fails { rpcbin.Fault }
+    /// One window of sids, at most 1000.
+    @rpcbin.Op(reads: true)
+    fn job_stats_page(req: std.Option<JobStatsPageReq>) -> SidPage fails { rpcbin.Fault }
+    /// One window of rows, at most 200.
+    @rpcbin.Op(reads: true)
+    fn job_stats_page_full(req: std.Option<JobStatsPageReq>) -> JobStatsPageResult fails { rpcbin.Fault }
+    /// One `Run`.
+    @rpcbin.Op(reads: true)
+    fn run_get(sid: str) -> Run fails { rpcbin.Fault }
+    /// Makes a `Run`, or changes the one with this sid. Gives its sid.
+    fn run_set(data: Run) -> str fails { rpcbin.Fault }
+    /// False: it was not there.
+    fn run_delete(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sid of each `Run`.
+    @rpcbin.Op(reads: true)
+    fn run_list() -> std.Vec<str> fails { rpcbin.Fault }
+    /// Each `Run`, whole.
+    @rpcbin.Op(reads: true)
+    fn run_list_full() -> std.Vec<Run> fails { rpcbin.Fault }
+    /// Whether this `Run` is there.
+    @rpcbin.Op(reads: true)
+    fn run_exists(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sids that match, at most 10000.
+    @rpcbin.Op(reads: true)
+    fn run_find(params: std.Option<RunFindParams>) -> std.Vec<str> fails { rpcbin.Fault }
+    /// One window of sids, at most 1000.
+    @rpcbin.Op(reads: true)
+    fn run_page(req: std.Option<RunPageReq>) -> SidPage fails { rpcbin.Fault }
+    /// One window of rows, at most 200.
+    @rpcbin.Op(reads: true)
+    fn run_page_full(req: std.Option<RunPageReq>) -> RunPageResult fails { rpcbin.Fault }
+    /// One `Schedule`.
+    @rpcbin.Op(reads: true)
+    fn schedule_get(sid: str) -> Schedule fails { rpcbin.Fault }
+    /// Makes a `Schedule`, or changes the one with this sid. Gives its sid.
+    fn schedule_set(data: Schedule) -> str fails { rpcbin.Fault }
+    /// False: it was not there.
+    fn schedule_delete(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sid of each `Schedule`.
+    @rpcbin.Op(reads: true)
+    fn schedule_list() -> std.Vec<str> fails { rpcbin.Fault }
+    /// Each `Schedule`, whole.
+    @rpcbin.Op(reads: true)
+    fn schedule_list_full() -> std.Vec<Schedule> fails { rpcbin.Fault }
+    /// Whether this `Schedule` is there.
+    @rpcbin.Op(reads: true)
+    fn schedule_exists(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sids that match, at most 10000.
+    @rpcbin.Op(reads: true)
+    fn schedule_find(params: std.Option<ScheduleFindParams>) -> std.Vec<str> fails { rpcbin.Fault }
+    /// One window of sids, at most 1000.
+    @rpcbin.Op(reads: true)
+    fn schedule_page(req: std.Option<SchedulePageReq>) -> SidPage fails { rpcbin.Fault }
+    /// One window of rows, at most 200.
+    @rpcbin.Op(reads: true)
+    fn schedule_page_full(req: std.Option<SchedulePageReq>) -> SchedulePageResult fails { rpcbin.Fault }
+    /// One `Service`.
+    @rpcbin.Op(reads: true)
+    fn service_get(sid: str) -> Service fails { rpcbin.Fault }
+    /// Makes a `Service`, or changes the one with this sid. Gives its sid.
+    fn service_set(data: Service) -> str fails { rpcbin.Fault }
+    /// False: it was not there.
+    fn service_delete(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sid of each `Service`.
+    @rpcbin.Op(reads: true)
+    fn service_list() -> std.Vec<str> fails { rpcbin.Fault }
+    /// Each `Service`, whole.
+    @rpcbin.Op(reads: true)
+    fn service_list_full() -> std.Vec<Service> fails { rpcbin.Fault }
+    /// Whether this `Service` is there.
+    @rpcbin.Op(reads: true)
+    fn service_exists(sid: str) -> bool fails { rpcbin.Fault }
+    /// The sids that match, at most 10000.
+    @rpcbin.Op(reads: true)
+    fn service_find(params: std.Option<ServiceFindParams>) -> std.Vec<str> fails { rpcbin.Fault }
+    /// One window of sids, at most 1000.
+    @rpcbin.Op(reads: true)
+    fn service_page(req: std.Option<ServicePageReq>) -> SidPage fails { rpcbin.Fault }
+    /// One window of rows, at most 200.
+    @rpcbin.Op(reads: true)
+    fn service_page_full(req: std.Option<ServicePageReq>) -> ServicePageResult fails { rpcbin.Fault }
+    /// Writes every row to `<dir>/<Type>/<sid>.otoml`.
+    @rpcbin.Op(reads: true)
+    fn export(dir: str) -> i64 fails { rpcbin.Fault }
+    /// Reads the rows of `<dir>`, and sets each.
+    fn seed(dir: str) -> i64 fails { rpcbin.Fault }
+    /// Makes the store the same as `<dir>`, and changes only what differs.
+    fn apply(dir: str) -> i64 fails { rpcbin.Fault }
+    /// What `apply` would change. Nothing is written.
+    @rpcbin.Op(reads: true)
+    fn plan(dir: str) -> i64 fails { rpcbin.Fault }
+}

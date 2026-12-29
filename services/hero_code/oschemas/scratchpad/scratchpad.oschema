@@ -1,0 +1,163 @@
+# hero_code.scratchpad — named output workspaces under $PATH_VAR/scratchpads & share tokens
+
+EntryKind = "file" | "dir"
+
+# site=serve as website (index.html) | file=single file | bundle=explicit paths | explorer=dir index
+ShareScope = "site" | "file" | "bundle" | "explorer"
+
+ScratchpadEntry = {
+  display_name:   str
+  canonical_name: str    # [a-z0-9_]+
+  description:    str    # ""=none
+  tags:           [str]
+  modified:       otime
+  size:           u64    # bytes
+  file_count:     u64
+  truncated:      bool   # hit walk cap -> size/file_count are lower bounds
+  has_index_html: bool
+  has_readme:     bool
+  scanned:        otime
+}
+
+ScratchpadTreeEntry = {
+  name:     str
+  path:     str        # rel: pad root
+  kind:     EntryKind
+  size:     u64        # bytes; 0 for dirs
+  modified: otime
+}
+
+ScratchpadCreateRequest = {
+  name:          str  # namefixed to canonical_name
+  display_name?: str  # ?/""=use name as-is
+}
+
+# Present filters are ANDed; empty returns all.
+ScratchpadFindRequest = {
+  query?: str    # case-insensitive substr on canonical_name/display_name/description
+  tags?:  [str]  # must match all
+}
+
+ScratchpadUpdateRequest = {
+  name:          str  # canonical_name
+  display_name?: str  # ?=unchanged
+  description?:  str  # ?=unchanged; ""=clear
+}
+
+ScratchpadTagSetRequest = {
+  name: str    # canonical_name
+  tags: [str]  # replaces full set (deduped, blanks stripped)
+}
+
+ScratchpadResolveRequest = {
+  display_name: str
+  reuse?:       bool  # ?=true (reuse existing canonical_name; false=fresh _N suffix)
+}
+
+ScratchpadTreeRequest = {
+  name:  str  # canonical_name
+  path?: str  # rel: pad root; ?/""=root
+}
+
+ScratchpadMetaRequest = {
+  name: str  # canonical_name
+  path: str  # rel: pad root
+}
+
+ScratchpadDeletePathRequest = {
+  name: str  # canonical_name
+  path: str  # rel: pad root
+}
+
+ScratchpadExplorerUrlRequest = {
+  canonical_name: str
+  base_url:       str  # ""=relative "scratchpad?name=..."
+}
+
+# Served over HTTP at /s/share/<token>.
+ScratchpadShare = {
+  token:          str         # 32-hex secret token
+  canonical_name: str
+  scope:          ShareScope
+  path:           str         # site/file target; "" otherwise
+  paths:          [str]       # bundle targets; [] otherwise
+  created:        otime
+  expires?:       otime       # ?=never
+  public:         bool        # true=no auth required
+}
+
+ScratchpadShareCreateRequest = {
+  canonical_name: str
+  scope:          ShareScope
+  path:           str         # site/file target; "" otherwise
+  paths:          [str]       # bundle targets; [] otherwise
+  ttl_secs?:      u64         # s; ?/0=never expires
+  public:         bool
+}
+
+ScratchpadCreateResult = {
+  canonical_name: str
+  display_name:   str
+}
+
+ScratchpadResolveResult = {
+  display_name:   str
+  canonical_name: str
+  path:           str  # abs pad dir
+}
+
+ScratchpadTreeResult = {
+  name:    str
+  path:    str
+  entries: [ScratchpadTreeEntry] # dirs first, then files, case-insensitive
+}
+
+ScratchpadMetaResult = {
+  name:     str
+  path:     str
+  kind:     EntryKind
+  size:     u64        # bytes; 0 for dirs
+  modified: otime
+  mime:     str        # "inode/directory" for dirs
+}
+
+ScratchpadMcpResult = {
+  scratchpads_root:       str  # abs root
+  namefix:                str
+  example_display_name:   str
+  example_canonical_name: str
+  example_path:           str
+  explorer_url_pattern:   str
+  site_url_pattern:       str
+  raw_url_pattern:        str
+  download_url_pattern:   str
+  preview_url_pattern:    str
+  resolve_rpc:            str
+  list_rpc:               str
+}
+
+service ScratchpadService {
+  version:     "0.2.0"
+  description: "Hero Code scratchpad domain — named read-oriented output workspaces and read-only shares"
+
+  # ── scratchpads ────────────────────────────────────────────────────────────
+  list()                                            -> [ScratchpadEntry]              # reconciles index + async stat refresh
+  scan()                                            -> [ScratchpadEntry]              # full disk rescan into OSIS index
+  find(input: ScratchpadFindRequest)                -> [ScratchpadEntry]
+  update(input: ScratchpadUpdateRequest)            -> ScratchpadEntry
+  tag_set(input: ScratchpadTagSetRequest)           -> bool
+  tag_get(name: str)                                -> [str]
+  create(input: ScratchpadCreateRequest)            -> ScratchpadCreateResult         # creates folder + README.md; fails if exists
+  delete(name: str)                                 -> str                            # DESTRUCTIVE: rm -rf pad, returns canonical_name
+  path_delete(input: ScratchpadDeletePathRequest)   -> str                            # returns deleted rel path
+  resolve(input: ScratchpadResolveRequest)          -> ScratchpadResolveResult        # creates folder if missing
+  tree(input: ScratchpadTreeRequest)                -> ScratchpadTreeResult           # skips dotfiles
+  meta(input: ScratchpadMetaRequest)                -> ScratchpadMetaResult
+  explorer_url(input: ScratchpadExplorerUrlRequest) -> str
+  mcp()                                             -> ScratchpadMcpResult @readonly
+
+  # ── shares ─────────────────────────────────────────────────────────────────
+  share_create(input: ScratchpadShareCreateRequest) -> ScratchpadShare # SENSITIVE: returns token
+  share_revoke(token: str)                          -> bool
+  share_list()                                      -> [ScratchpadShare] # SENSITIVE: includes live tokens
+}

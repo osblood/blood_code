@@ -1,0 +1,38 @@
+/// What the domain `logs` does: the logs that hero_proc keeps.
+namespace workbench.logs
+
+priv fn time(t: Option<rpcbin.Time>) -> Option<rpcbin.Time> { if t is .Some(x) && x.secs != 0 { .Some(x) } else { .None } }
+
+priv fn level_of(n: u32) -> proc.logs.LogLevel { match n { 0 => .Debug, 1 => .Info, 2 => .Notice, 3 => .Warning, 4 => .Critical, _ => .Error } }
+
+priv fn rank(l: proc.logs.LogLevel) -> u32 { match l { .Debug => 0, .Info => 1, .Notice => 2, .Warning => 3, .Critical => 4, .Error => 5 } }
+
+priv fn text(s: Option<str>) -> Option<str> { if s is .Some(x) && x.trim() != "" { .Some(x.trim().clone()) } else { .None } }
+
+priv fn most(n: Option<u32>) -> Option<proc.logs.LogLevel> { if n is .Some(x) && x > 0 { .Some(level_of(x)) } else { .None } }
+
+pub layer LogsApi.Live: LogsApi needs { workbench.Home, git_work.Look, std.sys.Net, std.sys.Clock } {
+    fn insert(input: LogsInsertRequest) -> bool fails { rpcbin.Fault } {
+        let when = input.epoch ?? rpcbin.Time { secs: workbench.now_secs() }
+        provide { proc.logs.LogsApi.Remote(proc.open(workbench.Home.proc_place())?) } {
+            let _ = proc.logs.LogsApi.log_insert(proc.logs.LogEntry { src: input.src.clone(), content: input.content.clone(), tags: (input.tags ?? []).clone(), epoch: when, level: level_of(input.loglevel ?? 0), error: input.error ?? false })?
+            true
+        }
+    }
+    fn get(input: LogsGetRequest) -> Vec<LogEntry> fails { rpcbin.Fault } {
+        let filter = proc.logs.LogFilter { src: text(input.src), limit: .Some(input.limit ?? 1000), offset: input.offset, epoch_from: time(input.epoch_from), epoch_to: time(input.epoch_to), level_max: most(input.loglevel_max), error_only: input.error_only }
+        let found = provide { proc.logs.LogsApi.Remote(proc.open(workbench.Home.proc_place())?) } { proc.logs.LogsApi.log_find(filter)? }
+        [LogEntry { logid: .Some(e.logid.to_u64()), src: .Some(e.src.clone()), tags: .Some(e.tags.clone()), epoch: .Some(e.epoch), loglevel: .Some(rank(e.level)), error: .Some(e.error), content: .Some(e.content.clone()) } for e in found]
+    }
+    fn count(input: LogsCountRequest) -> u64 fails { rpcbin.Fault } {
+        let filter = proc.logs.LogFilter { src: text(input.src), epoch_from: time(input.epoch_from), epoch_to: time(input.epoch_to), level_max: most(input.loglevel_max), error_only: input.error_only }
+        provide { proc.logs.LogsApi.Remote(proc.open(workbench.Home.proc_place())?) } { proc.logs.LogsApi.log_count(filter)? }
+    }
+    fn sources() -> Vec<str> fails { rpcbin.Fault } { provide { proc.logs.LogsApi.Remote(proc.open(workbench.Home.proc_place())?) } { proc.logs.LogsApi.log_sources(false)? } }
+    fn delete(input: LogsDeleteRequest) -> u32 fails { rpcbin.Fault } {
+        let src = text(input.src)
+        let to = time(input.epoch_to)
+        if src is .None && to is .None { fail workbench.wrong("say which source, or until when: otherwise every log would go") }
+        provide { proc.logs.LogsApi.Remote(proc.open(workbench.Home.proc_place())?) } { proc.logs.LogsApi.log_delete(proc.logs.LogFilter { src, epoch_to: to, job_sids: .Some([]) })? }
+    }
+}

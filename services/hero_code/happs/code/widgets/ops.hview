@@ -1,0 +1,237 @@
+# Pieces of the Code app's Operations screens (CODE-JOB-S01 Jobs, CODE-JOB-S02
+# Logs, CODE-SYS-S02 Service, CODE-SYS-S03 API reference).
+
+import "widgets/method_kind"
+
+use hero_code.job
+
+# A job's status as an icon and a word, never the colour alone (UI-R14).
+component JobStatus(status: string)
+    Pill ((status == "succeeded" ? "✓ " : status == "failed" ? "✗ " : status == "running" ? "◷ " : status == "pending" ? "… " : status == "cancelled" ? "⊘ " : "") + (status == "" ? "unknown" : status)) tone=(status == "succeeded" ? "success" : status == "failed" ? "danger" : status == "running" ? "info" : status == "pending" ? "warning" : "neutral")
+
+# What a job did, in words: its name and the first line of its script, then
+# its tags without the `hero_code` every job carries (CODE-JOB-S01.2).
+component JobWhat(name: string, script: string, tags: [string])
+    let first = script.split("\n").first().orValue("")
+    let what = name == "code_job" || name == "" ? first : name
+    Column gap=0
+        El what tag="b" title=script style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px"
+        El ((what == first ? name : first) + (size(tags.filter(t, t != "hero_code")) > 0 ? " · " + tags.filter(t, t != "hero_code").join(", ") : "")) tag="span" class="mut" title=script style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px"
+
+# The tabs of a screen: each a value of the screen's own `tab` state, so a
+# tab is part of the address (UI-R02).
+component OpsTabs(tabs: [{label: string, id: string}], on: string)
+    event pick(id: string)
+    El tag="div" class="hcu-tabs"
+        for t in tabs key t.id max 8
+            El t.label tag="button" class=(t.id == on ? "hcu-tab on" : "hcu-tab") label=t.label
+                on click: emit pick(id=t.id)
+
+# A switch drawn from a value it never changes itself: `toggle` says what
+# the person asked for, and the caller decides (a switch that asks first,
+# CODE-SYS-R08, and goes back when the question is cancelled).
+component AskSwitch(label: string, on: bool = false)
+    event toggle(to: bool)
+    El tag="button" class=(on ? "hcu-sw on" : "hcu-sw") label=label
+        on click: emit toggle(to=not on)
+        El tag="span" class="hcu-sw-t"
+            El tag="span" class="hcu-sw-k"
+        El label tag="span"
+
+# A length of time to the second, "1 h 47 min 12 s", so a value refreshed
+# every 10 s visibly moves (CODE-SYS-T02).
+component Uptime(secs: int)
+    El ((secs >= 86400 ? string(secs / 86400) + " d " : "") + (secs >= 3600 ? string(secs % 86400 / 3600) + " h " : "") + (secs >= 60 ? string(secs % 3600 / 60) + " min " : "") + string(secs % 60) + " s") tag="span" style="white-space:nowrap"
+
+# The auto-update settings (CODE-SYS-S02 Settings): its own copy of what the
+# server holds, followed when the server's value changes. The interval is
+# typed as text and refused next to the field when it is not a whole number
+# of at least 1 minute (CODE-SYS-R13); turning on Ignore local changes asks
+# first, and Cancel leaves it off (CODE-SYS-R08).
+component AutoSettings(enabled: bool, interval: int, ignore: bool, busy: bool = false)
+    event save(enabled: bool, interval: int, ignore: bool)
+    bind en: bool = false
+    bind every: string = ""
+    bind ign: bool = false
+    state asking: bool = False
+    state tried: bool = False
+    let ok_n = every.trim().matches("^[0-9]+$") && int(every.trim()) >= 1
+    let changed = en != enabled || ign != ignore || every.trim() != string(interval)
+    Column gap=3
+        Switch "Pull every clone automatically" value<=>en
+        Field "Check every (minutes)" error=(tried && !ok_n ? "At least 1 minute, as a whole number" : "")
+            El style="width:120px"
+                TextInput value<=>every placeholder="15"
+                    on input: set tried = False
+        AskSwitch "Ignore local changes (throws local edits away)" on=ign
+            on toggle
+                if to: set asking = True
+                if !to: set ign = False
+        Row gap=2
+            Spacer
+            Button "Reset" disabled=(!changed)
+                on click
+                    set en = enabled
+                    set every = string(interval)
+                    set ign = ignore
+                    set tried = False
+            Button "Save" tone=primary disabled=(busy || !changed)
+                on click
+                    set tried = True
+                    if ok_n: emit save(enabled=en, interval=int(every.trim()), ignore=ign)
+        Confirm "Ignore local changes when pulling?" open=asking effect="Every automatic pull then throws away the uncommitted edits in each clone it updates. Edits that are not committed are lost." object=[["Setting", "Ignore local changes"]] verb="Ignore local changes"
+            on confirm
+                set ign = True
+                set asking = False
+            on cancel: set asking = False
+
+# The file roots hero_code serves over WebDAV (CODE-DAV-R01…R05), the old
+# WebDAV home: each root with how many items it holds, its mount address and a
+# copy button; a root opened is in the address (`root`) and lists its items.
+component FileRoots(root: string = "", origin: string = "")
+    event open(root: string)
+    query repos = hero_code.dav.list(input={category="repos", force=false})
+        remote
+    query pads = hero_code.dav.list(input={category="scratch", force=false})
+        remote
+    query cols = hero_code.collections.registered()
+        remote
+    let node = ui.node == "" ? "local" : ui.node
+    let base = origin + "/" + node + "/hero_code/webdav/"
+    let rows = [{id="repos", label="Repositories", n=size(repos.?value.?resources.orValue([])), ready=repos.?value.hasValue(), path="repos/"}, {id="scratch", label="Scratchpads", n=size(pads.?value.?resources.orValue([])), ready=pads.?value.hasValue(), path="scratch/"}, {id="collections", label="Collections", n=size(cols.?value.orValue([])), ready=cols.?value.hasValue(), path="sid/"}]
+    let picked = root == "repos" ? repos.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "scratch" ? pads.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "collections" ? cols.?value.orValue([]).map(c, {name=c.?name.orValue(""), path=string(c.?sid.orValue("c000")) + " · " + c.?path.orValue("")}) : [{name="", path=""}].filter(x, x.name != "")
+    let label = rows.filter(r, r.id == root).map(r, r.label).first().orValue("")
+    let dir = rows.filter(r, r.id == root).map(r, r.path).first().orValue("")
+    Column gap=3
+        LoadError of=repos method="hero_code.dav.list" node=node title="The repositories root could not be read" retry=true
+            on retry: reload repos
+        Table rows as r key=r.id search=false selected=root
+            on select: emit open(root=key)
+            Col "Root" width="160px"
+                El r.label tag="b"
+            Col "Items" width="80px" align=right
+                if r.ready
+                    Text string(r.n)
+                else
+                    Text "…" tone=faint
+            Col "Mount address"
+                Text ("/" + node + "/hero_code/webdav/" + r.path) mono=true size=12
+            Col "" width="90px"
+                CopyButton (base + r.path) label="Copy" what=("the WebDAV address of " + r.label) size=sm
+        if root != ""
+            Card (label + " · " + string(size(picked)) + " items")
+                Row gap=2 align=center wrap=true
+                    Text (base + dir) mono=true size=12
+                    CopyButton (base + dir) label="Copy the address" what=("the WebDAV address of " + label) size=sm
+                    Spacer
+                    Button "Close" size=sm
+                        on click: emit open(root="")
+                Table picked as x key=(x.name + x.path) placeholder=("Find in " + label) page_size=50
+                    Col "Name"
+                        Text x.name
+                    Col "Path"
+                        Text x.path tone=mut mono=true size=12
+                    empty
+                        EmptyState ("Nothing in " + label)
+
+# One method of hero_code in full. Whether a method only reads is the rule
+# of `MethodKinds` (widgets/method_kind, shared with Router): Try it is
+# offered only then (CODE-DOCS-R04). The fields of a parameter come from
+# the schema text the catalog gives (every $ref inlined):
+# split at each `":{"`, a key whose braces are two deep is a field of the
+# parameter's own object.
+# (CODE-SYS-S03.2–.4): its description, its
+# parameters with their fields and types, its result type, an example on the
+# node-first path, and Try it for a read-only method.
+component MethodDoc(domain: string, method: string)
+    event back()
+    fn api_piece(ps: [string], i: int) -> string = ps.slice(i, i + 1).first().orValue("")
+    fn api_depth(ps: [string], i: int) -> int = size(ps.slice(0, i + 1).join("\":{\"").split("{")) - size(ps.slice(0, i + 1).join("\":{\"").split("}"))
+    fn api_kind(n: string) -> string = n.contains("\"type\":\"") ? n.split("\"type\":\"").slice(1, 2).first().orValue("").split("\"").first().orValue("") : n.endsWith("items") ? "array" : n.endsWith("properties") ? "object" : "any"
+    fn api_note(n: string) -> string = n.startsWith("description\":\"") ? n.substring(14).split("\",\"").first().orValue("").replace("\\\"", "'") : n.contains("\"description\":\"") ? n.split("\"description\":\"").slice(1, 2).first().orValue("").split("\",\"").first().orValue("").replace("\\\"", "'") : ""
+    fn api_fields(s: string) -> [{name: string, type: string, note: string}] = lists.range(size(s.split("\":{\"")) > 0 ? size(s.split("\":{\"")) - 1 : 0).filter(i, api_depth(s.split("\":{\""), i) == 2).map(i, {name=api_piece(s.split("\":{\""), i).split("\"").last().orValue(""), type=api_kind(api_piece(s.split("\":{\""), i + 1)), note=api_note(api_piece(s.split("\":{\""), i + 1))})
+    fn api_title(s: string) -> string = s.contains("\"title\":\"") ? s.split("\"title\":\"").last().orValue("").split("\"").first().orValue("") : s.contains("\"type\":\"") ? s.split("\"type\":\"").last().orValue("").split("\"").first().orValue("") : "any"
+    fn api_sample(t: string) -> string = t == "string" ? "\"\"" : t == "integer" || t == "number" ? "0" : t == "boolean" ? "false" : t == "array" ? "[]" : "{}"
+    query m = hero_router.catalog.catalog_method_get(m={location="local", service="hero_code", domain=domain, method=method})
+        remote
+    state body: string = ""
+    state out: string = ""
+    state took: int = 0
+    state kinds: [{name: string, kind: string}] = []
+    let kind = kinds.filter(k, k.name == method).map(k, k.kind).first().orValue("")
+    state failed: string = ""
+    let node = ui.node == "" ? "local" : ui.node
+    let ps = m.?value.?params.orValue([])
+    let template = "{" + ps.filter(p, p.required).map(p, "\"" + p.name + "\": " + (size(api_fields(p.schema)) > 0 ? "{" + api_fields(p.schema).map(f, "\"" + f.name + "\": " + api_sample(f.type)).join(", ") + "}" : api_sample(api_title(p.schema)))).join(", ") + "}"
+    let text = body != "" ? body : template
+    let path = "/" + node + "/hero_code/api/" + domain + "/rpc"
+    let req = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":" + text + "}"
+    let out_fields = api_fields(m.?value.?output_schema.orValue(""))
+    action send = rpc(service="hero_code", domain=domain, method=method, params=text)
+        remote
+        on ok
+            set out = result
+            set took = elapsed
+            set failed = ""
+        on err
+            set failed = err.message
+            set out = ""
+    Card
+        MethodKinds names=[method]
+            on kinds: set kinds = list
+        Column gap=3
+            Row gap=2 align=center wrap=true
+                El ("hero_code." + domain + "." + method) tag="h3" style="margin:0;font-family:monospace"
+                ReadsPill kind
+                Spacer
+                Button ("All of " + domain) size=sm
+                    on click: emit back()
+            LoadError of=m method="hero_router.catalog.catalog_method_get" node=node title="The method could not be read" retry=true
+                on retry: reload m
+            if m.loading && !m.?value.hasValue()
+                Skeleton rows=6
+            elif m.?value.hasValue()
+                Text m.?value.?description.orValue(m.?value.?summary.orValue(""))
+                Text "Params" tone=mut size=12
+                Table ps.map(p, api_fields(p.schema).map(f, {field=p.name + "." + f.name, type=f.type, required=p.required, note=f.note}) + [{field=p.name, type=api_title(p.schema), required=p.required, note=p.?description.orValue("")}].filter(x, size(api_fields(p.schema)) == 0)).flatten() as f key=f.field search=false page_size=0
+                    Col "Field" width="220px"
+                        Text f.field mono=true
+                    Col "Type" width="110px"
+                        Text f.type mono=true tone=mut
+                    Col "Meaning"
+                        Text ((f.required ? "" : "optional · ") + f.note) tone=mut
+                    empty
+                        Text "No parameters" tone=faint
+                Row gap=2 align=center wrap=true
+                    Text "Result" tone=mut size=12
+                    El api_title(m.?value.?output_schema.orValue("")) tag="b" style="font-family:monospace"
+                if size(out_fields) > 0
+                    Text out_fields.map(f, f.name).join(", ") mono=true size=12
+                Text "Example" tone=mut size=12
+                Code ("POST " + path + "\n" + req + "\n\ncurl --unix-socket $PATH_SOCKETS/local/hero_router/rpc.sock -X POST http://l" + path + " -d '" + req + "'") lang="bash"
+                if kind == "read"
+                    Text "Try it" tone=mut size=12
+                    TextArea value=text rows=4 mono=true
+                        on input: set body = value
+                    Row gap=2 align=center
+                        Button "Try it" tone=primary disabled=send.running
+                            on click: send()
+                        Button "Reset" size=sm
+                            on click
+                                set body = ""
+                                set out = ""
+                                set failed = ""
+                        if out != ""
+                            Text ("answered in " + string(took) + " ms") tone=faint size=12
+                    if failed != ""
+                        Alert failed title=(domain + "." + method + " failed") tone=danger
+                    if out != ""
+                        Code out lang="json"
+                elif kind != ""
+                    Note ("Try it is offered for read-only methods only: " + method + " changes data on " + node + ".")
+
+# Whether a method only reads, in a word, from its kind (MethodKinds); none
+# while it is not known yet.
+component ReadsPill(kind: string)
+    if kind != ""
+        Pill (kind == "read" ? "read-only" : "changes data") tone=(kind == "read" ? "success" : "warning")

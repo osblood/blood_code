@@ -1,0 +1,2 @@
+/// `code_tree`: what lies in a folder of code: repositories, collections, and paths that stay inside.
+Package { name: "code_tree" }

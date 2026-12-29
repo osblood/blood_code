@@ -1,0 +1,42 @@
+namespace code_tree
+
+test "a name is found however it is written" {
+    assert name_fix("My Repo--Name") == "my_repo_name"
+    assert name_fix("café (1)") == "caf_1_"
+    assert name_fix_drop_ext("Read Me.MD") == "read_me"
+    assert name_fix_keep_ext("Some File.PNG") == "some_file.png"
+    assert name_fix_keep_ext(".hidden") == ".hidden"
+}
+
+test "a pattern with stars" {
+    assert matches("*hero*", "blood_Hero_x")
+    assert matches("a?c", "abc")
+    assert !matches("a?c", "ac")
+    assert matches("*.rs", "main.rs")
+    assert !matches("*.rs", "main.rst")
+    assert matches("lhumina_code/*", "lhumina_code/hero_lib")
+    assert matches("*", "")
+}
+
+// These look at this repository itself: nothing is written.
+test "a path stays inside its folder" {
+    provide { std.sys.Host } {
+        let here = std.sys.Fs.resolve(".")?
+        assert inside(".", "")? == here
+        assert inside(".", "workspace.blood")? == "$here/workspace.blood"
+        assert inside(".", "none/of/this")? == "$here/none/of/this"
+        assert inside(".", "$here/workspace.blood")? == "$here/workspace.blood"
+        assert (try inside(".", "../blood_lib")).is_err()
+        assert (try inside(".", "lib/../../x")).is_err()
+        assert (try inside(".", "/etc/hosts")).is_err()
+        assert (try inside("./no_such_folder", "x")).is_err()
+    }
+}
+
+test "a repository is found, and what is in it is not looked through" {
+    provide { std.sys.Host } {
+        let here = std.sys.Fs.resolve(".")?
+        assert repos(here) == [here.clone()]
+        assert repos("$here/lib").len() == 0
+    }
+}

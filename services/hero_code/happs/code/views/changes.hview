@@ -1,0 +1,257 @@
+# Changes (CODE-REPO-S03): what changed in a repository, against the
+# working tree's last commit, one commit or a branch on the forge: files by
+# folder with their status and line counts, a file's hunks side by side (one
+# column on a narrow window), and discarding one hunk or one file, each after
+# a confirm that shows what goes (UI-R07). The repository, the file and the
+# compare target are in the address (CODE-DIFF-R04, R13).
+view changes "Changes"
+
+import "widgets/frame"
+import "widgets/code"
+import "widgets/repos"
+
+use hero_code.code
+use hero_code.file
+use hero_system_sal.git
+
+state repo: string = "" route
+state file: string = "" route
+# What the working tree is compared with: "" its last commit; a commit hash
+# (the changes of that commit); origin/<branch> (a branch on the forge).
+state vs: string = "" route
+state mode: string = "split" route
+
+state target: string = "tree"
+state typed: string = ""
+state discarding: string = ""
+state hunk_at: int = -1
+state committing: bool = false
+state message: string = ""
+state job: string = ""
+
+query repos = hero_code.code.list(input={force=false})
+    remote
+let all = repos.?value.?repos.orValue([])
+let path = all.filter(r, r.name == repo).map(r, r.path).first().orValue("")
+let picker = all.filter(r, r.?dirty.orValue(0) > 0).map(r, r.name) + all.filter(r, r.?dirty.orValue(0) == 0).map(r, r.name)
+let on_branch = vs.startsWith("origin/")
+let on_commit = vs != "" && !on_branch
+
+query st = hero_system_sal.git.status(input={at={path=path}, untracked="all", line_counts=true})
+    remote
+    when path != ""
+query commit = hero_system_sal.git.commit_get(input={at={path=path}, rev=vs})
+    remote
+    when path != "" && on_commit
+query remote_branches = hero_system_sal.git.branch_list(input={at={path=path}, kind="remote"})
+    remote
+    when path != "" && target == "branch"
+let parent = commit.?value.?parents.orValue([]).first().orValue("")
+let commit_ok = on_commit && commit.?value.hasValue()
+# The two sides of the comparison, as git takes them.
+fn from_side(branch: bool, one: bool, par: string, v: string) -> GitDiffSide = branch ? {kind="rev", rev=v, file=""} : one ? (par == "" ? {kind="empty", rev="", file=""} : {kind="rev", rev=par, file=""}) : {kind="rev", rev="HEAD", file=""}
+fn to_side(one: bool, v: string) -> GitDiffSide = one ? {kind="rev", rev=v, file=""} : {kind="worktree", rev="", file=""}
+let side_from = from_side(on_branch, on_commit, parent, vs)
+let side_to = to_side(on_commit, vs)
+query files = hero_system_sal.git.diff_files(input={at={path=path}, from=side_from, to=side_to, include_untracked=!on_commit, line_counts=true})
+    remote
+    when path != "" && (!on_commit || commit_ok)
+query patch = hero_system_sal.git.diff(input={at={path=path}, from=side_from, to=side_to, include_untracked=!on_commit, paths=[file]})
+    remote
+    when path != "" && file != "" && (!on_commit || commit_ok)
+
+let untracked = st.?value.?entries.orValue([]).filter(e, !on_commit && e.?code.orValue("") == "??").map(e, e.path)
+let rows = files.?value.orValue([]).map(f, {path=f.path, status=(f.path in untracked ? "U" : f.?status.orValue("M")), add=f.?insertions.orValue(0), del=f.?deletions.orValue(0), binary=f.?binary.orValue(false), dir=(f.path.lastIndexOf("/") >= 0 ? f.path.substring(0, f.path.lastIndexOf("/") + 1) : "")}).sortBy(f, f.dir + "\u0001" + f.path)
+let dirs = rows.map(f, f.dir).distinct()
+let added = math.sum(rows.map(f, f.add) + [0])
+let removed = math.sum(rows.map(f, f.del) + [0])
+let cur = rows.filter(f, f.path == file)
+let cur_untracked = file in untracked
+let cur_binary = cur.exists(f, f.binary)
+let text = patch.?value.orValue("")
+let parts = text.split("\n@@ ")
+let head_text = parts.first().orValue("")
+let hunks = parts.slice(parts.size() > 0 ? 1 : 0, parts.size())
+fn hunk_patch(head: string, h: string) -> string = head + "\n@@ " + h + (h.endsWith("\n") ? "" : "\n")
+let narrow = ui.width > 0 && ui.width < 760
+let shown_mode = narrow ? "unified" : mode
+let against = on_branch ? "against " + vs : on_commit ? "commit " + commit.?value.?short_id.orValue(vs) + " " + commit.?value.?subject.orValue("") : "against the working tree"
+let can_edit = !on_commit
+
+action discard_file = call hero_system_sal.git.checkout_paths(input={at={path=path}, paths=[file], source="HEAD"})
+    remote
+    on ok
+        set discarding = ""
+        toast ok ("Discarded the changes of " + file)
+        set file = ""
+        reload st
+        reload files
+    on err: toast error ("Discard failed (git.checkout_paths): " + err.message)
+
+action delete_untracked = call hero_code.file.file_delete(input={path=repo + "/" + file})
+    remote
+    on ok
+        set discarding = ""
+        toast ok ("Deleted " + file)
+        set file = ""
+        reload st
+        reload files
+    on err: toast error ("Delete failed (file.file_delete): " + err.message)
+
+action discard_hunk(p: string) = call hero_system_sal.git.patch_apply(input={at={path=path}, patch=p, reverse=true, target="worktree"})
+    remote
+    on ok
+        set discarding = ""
+        set hunk_at = -1
+        toast ok ("Discarded one hunk of " + file)
+        reload st
+        reload files
+        reload patch
+    on err: toast error ("Discard of the hunk failed (git.patch_apply): " + err.message)
+
+# The recent commits to pick from: a read (x-readonly), while the picker shows.
+query recent = hero_system_sal.git.log(input={at={path=path}, limit=20})
+    when path != "" && (target == "commit" || on_commit) && !on_branch
+    remote
+let commits = recent.?value.orValue([]).map(c, {id=c.id, short=c.short_id, subject=c.?subject.orValue(""), at=c.author.?time.orValue(0)})
+
+action push = call hero_code.code.push(input={path=path, message=message})
+    remote
+    on ok
+        set committing = false
+        set job = result.job_id
+    on err: toast error ("Commit and push of " + repo + " did not start (code.push): " + err.message)
+
+CodeFrame "changes"
+    PageHead "Changes" sub=(repo == "" ? "Pick a repository" : repo + " · " + st.?value.?branch.orValue("") + " · " + string(rows.size()) + (rows.size() == 1 ? " file" : " files") + " · +" + string(added) + " −" + string(removed) + " · " + against)
+        if repo != ""
+            Button "Open in editor"
+                on click: go editor(repo=repo, file=file)
+            Button "Commit and push…" tone=primary disabled=(rows.size() == 0 || on_commit)
+                on click: set committing = true
+    Row gap=2 align=center wrap=true
+        Select picker value=repo placeholder="Pick a repository" width="260px"
+            on change
+                set repo = value
+                set file = ""
+                set vs = ""
+                set target = "tree"
+        if repo != ""
+            Segmented ["tree", "commit", "branch"] labels=["Working tree", "Commit…", "Branch on forge…"] value=(on_branch ? "branch" : on_commit ? "commit" : target)
+                on change
+                    set target = value
+                    if value == "tree": set vs = ""
+            Spacer
+            if !narrow
+                Segmented ["split", "unified"] labels=["Split", "Unified"] value<=>mode
+    if repo != "" && (target == "commit" || on_commit) && !on_branch
+        Row gap=2 align=center wrap=true
+            Select (commits.map(c, c.id)) labels=(commits.map(c, c.short + " " + c.subject)) value=vs placeholder="Pick a recent commit" width="360px"
+                on change
+                    set vs = value
+                    set file = ""
+            Text "or" tone=mut
+            El tag="span" label="Commit hash"
+                TextInput value<=>typed placeholder="a commit hash"
+            Button "Go" disabled=(typed.trim() == "")
+                on click
+                    set vs = typed.trim()
+                    set file = ""
+    if repo != "" && (target == "branch" || on_branch)
+        Select (remote_branches.?value.orValue([]).map(b, b.name).filter(n, n.startsWith("origin/") && n != "origin/HEAD")) value=vs placeholder="Pick a branch on the forge" width="300px"
+            on change
+                set vs = value
+                set file = ""
+    if repo == ""
+        EmptyState "Pick a repository: those with changes come first" icon="files"
+    elif repos.?value.hasValue() && path == ""
+        Banner ("No local clone of " + repo) tone=warning
+    elif on_commit && commit.?error.hasValue()
+        LoadError error=commit.?error.orValue({message="", code=0}) method="hero_system_sal.git.commit_get" title=("Commit " + vs + " not found in " + repo) hint="Pick a commit from the list, or check the hash." retry=true of=commit
+            on retry: reload commit
+    elif files.?error.hasValue()
+        LoadError error=files.?error.orValue({message="", code=0}) method="hero_system_sal.git.diff_files" retry=true of=files
+            on retry: reload files
+    elif files.loading && !files.?value.hasValue()
+        Skeleton rows=8
+    elif rows.size() == 0
+        EmptyState ("No changes in " + repo + (on_commit ? " in this commit" : on_branch ? " against " + vs : " since " + st.?value.?head.orValue("").substring(0, 7))) icon="check"
+    else
+        Split height="720px"
+            Panel "Changed files" width=380
+                Column gap=0 scroll=true
+                    for d in dirs key d max 200
+                        if d != ""
+                            Text (d + (rows.filter(f, f.dir == d).all(f, f.status == "U") ? " · U " + string(rows.filter(f, f.dir == d).size()) + (rows.filter(f, f.dir == d).size() == 1 ? " file" : " files") : "")) mono=true tone=mut size=12
+                        for f in rows.filter(x, x.dir == d) key f.path max 500
+                            El tag="button" class=(f.path == file ? "ni on" : "ni") label=f.path
+                                on click: set file = f.path
+                                El f.status tag="b" style=("width:18px;color:" + (f.status == "U" || f.status == "A" ? "var(--ok)" : f.status == "D" ? "var(--danger)" : "var(--warn)"))
+                                El tag="span" style="flex:1;text-align:left;min-width:0"
+                                    Text (d == "" ? f.path : f.path.substring(size(d))) mono=true size=12
+                                El (f.binary ? "binary" : "+" + string(f.add) + (f.del > 0 ? " −" + string(f.del) : "")) tag="span" class="cnt"
+            Panel (file == "" ? "Difference" : file)
+                if file == ""
+                    EmptyState "Pick a file on the left" icon="doc"
+                else
+                    Column gap=2
+                        Row gap=2 align=center
+                            Text file mono=true weight=bold
+                            Spacer
+                            if can_edit
+                                Button (cur_untracked ? "Delete file…" : "Discard file…") tone=danger size=sm
+                                    on click: set discarding = "file"
+                        if patch.?error.hasValue()
+                            LoadError error=patch.?error.orValue({message="", code=0}) method="hero_system_sal.git.diff" retry=true of=patch
+                                on retry: reload patch
+                        elif patch.loading && !patch.?value.hasValue()
+                            Skeleton rows=6
+                        elif cur_binary
+                            Text ("Binary file changed: " + file + ", no hunks to show") tone=mut
+                        else
+                            for i, h in hunks key i max 200
+                                Column gap=1
+                                    Row gap=2 align=center
+                                        Spacer
+                                        if can_edit && !cur_untracked
+                                            Link ("Discard hunk " + string(i + 1) + "…")
+                                                on click
+                                                    set hunk_at = i
+                                                    set discarding = "hunk"
+                                    DiffView diff=hunk_patch(head_text, h) mode=shown_mode lang=(file.endsWith(".hview") ? "hview" : "")
+    if job != ""
+        JobFollow job what=("Commit and push of " + repo)
+            on close: set job = ""
+    Confirm open=(discarding == "file") title=(cur_untracked ? "Delete " + file + "?" : "Discard the changes of " + file + "?") effect=(cur_untracked ? "The file is not in git: it is deleted from disk. There is no undo." : "The file goes back to the last commit. Your changes to it are lost; there is no undo.") object=[["Repository", repo], ["File", file], ["Change", cur.map(f, f.status + " +" + string(f.add) + " −" + string(f.del)).first().orValue("")]] verb=(cur_untracked ? "Delete file" : "Discard file")
+        on confirm
+            if cur_untracked: delete_untracked()
+            if !cur_untracked: discard_file()
+        on cancel: set discarding = ""
+    Modal ("Discard one hunk of " + file + "?") open=(discarding == "hunk") width=720
+        on close
+            set discarding = ""
+            set hunk_at = -1
+        Text "These lines go back to the last commit. There is no undo." tone=mut
+        for i, h in hunks key i max 200
+            if i == hunk_at
+                DiffView diff=hunk_patch(head_text, h) mode="unified"
+        slot actions
+            Button "Cancel"
+                on click
+                    set discarding = ""
+                    set hunk_at = -1
+            for i, h in hunks key i max 200
+                if i == hunk_at
+                    Button "Discard hunk" tone=danger disabled=discard_hunk.running
+                        on click: discard_hunk(p=hunk_patch(head_text, h))
+    Modal ("Commit and push " + repo) open=committing width=560
+        on close: set committing = false
+        Text ("Runs lab repo push on " + st.?value.?branch.orValue("") + ": adds and commits these files, pulls and pushes, as a job followed here.") tone=mut
+        Text (rows.map(f, f.status + " " + f.path).slice(0, rows.size() < 12 ? rows.size() : 12).join("\n") + (rows.size() > 12 ? "\n+" + string(rows.size() - 12) + " more" : "")) mono=true size=12
+        Field "Commit message" hint="Leave it empty and a message is written for you"
+            TextInput value<=>message
+        slot actions
+            Button "Cancel"
+                on click: set committing = false
+            Button "Commit and push" tone=primary disabled=push.running
+                on click: push()

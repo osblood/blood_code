@@ -1,0 +1,31 @@
+# hero_code.file — shared root jails & path types (binary/range transfers use WebDAV)
+
+# code=PATH_CODE | tmp=$PATH_VAR/hero_code/tmp | scratch=$PATH_VAR/scratch (flow output) |
+#   scratchpad=$PATH_VAR/scratchpads/<name> | repo=code tree repo (<name>) |
+#   foundry=hero_foundry repo (<repo> or <repo>@<branch>)
+FileRootKind = "code" | "tmp" | "scratch" | "scratchpad" | "repo" | "foundry"
+
+FileRoot = {
+  kind: FileRootKind  # "scratch" for flow output; "code" for source edits
+  name: str           # scratchpad/repo name; "" for code/tmp/scratch
+}
+
+EntryKind = "file" | "dir"
+
+FileEntry = {
+  name:     str
+  path:     str        # abs path
+  kind:     EntryKind
+  size:     u64        # bytes; 0 for dirs
+  modified: otime
+}
+
+FilePathRequest = {
+  path:  str       # rel: root (""=root itself)
+  root?: FileRoot  # ?=code root
+}
+
+FileWriteResult = {
+  ok:   bool
+  path: str
+}

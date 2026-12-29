@@ -1,0 +1,16 @@
+/// What the domain `mdedit` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.mdedit
+
+pub layer MdeditApi.Live: MdeditApi {
+    fn doc_open(input: DocOpenRequest) -> DocOpenResult fails { rpcbin.Fault } { rpcbin.not_made("doc_open")? }
+    fn doc_close(client_id: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("doc_close")? }
+    fn doc_edit(input: DocEditRequest) -> u64 fails { rpcbin.Fault } { rpcbin.not_made("doc_edit")? }
+    fn doc_diff(path: str) -> str fails { rpcbin.Fault } { rpcbin.not_made("doc_diff")? }
+    fn doc_check(path: str) -> DocCheckResult fails { rpcbin.Fault } { rpcbin.not_made("doc_check")? }
+    fn doc_resolve(input: DocResolveRequest) -> u64 fails { rpcbin.Fault } { rpcbin.not_made("doc_resolve")? }
+    fn doc_save(path: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("doc_save")? }
+    fn doc_watch(path: str) -> rpcbin.Follow fails { rpcbin.Fault } { rpcbin.not_made("doc_watch")? }
+    fn tree_watch_start(input: TreeWatchRequest) -> TreeWatchResult fails { rpcbin.Fault } { rpcbin.not_made("tree_watch_start")? }
+    fn tree_unwatch(watch_id: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("tree_unwatch")? }
+    fn tree_watch(path: str) -> rpcbin.Follow fails { rpcbin.Fault } { rpcbin.not_made("tree_watch")? }
+}

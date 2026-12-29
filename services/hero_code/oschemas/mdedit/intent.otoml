@@ -1,0 +1,151 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "mdedit"
+summary = "Hero Code mdedit domain — real-time collaborative doc editing and live repo tree watching"
+source_hash = "sha256:0b58cca9949495730ac86ea66c2b5326d19544baa7fd3b849f5233dce71c9a22"
+
+purposes = [
+  "open the shared doc for editing with my team",
+  "mdedit should alert me when files appear in the repo tree",
+  "save my edits to the doc back to disk",
+  "close my editing session on the design doc",
+  "how do I see who else is editing this doc right now",
+  "show me the difference between my live doc and the saved file",
+  "which files changed in the repo tree since I started watching",
+  "my doc edits keep getting refused because the file changed on disk",
+  "the tree watcher stopped reporting new files after a while",
+  "two of us edited the same doc and now nobody's text is showing",
+  "I want my teammates to see my changes to the doc as I type",
+  "notify me the moment a file is added to the repo tree",
+  "two people typing in the same mdedit doc at once",
+  "ping me if a new file shows up in the repo tree",
+  "mdedit tree watcher missed a rename, how do I fix it",
+  "start tree watch on the repo root",
+  "edit the readme file from the code root in mdedit",
+  "end the repo tree monitoring I started earlier",
+  "automation should track file changes in the repo tree",
+  "build pipeline needs to see renames in the repo tree",
+]
+
+[[method]]
+name    = "doc_open"
+summary = "Joins or starts session"
+purposes = [
+  "start editing the shared design doc with my team",
+  "who else has this doc open right now",
+  "I can't get into the doc, it says someone else has it",
+  "join the editing session for the architecture doc",
+  "open docs/plan.md from the code root so I can edit it",
+]
+
+[[method]]
+name    = "doc_close"
+summary = "Last client flushes to disk"
+purposes = [
+  "close my editing session and write the doc to disk",
+  "does closing the doc save everyone's changes",
+  "the doc never got written to disk after we all left",
+  "ending my session should leave the file saved on disk",
+  "quit the doc session and flush the file to disk",
+]
+
+[[method]]
+name    = "doc_edit"
+summary = "Returns version"
+purposes = [
+  "push my updated text into the shared doc",
+  "after I replace the whole doc text, what version is it",
+  "my typing isn't showing up in the shared doc",
+  "here is the complete new text for the shared doc",
+  "update the design doc with the entire file contents I just typed",
+]
+
+[[method]]
+name    = "doc_diff"
+summary = "Unified diff: live vs disk"
+purposes = [
+  "show me the diff between the live doc and the file on disk",
+  "what's different between what's in the editor and the saved file",
+  "I can't tell what I changed versus what's on disk",
+  "seeing my unsaved changes as a patch would help",
+  "give me the unified diff for docs/plan.md",
+]
+
+[[method]]
+name    = "doc_check"
+summary = "Compares disk vs baseline"
+purposes = [
+  "check whether the doc changed on disk since I opened it",
+  "has the file been modified under my edits",
+  "something touched the file on disk and I don't know what state I'm in",
+  "knowing whether my doc is stale or conflicting",
+  "is my open doc out of sync with the file on disk",
+]
+
+[[method]]
+name    = "doc_resolve"
+summary = "Returns new version"
+purposes = [
+  "resolve the conflict on the doc by keeping my version",
+  "what do I do about the disk conflict on my doc",
+  "the doc is stuck in conflict and I can't save",
+  "merging the disk changes into my edited doc",
+  "take the disk version of README.md and drop my edits",
+]
+
+[[method]]
+name    = "doc_save"
+summary = "Immediate flush"
+purposes = [
+  "flush the doc to disk right now",
+  "why won't my doc save",
+  "saving fails saying the file changed underneath me",
+  "force the doc to disk before the release",
+  "save docs/plan.md to disk before the deploy",
+]
+
+[[method]]
+name    = "doc_watch"
+summary = ""
+purposes = [
+  "subscribe to live updates for this doc",
+  "can I get notified as the doc changes",
+  "why did the live doc feed go quiet",
+  "a live feed of edits on the shared doc",
+  "follow the shared doc as people type in it",
+]
+
+[[method]]
+name    = "tree_watch_start"
+summary = ""
+purposes = [
+  "start watching the repo folder for file changes",
+  "how do I begin watching a directory for new files",
+  "file changes in the repo aren't being picked up at all",
+  "a live watch on the src directory",
+  "monitor the repo tree for file changes and return a handle",
+]
+
+[[method]]
+name    = "tree_unwatch"
+summary = ""
+purposes = [
+  "cancel the tree monitoring I set up earlier",
+  "how do I cancel a directory watch I started",
+  "an old folder watch is still running and I can't get rid of it",
+  "ending the watch on that repo folder",
+  "end the folder monitoring for the repo tree",
+]
+
+[[method]]
+name    = "tree_watch"
+summary = ""
+purposes = [
+  "stream file changes from the repo folder",
+  "can I listen for new and renamed files in a directory",
+  "renames in the repo aren't showing up in my feed",
+  "a live feed of files appearing and disappearing",
+  "notify me when someone adds a folder to the repo",
+]

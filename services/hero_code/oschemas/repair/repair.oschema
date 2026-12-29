@@ -1,0 +1,157 @@
+# hero_code.repair — capability-bound throwaway git worktree for AI bug repair
+# Errors: -32050=agent key gone | -32001=refused (e.g. path outside allowed_roots) | -32004=not found
+
+# parked=paused until takeover; closed=worktree deleted
+RepairState = "active" | "parked" | "closed"
+
+# write=create NEW file only; inspect query="START-END"; lab_test path=crate, query=filter
+RepairAction = "discover" | "search" | "inspect" | "write" | "patch" | "git_status" | "git_diff" | "git_commit" | "lab_check" | "lab_test" | "lab_build"
+
+RepairBackend = "shrimp" | "claude" | "codex" | "kimi" | "opencode"
+
+RepairAuth = {
+  workspace_id: str
+  key:          str  # workspace or agent key depending on method
+}
+
+RepairJob = {
+  job_id:  str    # hero_proc sid
+  action:  str    # RepairAction
+  command: str    # file contents omitted
+  status?: str    # ?=not read
+  logs:    [str]  # []=not read
+}
+
+RepairWorkspace = {
+  workspace_id:    str
+  case_id:         str
+  flow_run_id:     str
+  owner:           str
+  repo_path:       str          # real checkout (never edited)
+  worktree_path:   str          # throwaway worktree
+  base_branch:     str
+  base_commit:     str          # 40-hex
+  allowed_roots:   [str]        # rel: worktree
+  state:           RepairState
+  key_expires_at?: otime        # ?=parked/closed
+  key_generation:  u64          # +1 per workspace key rotation
+  last_job?:       RepairJob
+  created_at:      otime
+  updated_at:      otime
+}
+
+# Returned once by open/renew/takeover (only time workspace key is sent).
+RepairOpened = {
+  workspace: RepairWorkspace
+  key:       str
+}
+
+RepairOpenRequest = {
+  case_id:       str
+  flow_run_id:   str
+  owner:         str
+  repo_path:     str    # must be inside coderoot
+  base_branch:   str
+  base_commit:   str    # 40-hex; must match base_branch HEAD
+  allowed_roots: [str]  # non-empty; "."=whole worktree
+  ttl_secs?:     u64    # s, 60..3600; ?=900
+}
+
+RepairOwnerRequest = {
+  workspace_id: str
+  owner:        str
+  ttl_secs?:    u64  # s, 60..3600; ?=900
+}
+
+RepairGrantRequest = {
+  auth:          RepairAuth     # workspace key
+  attempt_id:    str            # reuse to extend past 1h
+  backend:       RepairBackend
+  model?:        str            # ?=backend default
+  source_commit: str            # 40-hex; must match worktree HEAD
+  deadline_at:   otime          # <= now + 1h
+}
+
+# Returned once by grant (only time agent key is sent).
+RepairGrant = {
+  attempt_id:    str
+  backend:       RepairBackend
+  model?:        str
+  source_commit: str
+  deadline_at:   otime
+  generation:    u64            # +1 per grant
+  key:           str
+}
+
+# Unused optional fields for chosen action must be omitted (rejected if sent).
+RepairActRequest = {
+  auth:     RepairAuth     # agent key
+  action:   RepairAction
+  path?:    str            # discover?, search?, inspect, write, lab_test
+  query?:   str            # search (<=500), lab_test, inspect? ("START-END")
+  content?: str            # write, patch (<=1 MiB)
+  message?: str            # git_commit (1 line <=200)
+}
+
+RepairReceipt = {
+  sequence:          u64    # 1-based per grant
+  previous_digest:   str    # "" for first
+  digest:            str    # sha256
+  attempt_id:        str
+  action:            str    # RepairAction | job | stop | revoke
+  target?:           str
+  content_sha256?:   str
+  job_id?:           str
+  job_status?:       str
+  base_commit:       str
+  source_commit:     str
+  candidate_commit?: str
+  created_at:        otime
+}
+
+RepairStep = {
+  receipt: RepairReceipt
+  job?:    RepairJob
+}
+
+RepairRevokeRequest = {
+  workspace_id: str
+  attempt_id:   str
+  generation:   u64  # refused if stale
+}
+
+RepairDiffRequest = {
+  auth: RepairAuth  # workspace key
+  path: str         # regular file in allowed_roots (<=32 MiB)
+}
+
+RepairDiff = {
+  path:          str
+  size:          u64    # bytes
+  sha256:        str
+  base_commit:   str
+  head_commit:   str
+  changed_files: [str]  # []=clean
+  diff:          str    # truncated at 128 KiB; ""=none
+}
+
+service RepairService {
+  version:     "0.3.0"
+  description: "Throwaway git worktree in which an AI agent fixes one bug"
+
+  # ── worktree ───────────────────────────────────────────────────────────────
+  open(input: RepairOpenRequest)      -> RepairOpened    # local op; creates worktree + key
+  get(input: RepairAuth)              -> RepairWorkspace # workspace key
+  renew(input: RepairOwnerRequest)    -> RepairOpened    # local op, current owner; rotates key & kills agent keys
+  park(input: RepairAuth)             -> RepairWorkspace # workspace key; revokes all keys until takeover
+  takeover(input: RepairOwnerRequest) -> RepairOpened    # local op; claims active/parked worktree + new key
+  close(input: RepairAuth)            -> RepairWorkspace # workspace key (expired ok); deletes worktree (requires idle+clean)
+  diff(input: RepairDiffRequest)      -> RepairDiff      # workspace key
+
+  # ── agent ──────────────────────────────────────────────────────────────────
+  grant(input: RepairGrantRequest)    -> RepairGrant     # workspace key; issues agent key (revoked on server restart)
+  act(input: RepairActRequest)        -> RepairStep      # agent key; 1 job at a time (<=30m)
+  job(input: RepairAuth)              -> RepairStep      # agent key
+  stop(input: RepairAuth)             -> RepairStep      # agent key; stops job + ends agent key
+  revoke(input: RepairRevokeRequest)  -> RepairStep      # local op; stops job + ends agent key
+}

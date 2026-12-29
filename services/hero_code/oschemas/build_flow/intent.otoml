@@ -1,0 +1,92 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "build_flow"
+summary = "Hero Code build domain — fleet builds, worktree sync, artifact fetch"
+source_hash = "sha256:1729aed6e10001f80caf34f914df71e5a1a5269a922d9bbd42287ff7a3201aa6"
+
+purposes = [
+  "build the hero_code repo on the fastest available builder",
+  "push my uncommitted worktree changes to a builder session",
+  "fetch the compiled binaries from the last successful build into my output folder",
+  "how do I see what the build is doing right now",
+  "can I get the log of a failed build attempt",
+  "which builds ran for this repo this week",
+  "my build has been sitting in the queue and nothing is happening",
+  "the build failed but I can't tell which step broke",
+  "copy the artifacts from the last green run onto the deploy box",
+  "sync my dirty checkout into a builder session before anyone else uses it",
+  "which peer is building the analytics repo and what commit is the current run on",
+  "pull the finished program files from the last good run onto my laptop",
+  "send the nightly build for the payments repo to whichever peer is idle",
+  "warm the builder session cache with this checkout",
+  "build hero_code from the development branch on peer builder three",
+  "have the fleet compile each push to main and return the run id",
+  "script that fetches the newest artifacts into the deploy directory after a green build",
+]
+
+[[method]]
+name    = "run_status"
+summary = ""
+purposes = [
+  "show me the current state of that build",
+  "is the build still running or has it already finished",
+  "the build I kicked off earlier shows no progress anywhere",
+  "I want to know whether my build succeeded or failed",
+  "did build 4c9a12 finish and which builder ran it",
+]
+
+[[method]]
+name    = "run_list"
+summary = "Newest first"
+purposes = [
+  "list the builds that ran against the payments repo",
+  "which builds failed this week",
+  "I can't find a history of past builds anywhere",
+  "show me every build run across all repos, newest first",
+  "print the last 20 build runs for org/repo from a script",
+]
+
+[[method]]
+name    = "run_logs"
+summary = ""
+purposes = [
+  "show me the last 200 lines of that build's log",
+  "can I see the output of the retry attempt",
+  "the build log cuts off right before the failure",
+  "I need the full console output of a failed build to debug it",
+  "grab the tail of the split attempt log for build 4c9a12",
+]
+
+[[method]]
+name    = "build"
+summary = "ASYNC->run_status"
+purposes = [
+  "compile the payments repo on whichever machine is free",
+  "can you compile this branch on the fastest machine available",
+  "compile the current commit on a remote machine for me",
+  "get the development branch of hero_code compiled on a peer",
+]
+
+[[method]]
+name    = "session_sync"
+summary = "Push worktree delta to builder"
+purposes = [
+  "push my uncommitted working tree to the builder session",
+  "what gets pushed when I sync my working tree to a builder",
+  "my local edits never reach the remote builder session",
+  "I want the builder to have my dirty tree without committing anything",
+  "sync the checkout for org/repo into session build-42 with locks included",
+]
+
+[[method]]
+name    = "artifacts_install"
+summary = "Delta-fetch succeeded binaries to dest_dir"
+purposes = [
+  "download the built binaries into my output directory",
+  "where can I get the compiled artifacts from the last good build",
+  "the binaries on my machine are from an old build",
+  "I want the newest compiled files copied to my deploy folder",
+  "fetch the artifacts of build 4c9a12 into /srv/deploy",
+]

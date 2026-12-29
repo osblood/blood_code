@@ -1,0 +1,126 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "git_flow"
+summary = "hero_system_sal_git_flow GitWorkflow over RPC"
+source_hash = "sha256:e0fb74e9410ee65420386dadc60ce81021649b446534489594b72bf64a84b5b0"
+
+purposes = [
+  "Git flow push to a read-only repo without creating a fork",
+  "Merge the feature branch into main",
+  "Switch to a new branch for this task",
+  "Create a worktree for the release",
+  "How do I push my commits with AI resolution",
+  "Can I pull updates without pushing back",
+  "Git flow tell me which branch I am on",
+  "My push failed with conflicts",
+  "The worktree has uncommitted changes",
+  "AI agent is not responding",
+  "Git flow update all repositories to latest commit",
+  "Want to cleanly merge the sprint branch",
+  "Git flow commit and push all local changes",
+  "Git flow fetch latest code from team repos",
+  "Update all worktrees from remote",
+  "Status on AI git helper",
+  "Push the fix-123 branch to origin",
+  "The AI could not resolve conflicts during the hotfix merge into main",
+  "I need to push all my local repositories to their remotes in parallel",
+  "Check AI status before merge job",
+]
+
+[[method]]
+name    = "push"
+summary = "Commit+pull+resolve+push (fork+PR if read-only)"
+purposes = [
+  "Send my local branch to the protected repo as a pull request",
+  "Upload my branch and automatically resolve the conflict in the README file",
+]
+
+[[method]]
+name    = "pull"
+summary = "Clone/commit+pull+resolve"
+purposes = [
+  "Sync my local branch with the remote using AI merge",
+  "Update my repository from remote and automatically commit my local edits before merging",
+  "Refresh my local checkout from remote and let the system resolve any conflicts",
+  "Clone the remote repository and sync it with the latest changes",
+  "I want to sync my local main with the remote main",
+]
+
+[[method]]
+name    = "merge_branch"
+summary = "Merge origin/<branch> if present"
+purposes = [
+  "Integrate the origin/develop branch into my current",
+  "Merge the hotfix branch into my current branch",
+  "Take the remote origin/experimental branch and merge it into my current branch, committing the merge",
+  "Combine the remote bugfix branch into my local copy without creating a commit",
+  "I tried to merge origin/release-1.0 into local master but the branch was not found",
+]
+
+[[method]]
+name    = "switch_branch"
+summary = "Publish left branch if online, switch/create target"
+purposes = [
+  "Switch to the bugfix branch and create it locally if it doesn't exist on remote",
+  "My switch to the bugfix branch published my previous branch to remote",
+  "The switch to the feature branch failed because the remote branch is missing and force option was not set",
+  "Move to a new checkout for feature development",
+  "Move to the feature/xyz working area and publish my old changes",
+]
+
+[[method]]
+name    = "worktree_create"
+summary = "Worktree <nr> + clean deps"
+purposes = [
+  "Make a new worktree for testing",
+  "How do I set up a worktree for a specific branch",
+  "Set up a worktree for testing without mirroring dependencies",
+  "I need a separate worktree for the hotfix branch",
+  "Create worktree number 5 for the main repo",
+]
+
+[[method]]
+name    = "worktree_merge"
+summary = ""
+purposes = [
+  "Integrate worktree 3 changes into main",
+  "Can I merge a worktree without switching branches",
+  "The worktree merge has conflicts I can't resolve",
+  "I want to merge the worktree for the config repo into its main branch",
+  "Merge worktree 7 into the master branch",
+]
+
+[[method]]
+name    = "push_many"
+summary = "Hero_proc run, max 20 parallel"
+purposes = [
+  "Submit all repos to remote",
+  "How many repos can I push at once",
+  "Some repos failed to push in the batch",
+  "I want all my repos pushed to remote simultaneously",
+  "Push the 'core' and 'utils' repos together",
+]
+
+[[method]]
+name    = "pull_many"
+summary = "Hero_proc run, max 20 parallel"
+purposes = [
+  "Pull the latest changes for all repositories in the workspace simultaneously",
+  "Is it possible to pull multiple repos in parallel",
+  "The parallel pull for all repos caused conflicts in two of them",
+  "I need to pull the latest updates for every repository in my workspace",
+  "My parallel pull for the config and data repos succeeded with no conflicts",
+]
+
+[[method]]
+name    = "ai_status"
+summary = "Probe only"
+purposes = [
+  "Check if the AI git helper is operational",
+  "Is the AI agent for git flow running",
+  "I need to know if the AI git agent is ready for merge",
+  "Confirm AI availability for merge operations",
+  "Get AI status before the push job starts",
+]

@@ -1,0 +1,140 @@
+/// Commits, and what changed in a file. Ported from `hero_system_sal_lib_git::{log, diff}`.
+namespace git_work
+
+pub struct Commit {
+    pub hash: str,
+    pub author: str,
+    pub email: str,
+    /// Seconds since 1970.
+    pub when: i64,
+    pub summary: str,
+    pub message: str,
+    pub parents: u64,
+}
+
+priv fn commit_of(hash: str, c: git.object.Commit) -> Commit {
+    Commit { hash: hash.clone(), author: c.author.name.clone(), email: c.author.email.clone(), when: c.author.timestamp, summary: c.summary.clone(), message: c.message.clone(), parents: c.parents.len() }
+}
+
+/// The newest `limit` commits of what is checked out, or of `rev`.
+pub fn log(path: str, rev: str, limit: u64) -> Vec<Commit> needs { std.sys.Fs } fails { Trouble } {
+    let repo = open(path)?
+    try {
+        let store = git.object.Store.open(repo)?
+        let start = if rev == "" { let .Some(h) = git.refs.resolve_head(repo)? else { return [] }; h } else { git.rev.rev_parse(repo, mut store, rev)? }
+        let w = git.rev.Walk.new(git.rev.WalkOptions { max_count: limit })
+        w.push(start)
+        [commit_of(e.oid.to_hex(), e.commit) for e in w.walk(mut store)?]
+    } catch { _ => fail Trouble { text: "the commits of $path cannot be read" } }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Side { Same, Old, New }
+
+pub struct Line {
+    pub side: Side,
+    /// From 1; nothing on the side where the line is not.
+    pub old: Option<u64>,
+    pub new: Option<u64>,
+    pub text: str,
+}
+
+pub struct Hunk {
+    pub old_from: u64,
+    pub old_count: u64,
+    pub new_from: u64,
+    pub new_count: u64,
+    pub lines: Vec<Line>,
+}
+
+pub struct FileDiff {
+    pub path: str,
+    pub binary: bool = false,
+    pub added: u64 = 0,
+    pub removed: u64 = 0,
+    pub hunks: Vec<Hunk> = [],
+}
+
+/// The bytes where each line begins, and the end.
+priv fn starts(data: [u8]) -> Vec<u64> {
+    let out: Vec<u64> = [0]
+    for i in 0..data.len() { if data[i] == '\n' && i + 1 < data.len() { out.push(i + 1) } }
+    if data.len() > 0 { out.push(data.len()) }
+    out
+}
+
+priv fn line_text(data: [u8], from: u64, to: u64) -> str {
+    let end = to
+    if end > from && data[end - 1] == '\n' { end -= 1 }
+    if end > from && data[end - 1] == '\r' { end -= 1 }
+    std.text.from_utf8_lossy(data[from..end])
+}
+
+/// What is different between two texts, with `context` lines around each change.
+pub fn compare(path: str, old: [u8], new: [u8], context: u64) -> FileDiff {
+    let d = git.diff.diff_blobs(old, new, context)
+    if d.is_binary { return FileDiff { path: path.clone(), binary: true } }
+    let a = starts(old)
+    let b = starts(new)
+    let hunks: Vec<Hunk> = []
+    for h in d.hunks {
+        let lines: Vec<Line> = []
+        for e in h.edits {
+            match e.op {
+                .Equal => for k in 0..e.a_len { lines.push(Line { side: .Same, old: .Some(e.a_start + k + 1), new: .Some(e.b_start + k + 1), text: line_text(old, a[e.a_start + k], a[e.a_start + k + 1]) }) },
+                .Delete => for k in 0..e.a_len { lines.push(Line { side: .Old, old: .Some(e.a_start + k + 1), new: .None, text: line_text(old, a[e.a_start + k], a[e.a_start + k + 1]) }) },
+                .Insert => for k in 0..e.b_len { lines.push(Line { side: .New, old: .None, new: .Some(e.b_start + k + 1), text: line_text(new, b[e.b_start + k], b[e.b_start + k + 1]) }) },
+            }
+        }
+        // An edit counts lines from 0, and people from 1.
+        hunks.push(Hunk { old_from: h.edits[0].a_start + 1, old_count: h.a_count, new_from: h.edits[0].b_start + 1, new_count: h.b_count, lines })
+    }
+    FileDiff { path: path.clone(), added: d.stats.added, removed: d.stats.deleted, hunks }
+}
+
+priv fn blob_at(mut store: git.object.Store, commit: git.Oid, file: str) -> Vec<u8> needs { std.sys.Fs } {
+    let tree = store.peel_to_tree(commit) ?? return []
+    let entry = store.read_tree_path(tree, file) ?? return []
+    store.read_blob(entry.oid) ?? []
+}
+
+/// A file as it lies here against what was last committed.
+pub fn diff_work(path: str, file: str, context: u64) -> FileDiff needs { std.sys.Fs } fails { Trouble } {
+    let repo = open(path)?
+    let old: Vec<u8> = if (git.refs.resolve_head(repo) ?? .None) is .Some(h) {
+        let store = git.object.Store.open(repo) catch { _ => fail Trouble { text: "the objects of $path cannot be read" } }
+        blob_at(mut store, h, file)
+    } else { [] }
+    let new = std.sys.Fs.read("${repo.root}/$file") ?? []
+    compare(file, old.view_of(), new.view_of(), context)
+}
+
+priv struct Pair { priv store: git.object.Store, priv commit: git.Oid, priv parent: Option<git.Oid> }
+
+priv fn pair(path: str, rev: str) -> Pair needs { std.sys.Fs } fails { Trouble } {
+    let repo = open(path)?
+    try {
+        let store = git.object.Store.open(repo)?
+        let at = git.rev.rev_parse(repo, mut store, rev)?
+        let (commit, c) = store.peel_to_commit(at)?
+        Pair { store, commit, parent: if c.parents.len() > 0 { .Some(c.parents[0]) } else { .None } }
+    } catch { _ => fail Trouble { text: "there is no commit '$rev' in $path" } }
+}
+
+/// The files that a commit changed.
+pub fn commit_changes(path: str, rev: str) -> Vec<Change> needs { std.sys.Fs } fails { Trouble } {
+    let p = pair(path, rev)?
+    try {
+        let new = p.store.peel_to_tree(p.commit)?
+        let old: Option<git.Oid> = if p.parent is .Some(o) { .Some(p.store.peel_to_tree(o)?) } else { .None }
+        [Change { path: d.path.clone(), kind: match d.kind { .Added => .Added, .Deleted => .Deleted, .Modified => .Modified, .TypeChanged => .TypeChanged }, staged: true } for d in git.diff.diff_trees(mut p.store, old, .Some(new), git.diff.TreeDiffOptions.default())?]
+    } catch { _ => fail Trouble { text: "the commit '$rev' cannot be read" } }
+}
+
+/// What a commit changed in one file.
+pub fn diff_commit(path: str, rev: str, file: str, context: u64) -> FileDiff needs { std.sys.Fs } fails { Trouble } {
+    let p = pair(path, rev)?
+    let new = blob_at(mut p.store, p.commit, file)
+    let old: Vec<u8> = if p.parent is .Some(o) { blob_at(mut p.store, o, file) } else { [] }
+    compare(file, old.view_of(), new.view_of(), context)
+}

@@ -1,0 +1,29 @@
+/// What the domain `dav` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.dav
+
+/// The name in an address, the folder, and the kind.
+priv fn places(category: str) -> Vec<(str, str, str)> needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let f = workbench.Home.facts()
+    let out: Vec<(str, str, str)> = []
+    match category {
+        "scratch" => for e in std.sys.Fs.list(f.pads) ?? [] { if e.kind is .Dir { out.push((e.name.clone(), "${f.pads}/${e.name}", "")) } },
+        "repos" => for p in code_tree.repos(f.code) { out.push((code_tree.name_fix(std.path.file_name(p) ?? p), p.clone(), "")) },
+        "collections" | "named" => for c in workbench.collections_here() { out.push((c.name.clone(), c.path.clone(), c.kind.clone())) },
+        "sid" => return rpcbin.not_made("list of sid")?,
+        _ => fail workbench.wrong("there is no category '$category'"),
+    }
+    out.sort_by { a, b => std.Ord.cmp(a.0, b.0) }
+    out
+}
+
+pub layer DavApi.Live: DavApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+    fn list(input: DavListRequest) -> DavListResult fails { rpcbin.Fault } {
+        DavListResult { category: input.category.clone(), resources: [DavResource { name: p.0.clone(), path: p.1.clone(), r#type: if p.2 == "" { .None } else { .Some(p.2.clone()) } } for p in places(input.category)?], cached: false }
+    }
+    fn resolve(input: DavResolveRequest) -> DavResolveResult fails { rpcbin.Fault } {
+        let name = code_tree.name_fix(std.text.join(input.names, "/"))
+        let last = if input.names.len() > 0 { code_tree.name_fix(input.names[input.names.len() - 1]) } else { "" }
+        for p in places(input.category)? { if p.0 == name || p.0 == last { return DavResolveResult { path: p.1.clone(), mount_prefix: "/dav/${input.category}/${std.text.join(input.names, "/")}" } } }
+        fail workbench.missing("there is no '${std.text.join(input.names, "/")}' in ${input.category}")
+    }
+}

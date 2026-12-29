@@ -1,0 +1,107 @@
+/// What a domain uses, and what is wrong with it. From `load.blood` of blood_oschema.
+namespace schema_read
+
+priv fn Import.wrong(m: Import, what: str) -> Wrong { Wrong { file: m.file.clone(), line: m.line, column: m.column, what: what.clone() } }
+
+priv fn Method.wrong(m: Method, what: str) -> Wrong { Wrong { file: m.file.clone(), line: m.line, column: 1, what: "`${m.name}`: $what" } }
+
+/// The names a type uses.
+priv fn uses(s: Schema, ty: u64, mut out: Vec<str>) {
+    match s.nodes[ty] {
+        Ty.Named { name } => if !out.contains(name) { out.push(name.clone()) },
+        Ty.Object { fields } => for f in fields { uses(s, f.ty, mut out) },
+        Ty.List { of } => uses(s, of, mut out),
+        Ty.Dict { of } => uses(s, of, mut out),
+        Ty.Tuple { of } => for x in of { uses(s, x, mut out) },
+        Ty.Union { of } => for x in of { uses(s, x, mut out) },
+        _ => (),
+    }
+}
+
+/// Gives domain `i` the types it takes from others, with all that those use.
+priv fn bring_in(mut s: Schema, i: u64, mut done: Vec<bool>, mut busy: Vec<u64>) fails { Wrong } {
+    if done[i] { return }
+    let imports = s.domains[i].imports.clone()
+    if imports.len() > 0 { busy.push(i) }
+    for m in imports {
+        let .Some(k) = s.domain(m.domain) else { fail m.wrong("there is no domain `${m.domain}`") }
+        if busy.contains(k) { fail m.wrong("`${m.domain}` takes types from this domain too: types cannot go in a circle") }
+        bring_in(mut s, k, mut done, mut busy)?
+        let wanted: Vec<str> = [m.name.clone()]
+        let first = true
+        while wanted.len() > 0 {
+            let name = wanted.pop() ?? ""
+            let .Some(at) = s.domains[k].find(name) else { fail m.wrong("`${m.domain}` has no type `$name`") }
+            let def = s.domains[k].defs[at].clone()
+            if def.root { fail m.wrong("`$name` is stored in `${m.domain}`: point at it with `@ref(${m.domain}:$name)`") }
+            if def.origin.len() == 0 { def.origin = m.domain.clone() }
+            if s.domains[i].find(name) is .Some(here) {
+                if s.domains[i].defs[here].origin != def.origin { fail m.wrong("`$name` is in this domain as well") }
+                if !first { continue }
+            } else { s.domains[i].defs.push(def.clone()) }
+            first = false
+            let more: Vec<str> = []
+            uses(s, def.ty, mut more)
+            for x in more { if s.domains[i].find(x) is .None { wanted.push(x.clone()) } }
+        }
+    }
+    if imports.len() > 0 { busy.truncate(busy.len() - 1) }
+    done[i] = true
+}
+
+priv fn trouble(s: Schema, d: Domain, ty: u64) -> Option<str> {
+    let names: Vec<str> = []
+    uses(s, ty, mut names)
+    for n in names { if d.find(n) is .None { return .Some("there is no type `$n`") } }
+    if holds_any(s, ty) { return .Some("`any` has no form on the wire: name the type") }
+    .None
+}
+
+/// Nothing, one plain value, one object with a name, or a list of one of these.
+priv fn not_an_input(s: Schema, ty: u64) -> Option<str> {
+    match s.nodes[ty] {
+        Ty.Prim { .. } | Ty.Named { .. } => .None,
+        Ty.List { of } => match s.nodes[of] {
+            Ty.Prim { .. } | Ty.Named { .. } | Ty.Object { .. } => .None,
+            _ => .Some("a list as input holds plain values or objects"),
+        },
+        Ty.Object { .. } => .Some("give the object a name, and take that"),
+        _ => .Some("an input is a plain value, an object or a list: put this in a field of an object"),
+    }
+}
+
+/// What can be read, and still cannot be served.
+priv fn check(s: Schema, d: Domain) fails { Wrong } {
+    for i in 0..d.defs.len() {
+        let def = d.defs[i]
+        if trouble(s, d, def.ty) is .Some(what) { fail Wrong { file: def.file.clone(), line: def.line, column: 1, what: "`${def.name}`: $what" } }
+        for j in 0..i { if d.defs[j].name == def.name { fail Wrong { file: def.file.clone(), line: def.line, column: 1, what: "`${def.name}` is made for a stored type, and cannot be declared" } } }
+    }
+    for i in 0..d.methods.len() {
+        let m = d.methods[i]
+        if m.params.len() > 1 { fail m.wrong("a method takes one value: put more in one object") }
+        for p in m.params { if not_an_input(s, p.ty) is .Some(what) { fail m.wrong(what) } }
+        for p in m.params { if trouble(s, d, p.ty) is .Some(what) { fail m.wrong(what) } }
+        if m.deletes is .Some(x) {
+            let by_sid = m.params.len() == 1 && s.nodes[m.params[0].ty] is Ty.Prim { name } && (name == "str" || name == "sid")
+            if !by_sid { fail m.wrong("with `@deletes` it takes the sid of the row, and nothing else") }
+            if d.find(x.what) is .None { fail m.wrong("`@deletes`: there is no type `${x.what}`") }
+        }
+        for e in m.errors { if trouble(s, d, e) is .Some(what) { fail m.wrong(what) } }
+        if m.result is .Some(ty) && trouble(s, d, ty) is .Some(what) { fail m.wrong(what) }
+        if d.enforced && m.auth.len() == 0 { fail m.wrong("this service has `auth: enforced`: say who may call it with `@auth(..)`") }
+        for j in 0..i { if d.methods[j].name == m.name { fail m.wrong("it is made for a stored type, and cannot be declared") } }
+    }
+}
+
+priv fn holds_any(s: Schema, ty: u64) -> bool {
+    match s.nodes[ty] {
+        Ty.Prim { name } => name == "any",
+        Ty.Object { fields } => { for f in fields { if holds_any(s, f.ty) { return true } }; false },
+        Ty.List { of } => holds_any(s, of),
+        Ty.Dict { of } => holds_any(s, of),
+        Ty.Tuple { of } => { for x in of { if holds_any(s, x) { return true } }; false },
+        Ty.Union { of } => { for x in of { if holds_any(s, x) { return true } }; false },
+        _ => false,
+    }
+}

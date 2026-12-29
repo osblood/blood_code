@@ -1,0 +1,19 @@
+/// What the domain `repo` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.repo
+
+pub layer RepoApi.Live: RepoApi {
+    fn list(input: ForgeListRequest) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } { rpcbin.not_made("list")? }
+    fn info(full_name: str) -> ForgeRepoDetail fails { rpcbin.Fault } { rpcbin.not_made("info")? }
+    fn create(input: ForgeCreateRequest) -> ForgeCreateResult fails { rpcbin.Fault } { rpcbin.not_made("create")? }
+    fn delete(full_name: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("delete")? }
+    fn rename(input: ForgeRenameRequest) -> bool fails { rpcbin.Fault } { rpcbin.not_made("rename")? }
+    fn search(input: ForgeSearchRequest) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } { rpcbin.not_made("search")? }
+    fn clone(input: ForgeCloneRequest) -> ForgeCloneResult fails { rpcbin.Fault } { rpcbin.not_made("clone")? }
+    fn user() -> ForgeUserResult fails { rpcbin.Fault } { rpcbin.not_made("user")? }
+    fn branches(full_name: str) -> ForgeBranchesResult fails { rpcbin.Fault } { rpcbin.not_made("branches")? }
+    fn default_branch_set(input: ForgeSetDefaultBranchRequest) -> bool fails { rpcbin.Fault } { rpcbin.not_made("default_branch_set")? }
+    fn branch_push(input: ForgePushBranchRequest) -> ForgePushBranchResult fails { rpcbin.Fault } { rpcbin.not_made("branch_push")? }
+    fn web_url(input: ForgeWebUrlRequest) -> str fails { rpcbin.Fault } { rpcbin.not_made("web_url")? }
+    fn commit_status(input: ForgeCommitStatusRequest) -> ForgeCommitStatusResult fails { rpcbin.Fault } { rpcbin.not_made("commit_status")? }
+    fn commit_status_many(input: ForgeCommitStatusManyRequest) -> std.Vec<ForgeCommitStatusResult> fails { rpcbin.Fault } { rpcbin.not_made("commit_status_many")? }
+}

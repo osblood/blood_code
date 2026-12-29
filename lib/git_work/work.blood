@@ -1,0 +1,83 @@
+/// What changes a working copy. `git` does it, so hooks, signing and the keys of this machine count as always.
+namespace git_work
+
+priv const MINUTE: u64 = 60_000_000_000
+
+/// Runs `git` in `path`. It never asks: what needs a password fails at once.
+pub fn run(path: str, args: Vec<str>, minutes: u64) -> str needs { std.sys.Process } fails { Trouble } {
+    let all: Vec<str> = ["-C", path.clone(), "-c", "core.askPass=", "-c", "credential.interactive=never"]
+    for a in args { all.push(a.clone()) }
+    let out = std.sys.Process.run_status(std.sys.Command { args: all, timeout_ns: minutes * MINUTE, ..std.sys.command("git") }) catch { _ => fail Trouble { text: "git cannot be started" } }
+    if out.timed_out { fail Trouble { text: "git ${args[0]} took more than $minutes minutes" } }
+    if out.status is .Code(0) { return out.stdout.clone() }
+    let why = out.stderr.trim()
+    fail Trouble { text: if why == "" { "git ${args[0]} failed: ${out.stdout.trim()}" } else { why.clone() } }
+}
+
+/// A branch or a file that a caller names must not be read as an option.
+priv fn plain(name: str) -> str fails { Trouble } {
+    if name.trim() == "" || name.starts_with("-") { fail Trouble { text: "'$name' is not a name" } }
+    name.clone()
+}
+
+/// Commits `files`, or everything when there are none. It answers the new commit.
+pub fn commit(path: str, message: str, files: Vec<str>) -> str needs { std.sys.Process } fails { Trouble } {
+    if message.trim() == "" { fail Trouble { text: "a commit needs a message" } }
+    if files.len() == 0 {
+        let _ = run(path, ["add", "--all"], 2)?
+        let _ = run(path, ["commit", "--quiet", "-m", message.clone()], 5)?
+    } else {
+        let add: Vec<str> = ["add", "--all", "--"]
+        let args: Vec<str> = ["commit", "--quiet", "-m", message.clone(), "--only", "--"]
+        for f in files { add.push(f.clone()); args.push(f.clone()) }
+        let _ = run(path, add, 2)?
+        let _ = run(path, args, 5)?
+    }
+    run(path, ["rev-parse", "HEAD"], 1)?.trim().clone()
+}
+
+/// Puts files back to what was last committed. A file that git does not know is removed.
+pub fn discard(path: str, files: Vec<Change>) needs { std.sys.Process } fails { Trouble } {
+    for c in files {
+        if c.kind is .Untracked { let _ = run(path, ["clean", "--quiet", "--force", "--", c.path.clone()], 1)? }
+        else if c.kind is .Added { let _ = run(path, ["rm", "--quiet", "--force", "--", c.path.clone()], 1)? }
+        else { let _ = run(path, ["checkout", "--quiet", "HEAD", "--", c.path.clone()], 1)? }
+    }
+}
+
+/// Puts one hunk of a file back, and leaves the rest of the file as it is. `new_from` and `new_count` are those of the
+/// hunk; when the file is not what it was when the hunk was shown, nothing is written.
+pub fn discard_hunk(path: str, file: str, shown: Hunk) needs { std.sys.Fs } fails { Trouble } {
+    let now = diff_work(path, file, 3)?
+    let same = false
+    for h in now.hunks { if h.new_from == shown.new_from && h.old_from == shown.old_from && alike(h, shown) { same = true } }
+    if !same { fail Trouble { text: "$file has changed since: look at it again" } }
+    let repo = open(path)?
+    let full = "${repo.root}/$file"
+    let new = std.sys.Fs.read(full) catch { _ => fail Trouble { text: "$file cannot be read" } }
+    let .Some(head) = git.refs.resolve_head(repo) ?? .None else { fail Trouble { text: "nothing was committed yet" } }
+    let store = git.object.Store.open(repo) catch { _ => fail Trouble { text: "the objects of $path cannot be read" } }
+    let old = blob_at(mut store, head, file)
+    let a = starts(old.view_of())
+    let b = starts(new.view_of())
+    let out: Vec<u8> = []
+    for i in 0..b[shown.new_from - 1] { out.push(new[i]) }
+    for i in a[shown.old_from - 1]..a[shown.old_from - 1 + shown.old_count] { out.push(old[i]) }
+    for i in b[shown.new_from - 1 + shown.new_count]..new.len() { out.push(new[i]) }
+    std.sys.Fs.write(full, out) catch { _ => fail Trouble { text: "$file cannot be written" } }
+}
+
+priv fn alike(a: Hunk, b: Hunk) -> bool {
+    if a.lines.len() != b.lines.len() { return false }
+    for i in 0..a.lines.len() { if a.lines[i].text != b.lines[i].text || a.lines[i].side != b.lines[i].side { return false } }
+    true
+}
+
+pub fn switch_to(path: str, branch: str) needs { std.sys.Process } fails { Trouble } { let _ = run(path, ["switch", "--quiet", plain(branch)?], 2)? }
+
+pub fn branch_new(path: str, branch: str) needs { std.sys.Process } fails { Trouble } { let _ = run(path, ["switch", "--quiet", "--create", plain(branch)?], 1)? }
+
+/// Only a branch whose work is elsewhere too; `force` drops it all the same.
+pub fn branch_delete(path: str, branch: str, force: bool) needs { std.sys.Process } fails { Trouble } { let _ = run(path, ["branch", if force { "-D" } else { "-d" }, plain(branch)?], 1)? }
+
+pub fn fetch(path: str) needs { std.sys.Process } fails { Trouble } { let _ = run(path, ["fetch", "--quiet", "--all", "--prune"], 2)? }

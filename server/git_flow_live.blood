@@ -1,0 +1,54 @@
+/// What the domain `git_flow` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.git_flow
+
+priv fn said(o: Option<GitFlowOpts>) -> str { if o is .Some(x) { (x.message ?? "").clone() } else { "" } }
+
+priv fn result(path: str, outcome: str) -> GitFlowResult needs { git_work.Look, std.sys.Fs } {
+    let branch = if (try git_work.Look.state(path, [])).ok() is .Some(s) { s.branch.clone() } else { "" }
+    GitFlowResult { repo_name: std.path.file_name(path) ?? path.clone(), path: path.clone(), outcome: outcome.clone(), branch }
+}
+
+/// `lab` does it, with its rules for commits and dependencies, and this waits for it.
+priv fn by_lab(op: str, name: str, message: str) -> GitFlowResult needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+    let path = workbench.repo_path(name)?
+    let args: Vec<str> = ["repo", op.clone(), path.clone()]
+    if message != "" { args.push("-m"); args.push(message.clone()) }
+    let out = workbench.run(workbench.Home.facts().lab, args, path, 1800)?
+    if !workbench.went_well(out) { fail workbench.broken("$op of ${std.path.file_name(path) ?? path} did not work: ${workbench.cut(out.stderr.trim(), 800)}") }
+    result(path, "synced")
+}
+
+priv fn many(op: str, selector: str, message: str) -> Vec<GitFlowRow> needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+    let names = [n.trim().clone() for n in selector.split(",") if n.trim() != ""]
+    if names.len() == 0 { fail workbench.wrong("say which repositories") }
+    if names.len() == 1 && names[0] == "all" { names = code_tree.repos(workbench.Home.facts().code) }
+    // One after the other: `lab` pushes a dependency before what needs it, and two at once would do that twice.
+    let out: Vec<GitFlowRow> = []
+    for n in names {
+        out.push(match try by_lab(op, n, message) {
+            .Ok(r) => GitFlowRow { repo_name: r.repo_name.clone(), ok: true, result: .Some(r.clone()) },
+            .Err(e) => GitFlowRow { repo_name: n.clone(), ok: false, error: .Some(e.text.clone()) },
+        })
+    }
+    out
+}
+
+pub layer GitFlowApi.Live: GitFlowApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    fn push(input: GitFlowRepoRequest) -> GitFlowResult fails { rpcbin.Fault } { by_lab("push", input.repo_name, said(input.opts))? }
+    fn pull(input: GitFlowRepoRequest) -> GitFlowResult fails { rpcbin.Fault } { by_lab("pull", input.repo_name, "")? }
+    fn merge_branch(input: GitFlowMergeBranchRequest) -> GitFlowResult fails { rpcbin.Fault } { rpcbin.not_made("merge_branch")? }
+    fn switch_branch(input: GitFlowSwitchRequest) -> GitFlowResult fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo_name)?
+        let all = git_work.Look.branches(path) catch { t => fail workbench.broken(t.text) }
+        let there = all.any({ b => b.name == input.branch || b.name == "origin/${input.branch}" })
+        if all.any({ b => b.current && b.name == input.branch }) { return result(path, "already_on") }
+        if !there && !(input.force ?? false) { return result(path, "skipped") }
+        if there { git_work.switch_to(path, input.branch) catch { t => fail workbench.broken(t.text) } } else { git_work.branch_new(path, input.branch) catch { t => fail workbench.broken(t.text) } }
+        result(path, if there { "switched" } else { "created" })
+    }
+    fn worktree_create(input: GitFlowWorktreeRequest) -> GitFlowWorktreeResult fails { rpcbin.Fault } { rpcbin.not_made("worktree_create")? }
+    fn worktree_merge(input: GitFlowWorktreeMergeRequest) -> Vec<GitFlowWorktreeMergeRow> fails { rpcbin.Fault } { rpcbin.not_made("worktree_merge")? }
+    fn push_many(input: GitFlowManyRequest) -> Vec<GitFlowRow> fails { rpcbin.Fault } { many("push", input.selector, said(input.opts))? }
+    fn pull_many(input: GitFlowManyRequest) -> Vec<GitFlowRow> fails { rpcbin.Fault } { many("pull", input.selector, "")? }
+    fn ai_status() -> GitFlowAiStatus fails { rpcbin.Fault } { rpcbin.not_made("ai_status")? }
+}

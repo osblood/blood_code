@@ -1,0 +1,70 @@
+# hero_code.mcp — MCP server registry, router gateway discovery & saved selections
+
+# env/headers redacted to "" (keys kept) except in export_full.
+McpEntry = {
+  name:         str        # unique registry key
+  description?: str
+  transport?:   str        # "stdio"|"http"|"sse"; ?="stdio" (unknown falls back to stdio)
+  command?:     str        # stdio: executable or PATH cmd
+  args?:        [str]      # stdio args
+  env?:         {str: str} # stdio env (redacted in list/export)
+  url?:         str        # http/sse URL
+  headers?:     {str: str} # http/sse headers (redacted in list/export)
+  enabled?:     bool       # ?=true
+  tags?:        [str]
+}
+
+McpImportRequest = {
+  servers: [McpEntry]
+  merge?:  bool        # true=upsert; ?/false=WIPES existing registry first
+}
+
+McpTestResult = {
+  ok:     bool
+  detail: str   # e.g. "HTTP 200", "found: /usr/bin/foo"
+}
+
+McpDiscoveredEndpoint = {
+  service_id:  str
+  service:     str
+  domain?:     str   # ?=merged all-domains endpoint
+  title:       str
+  url:         str   # /mcp/{service} or /mcp/{service}/{domain}
+  aggregated:  bool
+  tools_count: u32   # 0 for per-domain rows
+}
+
+McpSelectionEntry = {
+  service_id: str
+  service:    str
+  domain?:    str   # ?=merged all-domains endpoint
+  title:      str
+  url:        str
+  aggregated: bool
+}
+
+# McpSelection [rootobject]
+McpSelection = {
+  name:         str @nonblank
+  description?: str
+  entries:      [McpSelectionEntry]
+}
+
+service McpService {
+  version:     "0.2.0"
+  description: "Register and manage MCP servers, browse the router gateway, and save named endpoint selections"
+
+  # ── registry (reads redact env/headers) ────────────────────────────────────
+  list()                          -> [McpEntry]
+  add(input: McpEntry)            -> [McpEntry]
+  update(input: McpEntry)         -> [McpEntry]    # None field or "" env/headers value keeps stored value
+  delete(name: str)               -> [McpEntry]
+  export()                        -> [McpEntry]    # redacted; unsafe for round-trip import
+  export_full()                   -> [McpEntry]    # SENSITIVE: unredacted backup for import
+  import(input: McpImportRequest) -> [McpEntry]    # merge=false wipes existing registry first
+  test(name: str)                 -> McpTestResult # outbound probe
+  test_entry(input: McpEntry)     -> McpTestResult # outbound probe; ""/None merges stored server fields
+
+  # ── discovery ──────────────────────────────────────────────────────────────
+  endpoints() -> [McpDiscoveredEndpoint] # live from hero_router
+}

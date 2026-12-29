@@ -1,0 +1,17 @@
+/// What the domain `docs_build` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.docs_build
+
+pub layer DocsBuildApi.Live: DocsBuildApi {
+    fn ensure(input: DocsBuildEnsureRequest) -> DocsBuildResult fails { rpcbin.Fault } { rpcbin.not_made("ensure")? }
+    fn rebuild(input: DocsBuildRebuildRequest) -> DocsBuildResult fails { rpcbin.Fault } { rpcbin.not_made("rebuild")? }
+    fn status(input: DocsBuildStatusRequest) -> DocsBuildResult fails { rpcbin.Fault } { rpcbin.not_made("status")? }
+    fn overview() -> std.Vec<DocsBuildOverviewEntry> fails { rpcbin.Fault } { rpcbin.not_made("overview")? }
+    fn book_create(input: DocsBookCreateRequest) -> DocsBook fails { rpcbin.Fault } { rpcbin.not_made("book_create")? }
+    fn book_get(input: DocsBookRef) -> DocsBook fails { rpcbin.Fault } { rpcbin.not_made("book_get")? }
+    fn book_meta_set(input: DocsBookMetaRequest) -> DocsBook fails { rpcbin.Fault } { rpcbin.not_made("book_meta_set")? }
+    fn chapter_add(input: DocsChapterAddRequest) -> DocsBook fails { rpcbin.Fault } { rpcbin.not_made("chapter_add")? }
+    fn chapter_rename(input: DocsChapterRenameRequest) -> DocsBook fails { rpcbin.Fault } { rpcbin.not_made("chapter_rename")? }
+    fn chapter_reorder(input: DocsChapterReorderRequest) -> DocsBook fails { rpcbin.Fault } { rpcbin.not_made("chapter_reorder")? }
+    fn book_search(input: DocsBookSearchRequest) -> DocsBookSearchResult fails { rpcbin.Fault } { rpcbin.not_made("book_search")? }
+    fn book_share(input: DocsBookRef) -> DocsBookShareResult fails { rpcbin.Fault } { rpcbin.not_made("book_share")? }
+}

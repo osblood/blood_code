@@ -1,0 +1,82 @@
+/// The jobs of a hero_proc from before 28 December 2026, whose job has no `run_count`. The id of a method comes from the
+/// shape of what it answers, so a client of only the newer one gets "no method with this id" from the older one.
+/// This file can go when no such hero_proc runs any more.
+namespace proc.before
+
+@derive(rpcbin.Wire, std.Json)
+pub struct Job {
+    pub name: str = "",
+    pub description: str = "",
+    /// "local" | "ssh:<user>@<host>:<port>" | "router:<node>"
+    pub target: str = "",
+    /// router target remote job sid
+    pub remote_sid: std.Option<str> = .None,
+    pub status: proc.jobs.Status,
+    /// 1-based
+    pub attempt: u32 = 0,
+    /// ?=not started
+    pub started_at: std.Option<rpcbin.Time> = .None,
+    /// ?=unfinished
+    pub finished_at: std.Option<rpcbin.Time> = .None,
+    /// ?=not exited
+    pub exit_code: std.Option<i32> = .None,
+    /// ""=none
+    pub error: str = "",
+    pub tags: std.Vec<str> = [],
+    /// OS pid of the live process; ?=none yet or exited
+    pub pid: std.Option<u32> = .None,
+    /// ?=not service job
+    pub service_sid: std.Option<str> = .None,
+    /// ?=not run job (exclusive with service_sid)
+    pub run_sid: std.Option<str> = .None,
+    /// read-only, derived
+    pub owner: std.Option<proc.jobs.JobOwner> = .None,
+    /// service jobs only; read-only
+    pub generation: std.Option<u32> = .None,
+    /// X-Hero-User; read-only
+    pub submitter: std.Option<str> = .None,
+    /// ?=ASAP; stays pending until reached
+    pub run_at: std.Option<rpcbin.Time> = .None,
+    pub is_process: bool = false,
+    pub tty: bool = false,
+    pub archived: bool = false,
+    /// current phase; ""=unreported
+    pub step: str = "",
+    /// 0=unreported
+    pub steps_done: u32 = 0,
+    /// 0=unreported (spinner)
+    pub steps_total: u32 = 0,
+    /// ms total (user+sys) after exit; ?=running/unmeasured
+    pub cpu_time_ms: std.Option<i64> = .None,
+    /// KB peak after exit; ?=running/unmeasured
+    pub max_rss_kb: std.Option<u64> = .None,
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct JobInfo {
+    pub job: Job,
+    pub stat: proc.jobs.JobStats,
+    pub spec: proc.jobs.ExecSpec,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "jobs")
+pub service JobsApi {
+    @rpcbin.Op(reads: true)
+    fn job_query_info(filter: proc.jobs.JobFilter) -> std.Vec<JobInfo> fails { rpcbin.Fault }
+    @rpcbin.Op(reads: true)
+    fn job_info(sid: str) -> JobInfo fails { rpcbin.Fault }
+    @rpcbin.Op(reads: true)
+    fn run_jobs(sid: str) -> std.Vec<JobInfo> fails { rpcbin.Fault }
+}
+
+pub fn now_of(i: JobInfo) -> proc.jobs.JobInfo {
+    let j = i.job
+    proc.jobs.JobInfo { job: proc.jobs.Job { name: j.name.clone(), description: j.description.clone(), target: j.target.clone(), remote_sid: j.remote_sid.clone(), status: j.status.clone(), attempt: j.attempt.clone(), started_at: j.started_at.clone(), finished_at: j.finished_at.clone(), exit_code: j.exit_code.clone(), error: j.error.clone(), tags: j.tags.clone(), pid: j.pid.clone(), service_sid: j.service_sid.clone(), run_sid: j.run_sid.clone(), owner: j.owner.clone(), generation: j.generation.clone(), submitter: j.submitter.clone(), run_at: j.run_at.clone(), is_process: j.is_process.clone(), tty: j.tty.clone(), archived: j.archived.clone(), step: j.step.clone(), steps_done: j.steps_done.clone(), steps_total: j.steps_total.clone(), cpu_time_ms: j.cpu_time_ms.clone(), max_rss_kb: j.max_rss_kb.clone(), sid: j.sid.clone(), created_at: j.created_at.clone(), updated_at: j.updated_at.clone() }, stat: i.stat.clone(), spec: i.spec.clone() }
+}

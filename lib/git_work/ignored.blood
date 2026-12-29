@@ -1,0 +1,32 @@
+/// The ignore file of the person, which counts for every repository. The package `git` only reads those of the repository.
+namespace git_work
+
+/// Its lines. Read them once, in `main`, and give them to [[state]]. `~` and `$XDG_CONFIG_HOME` as git reads them.
+pub fn ignore_rules() -> Vec<str> needs { std.sys.Fs, std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    let folder = std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"
+    let named = setting(std.sys.Fs.read_text("$home/.gitconfig") ?? "", "core", "excludesfile")
+    let file = if named == "" { "$folder/git/ignore" } else if named.starts_with("~/") { "$home/${named[2..]}" } else { named }
+    let text = std.sys.Fs.read_text(file) ?? ""
+    [l.trim().clone() for l in text.lines() if l.trim() != "" && !l.starts_with("#") && !l.starts_with("!")]
+}
+
+/// Whether one line of an ignore file is about `path`.
+priv fn ignores(rule: str, path: str) -> bool {
+    let r = rule.clone()
+    if r.ends_with("/") { r = r[0..r.len() - 1].clone() }
+    let parts = path.split("/")
+    if r.starts_with("**/") { r = r[3..].clone() } else if r.contains("/") {
+        // From the top of the repository.
+        if r.starts_with("/") { r = r[1..].clone() }
+        return code_tree.matches(r, path) || path.starts_with("$r/")
+    }
+    let n = r.split("/").len()
+    for i in 0..parts.len() {
+        if i + n > parts.len() { break }
+        let here = ""
+        for k in 0..n { here = if k == 0 { parts[i].clone() } else { "$here/${parts[i + k]}" } }
+        if code_tree.matches(r, here) { return true }
+    }
+    false
+}

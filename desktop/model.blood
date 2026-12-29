@@ -1,0 +1,273 @@
+/// What the window shows and what can happen in it. Every row in here is a copy of one in the service.
+namespace code_app
+
+@derive(Copy, Eq)
+pub enum Page { Today, Repos, Ide, Diffs, Search, Skills, Mcps, Contexts, Books, Pads, Dav, Schemas, Terminal, Jobs, Logs, Docs, System }
+
+/// The bar at the left: a page, its name, its picture, and the group that starts with it.
+pub fn pages() -> Vec<(Page, str, hero.theme.IconName, str)> {
+    [
+        (.Today, "Today", .LayoutDashboard, ""), (.Repos, "Repositories", .GitBranch, ""), (.Ide, "IDE", .CodeXml, ""), (.Diffs, "Diffs", .GitPullRequest, ""), (.Search, "Search", .Search, "")
+        (.Skills, "Skills", .GraduationCap, "Hero Experts"), (.Mcps, "MCPs", .Puzzle, ""), (.Contexts, "Contexts", .Layers, "")
+        (.Books, "Books", .BookOpen, "Content"), (.Pads, "Scratchpads", .Clipboard, ""), (.Dav, "WebDAV", .HardDrive, ""), (.Schemas, "Schemas", .Database, "")
+        (.Terminal, "Terminal", .Terminal, "Run"), (.Jobs, "Jobs", .Play, ""), (.Logs, "Logs", .List, "")
+        (.Docs, "Docs", .Book, "Help"), (.System, "System", .Settings, "")
+    ]
+}
+
+/// The fields of one line.
+@derive(Copy, Eq)
+pub enum F { Repos, Grep, GrepIn, Files, Jobs, Logs, Skills, Pads, Schemas, Dav, Commit, Rev, Branches, Script, Content }
+pub const FIELDS: u64 = 15
+pub fn f_at(f: F) -> u64 { match f { .Repos => 0, .Grep => 1, .GrepIn => 2, .Files => 3, .Jobs => 4, .Logs => 5, .Skills => 6, .Pads => 7, .Schemas => 8, .Dav => 9, .Commit => 10, .Rev => 11, .Branches => 12, .Script => 13, .Content => 14 } }
+
+/// The lists of which one is picked.
+@derive(Copy, Eq)
+pub enum Slot { Shown, IdeRepo, DiffRepo, SearchRepo, JobStatus, LogLevel, LogSpan, SkillTag, SkillTech, SkillFrom, DavKind, Engine, ShellIn }
+pub const SLOTS: u64 = 13
+pub fn at(s: Slot) -> u64 { match s { .Shown => 0, .IdeRepo => 1, .DiffRepo => 2, .SearchRepo => 3, .JobStatus => 4, .LogLevel => 5, .LogSpan => 6, .SkillTag => 7, .SkillTech => 8, .SkillFrom => 9, .DavKind => 10, .Engine => 11, .ShellIn => 12 } }
+
+/// What a dialog is open for. `key` in Dialog says of what.
+@derive(Copy, Eq)
+pub enum Ask { AddRepo, RepoTags, DropRepo, Push, NewBranch, DropBranch, NewFile, NewFolder, Rename, Copy, DropFile, Discard, DropHunk, NewPad, EditPad, DropPad, Mcp, ImportMcp, DropMcp, Context, DropContext, SkillTags, KeepSkills, ClearJobs, DropJob, DropLogs, Shutdown, LeaveEdit }
+
+/// What a button does. `key` in Msg.Do says with what.
+@derive(Copy, Eq)
+pub enum Act {
+    Reload, Back, Forward, Shade, Palette, Stats
+    // Repositories. Without a key it is for all that are marked.
+    Mark, MarkAll, MarkChanged, ChangedOnly, Forge, Row, Pull, Push, Build, Install, Restart, Check, Info, Hide, FetchAll, Clone, ToIde, ToDiffs, Branches, Switch
+    // Files.
+    Folder, File, Tab, CloseTab, Edit, Save, Cancel, Raw, More, Hidden, Side, Commit
+    // Diffs.
+    Change, Rev, Local
+    Grep, Case, Regex, Hit
+    Job, Stop, Again, Purge
+    Source, Errors, FindLogs
+    Skill, SkillMark, SkillCheck, SkillSync, SkillSet
+    Pad, PadFile, PadUp
+    McpTest, McpOn, McpExport
+    Context, Render
+    Collection, Schema
+    Script, Doc
+    CopyText, Close, Confirm
+}
+
+pub enum Msg {
+    Go { page: Page }
+    Do { act: Act, key: str }
+    Type { f: F, text: str }
+    Pick { slot: Slot, event: hero.PickerEvent }
+    Command { event: hero.PickerEvent }
+    Open { ask: Ask, key: str }
+    A { text: str }
+    B { text: str }
+    C { text: str }
+    Notes { change: ui.FieldChange }
+    Text { change: ui.FieldChange }
+    Dismiss { key: str }
+    Url { url: str }
+    Tick
+}
+
+/// A file that is open: to read, or to write when `edit` is there.
+pub struct Tab {
+    pub kind: workbench.file.FileRootKind
+    /// Of the repository or of the scratchpad; empty for the code folder.
+    pub name: str
+    pub path: str
+    /// .None: it is not text, and `why` says so.
+    pub text: Option<str> = .None
+    pub why: str = ""
+    pub code: Vec<CodeLine> = []
+    pub paper: Vec<Block> = []
+    pub edit: Option<CodeState> = .None
+    pub raw: bool = false
+    pub lines: u64 = LINES
+    /// The first line that is shown: a hit of a search is not on top of a long file.
+    pub first: u64 = 0
+    pub mark: u64 = 0
+    pub wrong: Vec<workbench.oschema.SchemaDiagnostic> = []
+}
+
+pub const LINES: u64 = 600
+
+pub fn Tab.unsaved(x: Tab) -> bool { if x.edit is .Some(e) { x.text is .Some(t) && e.value() != t } else { false } }
+
+pub struct Dialog {
+    pub ask: Ask
+    pub key: str = ""
+    pub a: str = ""
+    pub b: str = ""
+    pub c: str = ""
+    pub notes: hero.TextAreaState = hero.TextAreaState.new("")
+    pub error: str = ""
+}
+
+/// Work on several repositories that hero_proc does now.
+pub struct Batch { pub word: str, pub sids: Vec<str>, pub done: u64 = 0, pub failed: u64 = 0, pub skipped: u64 = 0 }
+
+pub struct State {
+    pub theme: hero.theme.Theme
+    pub service: str
+    pub socket: str = ""
+    pub router: rpcbin.Peer = rpcbin.Peer { service: "", path: "", session: [] }
+    pub at: rpcbin.Peer = rpcbin.Peer { service: "", path: "", session: [] }
+    pub prefs: str = ""
+    /// Why the service cannot be used. Empty: it can.
+    pub offline: str = ""
+    pub now: i64 = 0
+    /// How many seconds the clock on the wall is ahead of UTC.
+    pub zone: i64 = 0
+    pub ticking: bool = false
+    /// Milliseconds between two looks at what runs. 0: only when asked.
+    pub every: i64 = 3000
+    pub ticks: u64 = 0
+    pub page: Page = .Today
+    pub back: Vec<Page> = []
+    pub forward: Vec<Page> = []
+    pub fields: Vec<str> = []
+    pub picks: Vec<hero.PickerState> = []
+    pub stats: Option<workbench.system.SystemStats> = .None
+    pub stats_open: bool = false
+    pub cpu: Vec<f64> = []
+    pub memory: Vec<f64> = []
+
+    pub activity: Option<workbench.git.GitActivity> = .None
+    pub root: str = ""
+    pub repos: Vec<workbench.code.RepoStatus> = []
+    /// How many repositories the lists to choose from have.
+    pub known: u64 = 0
+    pub forge: bool = false
+    pub remote: Vec<workbench.code.RepoStatus> = []
+    pub marked: Set<str> = Set.new()
+    pub changed_only: bool = false
+    pub row: str = ""
+    /// The repository whose branches are shown.
+    pub branches_of: str = ""
+    pub branches: Vec<workbench.git.GitBranch> = []
+    pub batch: Option<Batch> = .None
+
+    pub folders: Map<str, Vec<workbench.file.FileEntry>> = Map.new()
+    pub hidden: bool = false
+    pub side: bool = true
+    pub tabs: Vec<Tab> = []
+    pub tab: u64 = 0
+    pub status: Option<workbench.git.GitStatus> = .None
+    pub log: Vec<workbench.git.GitCommit> = []
+
+    pub changes: Vec<workbench.git.GitChange> = []
+    pub change: str = ""
+    pub diff: Option<workbench.git.GitFileDiff> = .None
+
+    pub case: bool = false
+    pub regex: bool = false
+    pub hits: Option<workbench.file.FileGrepResult> = .None
+    pub took: u64 = 0
+
+    pub jobs: Vec<workbench.job.Job> = []
+    pub job: str = ""
+    pub said: Vec<str> = []
+    pub ran: str = ""
+
+    pub sources: Vec<str> = []
+    pub source: str = ""
+    pub errors: bool = false
+    pub logs: Vec<workbench.logs.LogEntry> = []
+
+    pub skills: Option<workbench.skills.SkillsListResult> = .None
+    pub skill: str = ""
+    pub picked_skills: Set<str> = Set.new()
+    pub sets: Vec<workbench.skills.SkillsSelection> = []
+    pub mcps: Vec<workbench.mcp.McpEntry> = []
+    pub tested: Map<str, workbench.mcp.McpTestResult> = Map.new()
+    pub contexts: Vec<workbench.context.Context> = []
+    pub context: str = ""
+    pub estimate: Option<workbench.context.ContextEstimateResult> = .None
+    pub rendered: str = ""
+    pub collections: Vec<workbench.collections.CollectionInfo> = []
+    pub collection: str = ""
+    pub elements: Vec<workbench.collections.CollectionElement> = []
+    pub pads: Vec<workbench.scratchpad.ScratchpadEntry> = []
+    pub pad: str = ""
+    pub pad_at: str = ""
+    pub pad_files: Vec<workbench.scratchpad.ScratchpadTreeEntry> = []
+    pub dav: Vec<workbench.dav.DavResource> = []
+    pub conflicts: Vec<workbench.collections.CollectionConflict> = []
+    pub schemas: Option<workbench.oschema.SchemaScanSummary> = .None
+    pub domain: str = ""
+    pub symbols: Option<workbench.oschema.SchemaScopeResult> = .None
+    pub engines: Option<workbench.system.EngineInfoResponse> = .None
+    pub doc: u64 = 0
+
+    /// The file that is open on a page that is not the IDE.
+    pub view: Option<Tab> = .None
+    pub dialog: Option<Dialog> = .None
+    pub layer: hero.OverlayState = hero.OverlayState {}
+    pub palette: hero.PickerState
+    pub notices: Vec<hero.Toast> = []
+    pub notice: u64 = 0
+}
+
+pub const NOBODY: str = "-"
+
+pub fn choice(key: str, label: str) -> hero.Item { hero.Item { key: key.clone(), label: label.clone() } }
+
+/// A list of which one is always picked.
+pub fn choose(move items: Vec<hero.Item>, key: str) -> hero.PickerState {
+    let p = hero.PickerState.new(move items)
+    let keys: Vec<str> = [if key == "" { NOBODY.clone() } else { key.clone() }]
+    p.data.selected = hero.core.SelectedKeys.from_keys(keys.view_of(), .Single)
+    p.data.required = true
+    move p
+}
+
+pub fn State.picked(s: State, slot: Slot) -> str {
+    let keys = s.picks[at(slot)].data.selected.items()
+    if keys.len() == 0 || keys[0] == NOBODY { "" } else { keys[0].clone() }
+}
+
+pub fn State.field(s: State, f: F) -> str { s.fields[f_at(f)].clone() }
+
+pub fn State.new(service: str, dark: bool) -> State {
+    let picks: Vec<hero.PickerState> = []
+    for _ in 0..SLOTS { picks.push(hero.PickerState.new([])) }
+    let s = State { theme: github(dark), service: service.clone(), palette: hero.PickerState.new([]), picks: move picks }
+    for _ in 0..FIELDS { s.fields.push("") }
+    s.picks[at(.Shown)] = choose([choice("visible", "Visible"), choice("hidden", "Hidden"), choice("all", "All")], "visible")
+    s.picks[at(.JobStatus)] = choose([choice(NOBODY, "All statuses"), choice("running", "Running"), choice("pending", "Pending"), choice("failed", "Failed"), choice("succeeded", "Succeeded"), choice("cancelled", "Cancelled")], "")
+    s.picks[at(.LogLevel)] = choose([choice(NOBODY, "Any level"), choice("1", "Up to info"), choice("2", "Up to notice"), choice("3", "Up to warning"), choice("5", "Up to error")], "")
+    s.picks[at(.LogSpan)] = choose([choice("today", "Today"), choice("day", "Last 24 hours"), choice("week", "Last 7 days"), choice(NOBODY, "All time")], "day")
+    s.picks[at(.DavKind)] = choose([choice("scratch", "Scratchpads"), choice("repos", "Repositories"), choice("collections", "Collections")], "repos")
+    s.picks[at(.Engine)] = choose([choice("bash", "bash"), choice("python3", "python3"), choice("node", "node"), choice("bun", "bun"), choice("nu", "nushell")], "bash")
+    move s
+}
+
+/// The repositories that the filters let through.
+pub fn State.shown_repos(s: State) -> Vec<workbench.code.RepoStatus> {
+    let q = s.field(.Repos).trim().lower()
+    let which = s.picked(.Shown)
+    let out: Vec<workbench.code.RepoStatus> = []
+    for r in (if s.forge { s.remote } else { s.repos }) {
+        if !s.forge && ((which == "visible" && r.hidden) || (which == "hidden" && !r.hidden)) { continue }
+        if !s.forge && s.changed_only && r.dirty == 0 && r.ahead == 0 { continue }
+        if q != "" && !r.name.lower().contains(q) && !r.full_name.lower().contains(q) && !r.branch.lower().contains(q) && !r.tags.any({ x => x.lower().contains(q) }) { continue }
+        out.push(r.clone())
+    }
+    out
+}
+
+pub fn State.shown_jobs(s: State) -> Vec<workbench.job.Job> {
+    let q = s.field(.Jobs).trim().lower()
+    let st = s.picked(.JobStatus)
+    [j.clone() for j in s.jobs if (st == "" || (j.status ?? "") == st) && (q == "" || (j.name ?? "").lower().contains(q) || (j.sid ?? "").contains(q) || (j.tags ?? []).any({ x => x.lower().contains(q) }))]
+}
+
+pub fn State.shown_skills(s: State) -> Vec<workbench.skills.SkillEntry> {
+    let .Some(all) = s.skills else { return [] }
+    let q = s.field(.Skills).trim().lower()
+    let (tag, tech, place) = (s.picked(.SkillTag), s.picked(.SkillTech), s.picked(.SkillFrom))
+    [x.clone() for x in all.skills if (tag == "" || x.tags.contains(tag)) && (tech == "" || x.technology.contains(tech)) && (place == "" || x.collection == place) && (q == "" || x.name.lower().contains(q) || x.description.lower().contains(q))]
+}
+
+pub fn status_word(p: Page) -> str { for x in pages() { if x.0 == p { return x.1.clone() } }; "" }

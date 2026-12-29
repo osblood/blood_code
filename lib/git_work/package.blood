@@ -1,0 +1,9 @@
+/// `git_work`: a working copy as a program with a window needs it. Looking is done here, without `git`;
+/// what changes something is done by `git` itself.
+Package {
+    name: "git_work"
+    deps: [
+        Dep { name: "code_tree" },
+        Dep { name: "git", source: .Blood, caps: [.Env, .Fs] },
+    ]
+}

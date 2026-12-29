@@ -1,0 +1,111 @@
+namespace schema_read
+
+pub enum Shape { Object, Choice, Alias, Method }
+
+pub struct Part { pub name: str, pub ty: str, pub optional: bool, pub indexed: bool, pub doc: str }
+
+pub struct Symbol {
+    pub name: str,
+    pub shape: Shape,
+    pub file: str,
+    pub line: u64,
+    pub signature: str,
+    pub doc: str,
+    pub stored: bool,
+    pub parts: Vec<Part>,
+}
+
+pub struct Outline {
+    pub domain: str,
+    pub files: Vec<str>,
+    pub symbols: Vec<Symbol>,
+    pub wrong: Vec<Wrong>,
+    pub types: u64,
+    pub services: u64,
+    pub methods: u64,
+}
+
+/// A type as it is written in a schema.
+pub fn written(s: Schema, ty: u64) -> str {
+    match s.nodes[ty] {
+        Ty.Prim { name } => name.clone(),
+        Ty.Named { name } => name.clone(),
+        Ty.List { of } => "[${written(s, of)}]",
+        Ty.Dict { of } => "{str: ${written(s, of)}}",
+        Ty.Tuple { of } => "(${std.text.join([written(s, x) for x in of], ", ")})",
+        Ty.Union { of } => std.text.join([written(s, x) for x in of], " | "),
+        Ty.Object { fields } => "{ ${std.text.join([f.name.clone() for f in fields], ", ")} }",
+        _ => "\"…\"",
+    }
+}
+
+priv fn doc_of(doc: Vec<str>) -> str { std.text.join([d.trim().clone() for d in doc], "\n") }
+
+/// Reads the domain that `file` is in: all files of its folder, where `text` stands for what is on disk of this one.
+/// With `alone` only this file is read, and types that it does not have are no error.
+pub fn outline(file: str, text: Option<str>, alone: bool) -> Outline needs { std.sys.Fs } {
+    let dir = std.path.parent(file) ?? "/"
+    let name = std.path.file_name(dir) ?? "main"
+    let files: Vec<str> = [file.clone()]
+    if !alone {
+        files = ["$dir/${e.name}" for e in std.sys.Fs.list(dir) ?? [] if e.name.ends_with(".oschema")]
+        files.sort()
+    }
+    let s = Schema { service: "" }
+    let d = Domain { name: name.clone(), dir: dir.clone() }
+    let out = Outline { domain: name.clone(), files: files.clone(), symbols: [], wrong: [], types: 0, services: 0, methods: 0 }
+    for f in files {
+        let body = if f == file && text is .Some(t) { t.clone() } else { std.sys.Fs.read_text(f) ?? "" }
+        match try parse(mut s, mut d, f, body) { .Ok(_) => (), .Err(w) => out.wrong.push(w.clone()) }
+    }
+    // With a file that cannot be read, types are missing that are not wrong.
+    if !alone && out.wrong.len() == 0 {
+        let whole = with_imports(mut s, move d, std.path.parent(dir) ?? "/") catch { w => { out.wrong.push(w.clone()); Domain { name: "" } } }
+        if whole.name != "" { match try check(s, whole) { .Ok(_) => (), .Err(w) => out.wrong.push(w.clone()) } }
+        d = move whole
+    }
+    let of: Vec<str> = []
+    for def in d.defs {
+        if def.origin != "" || def.made { continue }
+        out.types += 1
+        let parts: Vec<Part> = []
+        let shape: Shape = .Alias
+        if s.nodes[def.ty] is Ty.Object { fields } {
+            shape = .Object
+            for f in fields { parts.push(Part { name: f.name.clone(), ty: written(s, f.ty), optional: f.optional, indexed: f.index || f.search, doc: doc_of(f.doc) }) }
+        } else if s.words(def.ty) is .Some(_) { shape = .Choice }
+        let more = if s.words(def.ty) is .Some(w) { std.text.join(w, " | ") } else { written(s, def.ty) }
+        out.symbols.push(Symbol { name: def.name.clone(), shape, file: def.file.clone(), line: def.line, signature: "${def.name} = $more", doc: doc_of(def.doc), stored: def.root, parts })
+    }
+    for m in d.methods {
+        if m.made { continue }
+        out.methods += 1
+        if !of.contains(m.of) { of.push(m.of.clone()) }
+        let takes = std.text.join(["${p.name}${if p.optional { "?" } else { "" }}: ${written(s, p.ty)}" for p in m.params], ", ")
+        let gives = if m.result is .Some(r) { " -> ${written(s, r)}" } else { "" }
+        out.symbols.push(Symbol { name: m.name.clone(), shape: .Method, file: m.file.clone(), line: m.line, signature: "${m.name}($takes)$gives", doc: doc_of(m.doc), stored: false, parts: [] })
+    }
+    out.services = of.len()
+    out
+}
+
+/// The domain with the types it takes from its neighbours, which are read as far as they are needed.
+priv fn with_imports(mut s: Schema, move d: Domain, up: str) -> Domain needs { std.sys.Fs } fails { Wrong } {
+    s.domains = [move d]
+    let k: u64 = 0
+    while k < s.domains.len() {
+        for m in s.domains[k].imports.clone() {
+            if s.domain(m.domain) is .Some(_) { continue }
+            let more = Domain { name: m.domain.clone(), dir: "$up/${m.domain}" }
+            for e in std.sys.Fs.list("$up/${m.domain}") ?? [] {
+                if e.name.ends_with(".oschema") { parse(mut s, mut more, "$up/${m.domain}/${e.name}", std.sys.Fs.read_text("$up/${m.domain}/${e.name}") ?? "")? }
+            }
+            s.domains.push(more)
+        }
+        k += 1
+    }
+    let done: Vec<bool> = [false for _ in 0..s.domains.len()]
+    let busy: Vec<u64> = []
+    bring_in(mut s, 0, mut done, mut busy)?
+    s.domains[0].clone()
+}

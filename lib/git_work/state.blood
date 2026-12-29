@@ -1,0 +1,139 @@
+/// The state of a working copy. Ported from `hero_system_sal_lib_git::status`.
+namespace git_work
+
+pub struct Trouble { pub text: str }
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Modified, Added, Deleted, Renamed, TypeChanged, Untracked, Conflict }
+
+pub struct Change {
+    pub path: str,
+    pub kind: Kind,
+    /// It is in the index already.
+    pub staged: bool = false,
+}
+
+pub struct State {
+    /// Empty when no branch is checked out.
+    pub branch: str,
+    pub head: str,
+    /// `origin/development`; empty when the branch follows nothing.
+    pub upstream: str,
+    pub ahead: u64 = 0,
+    pub behind: u64 = 0,
+    pub changes: Vec<Change> = [],
+}
+
+priv fn open(path: str) -> git.Repo needs { std.sys.Fs } fails { Trouble } {
+    git.open(path) catch { _ => fail Trouble { text: "$path is not a working copy of git" } }
+}
+
+/// The value of `key` in `[section]` of a git config.
+priv fn setting(config: str, section: str, key: str) -> str {
+    let here = false
+    let out = ""
+    for line in config.lines() {
+        let t = line.trim()
+        if t.starts_with("[") { here = t == "[$section]"; continue }
+        if !here { continue }
+        if (try std.text.split_once(t, "=")).ok() is .Some(p) { if std.text.ascii_lower_str(p.before.trim()) == key { out = p.after.trim() } }
+    }
+    out
+}
+
+priv fn config(repo: git.Repo) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("${repo.common_dir}/config") ?? "" }
+
+/// Where `origin` is, or nothing.
+pub fn origin(path: str) -> str needs { std.sys.Fs } {
+    let repo = git.open(path) ?? return ""
+    setting(config(repo), "remote \"origin\"", "url")
+}
+
+/// `org/repo` of a remote, whether it is written for https or for ssh.
+pub fn full_name(url: str) -> str {
+    let u = url.trim().clone()
+    while u.ends_with("/") { u = u[0..u.len() - 1].clone() }
+    if u.ends_with(".git") { u = u[0..u.len() - 4].clone() }
+    let parts = std.text.replace(u, ":", "/").split("/")
+    if parts.len() < 2 { return "" }
+    let org = parts[parts.len() - 2].clone()
+    if org == "" { "" } else { "$org/${parts[parts.len() - 1]}" }
+}
+
+/// The ref that `branch` follows, `refs/remotes/origin/x`. Without a setting it is the one of the same name, when there is one.
+priv fn followed(repo: git.Repo, branch: str) -> str needs { std.sys.Fs } {
+    let c = config(repo)
+    let remote = setting(c, "branch \"$branch\"", "remote")
+    let merge = setting(c, "branch \"$branch\"", "merge")
+    if remote != "" && merge.starts_with("refs/heads/") { "refs/remotes/$remote/${merge[11..]}" } else { "refs/remotes/origin/$branch" }
+}
+
+/// How many commits only `a` has, and how many only `b` has.
+priv fn apart(mut store: git.object.Store, a: git.Oid, b: git.Oid) -> (u64, u64) needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    if a == b { return (0, 0) }
+    (only(mut store, a, b)?, only(mut store, b, a)?)
+}
+
+priv fn only(mut store: git.object.Store, a: git.Oid, b: git.Oid) -> u64 needs { std.sys.Fs } fails { git.Error, std.sys.IoError } {
+    let w = git.rev.Walk.new(git.rev.WalkOptions.default())
+    w.push(a)
+    w.hide(b)
+    w.walk(mut store)?.len()
+}
+
+priv fn kind_of(e: git.status.Entry) -> Kind {
+    if !(e.conflict is .None) { return .Conflict }
+    match e.worktree {
+        .Untracked => return .Untracked,
+        .Deleted => return .Deleted,
+        .TypeChanged => return .TypeChanged,
+        .Modified | .Added => if !(e.index is .Added) { return .Modified },
+        _ => (),
+    }
+    match e.index { .Added => .Added, .Deleted => .Deleted, .TypeChanged => .TypeChanged, _ => .Modified }
+}
+
+pub fn changes(path: str, rules: Vec<str>) -> Vec<Change> needs { std.sys.Fs } fails { Trouble } {
+    let repo = open(path)?
+    let found = git.status.status(repo, git.status.Options.default()) catch { _ => fail Trouble { text: "the state of $path cannot be read" } }
+    let out = [Change { path: e.path.clone(), kind: kind_of(e), staged: e.worktree is .Unchanged && e.conflict is .None } for e in found]
+    if rules.len() > 0 { out.retain { c => !(c.kind is .Untracked) || !rules.any({ r => ignores(r, c.path) }) } }
+    out.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
+    out
+}
+
+/// Everything about the working copy at `path`.
+/// What changed inside a submodule is not seen: `git status` would show the submodule as changed.
+pub fn state(path: str, rules: Vec<str>) -> State needs { std.sys.Fs } fails { Trouble } {
+    let repo = open(path)?
+    let branch = (git.refs.head_branch(repo) ?? .None) ?? ""
+    let head = git.refs.resolve_head(repo) ?? .None
+    let s = State { branch: branch.clone(), head: if head is .Some(h) { h.to_hex() } else { "" }, upstream: "", changes: changes(path, rules)? }
+    if branch == "" { return s }
+    let .Some(h) = head else { return s }
+    let name = followed(repo, branch)
+    let there = git.refs.resolve_ref(repo, name) ?? return s
+    s.upstream = name[13..].clone()
+    let store = git.object.Store.open(repo) ?? return s
+    let (ahead, behind) = apart(mut store, h, there) ?? (0, 0)
+    s.ahead = ahead
+    s.behind = behind
+    s
+}
+
+pub struct Branch {
+    pub name: str,
+    pub remote: bool,
+    pub current: bool = false,
+    pub head: str,
+}
+
+/// The branches here, and those that the remotes had when we last looked.
+pub fn branches(path: str) -> Vec<Branch> needs { std.sys.Fs } fails { Trouble } {
+    let repo = open(path)?
+    let now = (git.refs.head_branch(repo) ?? .None) ?? ""
+    let out: Vec<Branch> = []
+    for r in git.refs.list_refs(repo, "refs/heads/") ?? [] { if r.target is .Direct(oid) { let name = r.name[11..].clone(); out.push(Branch { current: name == now, name, remote: false, head: oid.to_hex() }) } }
+    for r in git.refs.list_refs(repo, "refs/remotes/") ?? [] { if r.target is .Direct(oid) { out.push(Branch { name: r.name[13..].clone(), remote: true, head: oid.to_hex() }) } }
+    out
+}

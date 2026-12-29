@@ -1,0 +1,64 @@
+# hero_code.job — hero_code-tagged jobs on hero_proc
+
+Job = {
+  id?:          u64    # always None for hero_code jobs
+  sid?:         str    # canonical job id
+  name?:        str
+  status?:      str    # hero_proc status: pending|running|succeeded|failed|cancelled
+  engine?:      str    # bash|sh|bun|node|nodejs|exec|ai|mcp
+  started_at?:  otime  # ?=queued
+  finished_at?: otime  # ?=running
+  error?:       str
+  script?:      str
+  tags?:        [str]  # always includes "hero_code"
+}
+
+JobListRequest = {
+  limit?:  u32  # ?=all (no silent cap)
+  status?: str  # ?/""=any
+  offset?: u32  # ?=0 (newest first)
+}
+
+JobLogsRequest = {
+  job_id: str
+  limit?: u32  # tail N lines; ?=200
+}
+
+# Supply exactly one of inline_source or script_path.
+JobSubmitRequest = {
+  engine:         str         # bash|sh|bun|node|nodejs|exec|ai|mcp
+  inline_source?: str
+  script_path?:   str
+  working_dir?:   str         # ?/""/"."=code root of the caller's vault
+  timeout_ms?:    u64         # ms; ?=1800000 for "ai", 30000 otherwise
+  env_vars?:      {str: str}
+  notify?:        bool        # true=a person started it from an app: tell them when it ends; ?=false (tools, tests, internal)
+}
+
+JobPurgeRequest = {
+  age_secs?: u64   # s; older than this; ?=any age
+  status?:   str   # ?/""="succeeded"
+  dry_run?:  bool  # true=count what would be deleted, delete nothing
+}
+
+service JobService {
+  version:     "0.2.0"
+  description: "Hero Code job domain — hero_proc job delegation"
+
+  # ── observe ────────────────────────────────────────────────────────────────
+  list(input: JobListRequest) -> [Job] # newest first; total in system.stats
+  get(id: str)                -> Job   # hero_code jobs only
+  logs(input: JobLogsRequest) -> [str] # "[stdout] ..." / "[stderr] ..."; hero_code jobs only
+
+  # Arbitrary unsandboxed code execution as server user; ai engine gets 1 auto-retry.
+  submit(input: JobSubmitRequest) -> str # returns sid
+  watch(sid: str) @sse(emits = ["job.changed"], filter = "sid", endpoint = "/api/job/events")
+
+  # ── control ────────────────────────────────────────────────────────────────
+  cancel(id: str) -> Job # hero_code jobs only
+
+  # ── destroy ────────────────────────────────────────────────────────────────
+  purge(input: JobPurgeRequest) -> u32 # incl. archived
+  delete(ids: [str])            -> u32 # skips non-hero_code sids
+  clear()                       -> u32 # DESTRUCTIVE: cancels & wipes all hero_code jobs + logs
+}

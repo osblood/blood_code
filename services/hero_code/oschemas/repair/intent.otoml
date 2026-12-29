@@ -1,0 +1,161 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "repair"
+summary = "Throwaway git worktree in which an AI agent fixes one bug"
+source_hash = "sha256:33fcbd000bc12925d2befe12f51e4d809ca409c67fc30688265f1c27e47fd1a4"
+
+purposes = [
+  "open a throwaway worktree so an agent can fix this bug",
+  "give the repair agent a key so it can start editing",
+  "park the repair workspace while I take a break",
+  "close the repair worktree once the fix is committed",
+  "a bug came in and I need a repair worktree to try a fix in",
+  "can I take back a repair workspace someone else parked",
+  "which repair worktree still has an agent running",
+  "the agent key for my repair workspace expired in the middle of the fix",
+  "my repair worktree has uncommitted changes so it will not close",
+  "the agent stopped editing and the repair job still shows as running",
+  "I want the diff of everything changed in the repair worktree",
+  "I need a fresh key for the repair workspace before the deadline",
+  "the AI should fix the bug in a repair worktree so my checkout stays untouched",
+  "my colleague is repairing the bug and I want to see the changes in the repair worktree",
+  "rotate the repair key, old agent is dead",
+  "revoke the agent key, job is done",
+  "open a repair worktree on main at commit 4f2a9c1 for case 8812",
+  "grant a claude agent on the repair workspace until 18:00",
+  "CI: open a repair worktree and grant an agent key for the failing test",
+  "script needs to stop the repair agent job and drop its key",
+]
+
+[[method]]
+name    = "open"
+summary = "Local op"
+purposes = [
+  "how do I start a throwaway checkout for an agent to repair a bug",
+  "new bug report just arrived and I need a scratch checkout to try a fix",
+  "I want a disposable copy of the repo where the AI can fix the bug",
+  "spin up a throwaway checkout on main at commit 4f2a9c1 for this bug",
+]
+
+[[method]]
+name    = "get"
+summary = "Workspace key"
+purposes = [
+  "show me the repair workspace details for this key",
+  "what state is my repair workspace in right now",
+  "I lost track of which worktree path my repair workspace is using",
+  "which folders can the agent touch in this repair workspace",
+  "fetch the repair workspace with key 9f2c for case 8812",
+]
+
+[[method]]
+name    = "renew"
+summary = "Local op, current owner"
+purposes = [
+  "my repair workspace key runs out in ten minutes, give me another one",
+  "can I extend the repair workspace before the key expires",
+  "start a new session on the repair workspace and invalidate the previous agent keys",
+  "extend the repair workspace lease past the hour so the agent can keep going",
+  "the repair workspace key expired and I need a replacement issued to me",
+]
+
+[[method]]
+name    = "park"
+summary = "Workspace key"
+purposes = [
+  "freeze the repair worktree while I am on holiday and kill every key",
+  "going into a meeting, lock the repair worktree and pull all keys",
+  "put the repair workspace on hold and take away all the agent keys",
+  "keep the repair worktree on disk but lock everyone out until I return",
+  "suspend work on case 8812 and lock the repair worktree until I come back",
+]
+
+[[method]]
+name    = "takeover"
+summary = "Local op"
+purposes = [
+  "take over the parked repair worktree and give me a new key",
+  "can I claim a repair workspace someone else left parked",
+  "the previous owner is gone and the repair worktree is stuck parked",
+  "I want to take ownership of this repair worktree and start a new session",
+  "my teammate quit mid-fix, I need to claim the repair worktree and get a fresh key",
+]
+
+[[method]]
+name    = "close"
+summary = "Workspace key (expired ok)"
+purposes = [
+  "tear down the repair worktree now that everything is committed",
+  "is it safe to remove the repair worktree yet",
+  "the repair worktree refuses to go away because there are pending edits",
+  "I want the throwaway worktree gone now that the fix is committed",
+  "remove the repair worktree for case 8812 after the fix is committed",
+]
+
+[[method]]
+name    = "diff"
+summary = "Workspace key"
+purposes = [
+  "let me see the patch the agent produced for the file it edited",
+  "what changed in the repair worktree compared to the base commit",
+  "I cannot tell which files the repair agent actually touched",
+  "the agent changed a file and I need the patch before merging",
+  "compare the repair worktree file against the base commit and show me the changes",
+]
+
+[[method]]
+name    = "grant"
+summary = "Workspace key"
+purposes = [
+  "issue a key to a codex agent so it can work in the repair worktree",
+  "the AI needs credentials to edit the repair worktree, hand it a key",
+  "give the repair agent a key that expires at 18:00",
+  "I want a claude agent working in this repair worktree",
+  "start a codex agent on repair workspace 44a1 with a deadline of 18:00",
+]
+
+[[method]]
+name    = "act"
+summary = "Agent key"
+purposes = [
+  "create a new file in the repair worktree with the fix",
+  "what does the agent see for lines 40 to 80 in the repair worktree",
+  "the agent tried to patch a file outside the allowed roots and got refused",
+  "I want the agent to commit its fix in the repair worktree",
+  "run the parser crate tests in the repair worktree",
+]
+
+[[method]]
+name    = "job"
+summary = "Agent key"
+purposes = [
+  "what is the repair agent doing right now",
+  "has the repair agent finished its edit yet",
+  "the repair agent went quiet and I want to know if it is still working",
+  "any progress from the repair agent on this bug",
+  "did the repair agent's last command finish or is it still running",
+]
+
+[[method]]
+name    = "stop"
+summary = "Agent key"
+purposes = [
+  "kill the repair agent and its key, I am done with this attempt",
+  "how do I cancel the running repair job and kill the agent key",
+  "the agent is stuck in a loop and I need it to quit",
+  "I want the repair agent job halted and its key gone",
+  "shut down the repair agent for attempt 77 in workspace 44a1",
+]
+
+[[method]]
+name    = "revoke"
+summary = "Local op"
+purposes = [
+  "the agent key leaked, kill it and stop whatever task it is running",
+  "can I kill an agent key without the agent cooperating",
+  "an old agent key is still valid after I rotated the workspace key",
+  "generation 3 of the agent key is stale, make it unusable",
+  "attempt 77 in workspace 44a1 has an old key that must stop working",
+]

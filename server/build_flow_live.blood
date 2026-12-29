@@ -1,0 +1,11 @@
+/// What the domain `build_flow` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.build_flow
+
+pub layer BuildFlowApi.Live: BuildFlowApi {
+    fn run_status(id: str) -> BuildStatus fails { rpcbin.Fault } { rpcbin.not_made("run_status")? }
+    fn run_list(input: BuildRunListRequest) -> std.Vec<BuildRunSummary> fails { rpcbin.Fault } { rpcbin.not_made("run_list")? }
+    fn run_logs(input: BuildLogsRequest) -> BuildLogs fails { rpcbin.Fault } { rpcbin.not_made("run_logs")? }
+    fn build(input: BuildRequest) -> str fails { rpcbin.Fault } { rpcbin.not_made("build")? }
+    fn session_sync(input: WorktreePushRequest) -> WorktreePushResult fails { rpcbin.Fault } { rpcbin.not_made("session_sync")? }
+    fn artifacts_install(input: BuildFetchRequest) -> std.Vec<FetchedArtifact> fails { rpcbin.Fault } { rpcbin.not_made("artifacts_install")? }
+}

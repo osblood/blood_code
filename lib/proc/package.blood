@@ -1,0 +1,9 @@
+/// `proc`: hero_proc from a program: the jobs and the logs of it, and jobs that are put in a named run.
+/// `jobs_api` and `logs_api` are written by `oschema gen` from the schemas of hero_proc.
+Package {
+    name: "proc"
+    deps: [
+        Dep { name: "rpcbin" },
+        Dep { name: "store", caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

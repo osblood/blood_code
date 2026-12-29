@@ -1,0 +1,272 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "mcp"
+summary = "Register and manage MCP servers, browse the router gateway, and save named endpoint selections"
+source_hash = "sha256:7f6e9434ea4aa0abfdb75941e4120306aa126deb40916ab3f4f835ed58ab5810"
+
+purposes = [
+  "register a new MCP server in the registry",
+  "show me every MCP server I have registered",
+  "delete the MCP server named postgres-tools",
+  "import my MCP servers from a backup file",
+  "how do I check whether an MCP server is reachable",
+  "can I save a named selection of router endpoints",
+  "which MCP endpoints does the router currently expose",
+  "my MCP server registry got wiped after an import",
+  "the router endpoint list looks stale and missing services",
+  "an MCP server I added never shows up in the list",
+  "I want a clean backup of all my MCP server settings",
+  "I need my saved endpoint selection restored",
+  "where do I manage the MCP servers my assistant can call",
+  "keep a named set of router endpoints I use often",
+  "mcp registry export, redacted only",
+  "update the mcp server entry, keep the old env",
+  "test the MCP server called filesystem-mcp",
+  "add the hero_router endpoint for the git domain to my selection",
+  "in CI, seed the MCP registry from the corpus directory",
+  "script that plans what applying the MCP corpus would change",
+]
+
+[[method]]
+name    = "mcp_selection_get"
+summary = "Load a single `McpSelection` by SmartID"
+purposes = [
+  "load my saved endpoint selection by its id",
+  "pull up the saved endpoint set I made last week",
+  "I have a selection id but nothing comes back when I look it up",
+  "need the full contents of a saved selection",
+  "fetch selection 7f3a2b and show me its entries",
+]
+
+[[method]]
+name    = "mcp_selection_set"
+summary = "Create or update a `McpSelection` (upsert)"
+purposes = [
+  "save this named selection of router endpoints",
+  "can I update the entries inside an existing selection",
+  "my selection keeps losing the entries I add to it",
+  "I want to store a new selection of MCP endpoints under a name",
+  "store selection hero-tools with the git and logs endpoints",
+]
+
+[[method]]
+name    = "mcp_selection_delete"
+summary = "Delete a `McpSelection` by SmartID"
+purposes = [
+  "delete the saved selection called hero-tools",
+  "is there a way to remove a selection I no longer need",
+  "an old endpoint selection is still showing up in my list",
+  "I want that obsolete selection gone from the store",
+  "get rid of the endpoint set I saved for staging",
+]
+
+[[method]]
+name    = "mcp_selection_list"
+summary = "Return an **array of strings, each a `McpSelection` SmartID (sid)**"
+purposes = [
+  "list the ids of all my saved endpoint selections",
+  "how many saved selections do I have",
+  "I only get ids back and no names for my selections",
+  "need a quick index of every saved selection",
+  "give me the selection ids for the whole store",
+]
+
+[[method]]
+name    = "mcp_selection_list_full"
+summary = "Return every `McpSelection` **fully hydrated** (the whole object each)"
+purposes = [
+  "show me every saved selection with all its endpoints",
+  "can I get all selections fully loaded in one go",
+  "the selection listing comes back without any entries filled in",
+  "I want the complete contents of all my saved selections",
+  "dump all saved selections with their names and endpoints",
+]
+
+[[method]]
+name    = "mcp_selection_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check whether a saved selection with that id exists",
+  "confirm the selection id from the alert still resolves",
+  "I keep getting errors saving to a selection id that may be gone",
+  "just need to know if a selection id is valid",
+  "verify selection 8ab3 exists before I use it",
+]
+
+[[method]]
+name    = "mcp_selection_find"
+summary = "Filter `McpSelection` rows by field value"
+purposes = [
+  "find selections whose name mentions git",
+  "which saved selections have the logs domain in them",
+  "searching my selections by name returns nothing",
+  "I want to narrow my saved selections down by name",
+  "narrow selections down to the ones named hero-tools",
+]
+
+[[method]]
+name    = "mcp_selection_page"
+summary = "One WINDOW of `McpSelection` SmartIDs"
+purposes = [
+  "give me the first page of saved selection ids",
+  "how do I walk through selections a hundred at a time",
+  "loading every selection id at once times out on my big store",
+  "I need a bounded window of selection ids",
+  "page through selection ids starting at offset 200",
+]
+
+[[method]]
+name    = "mcp_selection_page_full"
+summary = "One WINDOW of `McpSelection` rows, hydrated"
+purposes = [
+  "show me a page of saved selections with their endpoints",
+  "can I page through full selections instead of just ids",
+  "the full selection listing is too big to load in one call",
+  "I want one window of complete selections at a time",
+  "give me the next batch of saved endpoint sets with everything in them",
+]
+
+[[method]]
+name    = "list"
+summary = ""
+purposes = [
+  "which MCP servers are enabled in my registry",
+  "what MCP servers are registered right now",
+  "print the MCP registry so I can check the tags on each server",
+  "I want to see all the MCP servers I have set up",
+  "show the registry entries for filesystem-mcp and postgres-tools",
+]
+
+[[method]]
+name    = "add"
+summary = ""
+purposes = [
+  "register an MCP server that runs over HTTP at a URL",
+  "how do I register a stdio MCP server with a command",
+  "store a new MCP server definition with its command and args",
+  "I want to hook up another MCP server for my assistant",
+  "register filesystem-mcp running npx with its args",
+]
+
+[[method]]
+name    = "update"
+summary = 'None field or "" env/headers value keeps stored value'
+purposes = [
+  "fix the headers on an MCP server already in my registry",
+  "can I change just the environment variables of a registered server",
+  "my MCP server still uses the old command after I changed it",
+  "I want to fix the settings on a server already in the registry",
+  "change the postgres-tools entry to point at the new host",
+]
+
+[[method]]
+name    = "delete"
+summary = ""
+purposes = [
+  "unregister the MCP server my assistant no longer needs",
+  "is there a way to unregister an MCP server",
+  "a server I removed is still listed in the registry",
+  "I want that broken MCP server out of my registry",
+  "remove filesystem-mcp from the registry",
+]
+
+[[method]]
+name    = "export"
+summary = "Redacted"
+purposes = [
+  "give me a copy of the registry I can paste into a ticket",
+  "can I get a redacted copy of the registry",
+  "why are the secrets blank in the registry copy I downloaded",
+  "share the server registry with my teammate without exposing tokens",
+  "give me the registry with passwords hidden",
+]
+
+[[method]]
+name    = "export_full"
+summary = "SENSITIVE: unredacted backup for import"
+purposes = [
+  "export the full registry with all secrets included",
+  "back up the MCP registry with every token still readable",
+  "I need the raw registry dump so nothing is hidden",
+  "save the entire MCP registry with credentials visible for migration",
+  "dump the whole registry including headers for postgres-tools",
+]
+
+[[method]]
+name    = "import"
+summary = "Merge=false wipes existing registry first"
+purposes = [
+  "load a saved server file into my registry",
+  "can I merge a server list into my existing registry",
+  "my registry only has the servers from the file I loaded",
+  "restore my MCP registry from a backup file",
+  "bring in a server list and overwrite what is there",
+]
+
+[[method]]
+name    = "test"
+summary = "Outbound probe"
+purposes = [
+  "ping the MCP server at that URL and tell me what happens",
+  "is my registered MCP server actually reachable",
+  "the MCP server keeps failing when my assistant calls it",
+  "my assistant gets a connection error from one MCP server",
+  "probe filesystem-mcp and tell me the HTTP status",
+]
+
+[[method]]
+name    = "test_entry"
+summary = "Outbound probe"
+purposes = [
+  "test these server settings before I save them",
+  "can I check a server config without registering it",
+  "the new server config looks wrong but I have not saved it yet",
+  "I want to verify a command and args pair before adding it",
+  "probe this draft entry with command npx and args -y",
+]
+
+[[method]]
+name    = "endpoints"
+summary = "Live from hero_router"
+purposes = [
+  "what can my assistant reach through the router gateway",
+  "I need the URL for the git service on the gateway",
+  "the endpoint listing is empty even though the router is up",
+  "I want to see every endpoint available through the gateway",
+  "which domains does the git gateway expose",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "run the corpus load again and it should be safe to repeat",
+  "how do I load a corpus of servers into the registry",
+  "a malformed record in the corpus was skipped and the rest loaded",
+  "I want the corpus records loaded into the registry",
+  "populate the registry from the corpus folder on disk",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "only touch the records that changed since the last run",
+  "can I converge the registry on the corpus directory",
+  "will the corpus sync touch servers I made in the app",
+  "I want the registry to match the corpus exactly",
+  "sync the registry to the corpus at /data/mcp and drop what it no longer has",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "show what applying the corpus would change",
+  "can I preview the corpus diff before writing anything",
+  "which servers would disappear if I synced to this corpus",
+  "need a dry run of the corpus sync first",
+  "before I sync, show me what would be added or dropped",
+]

@@ -1,0 +1,9 @@
+# hero_code.publish — RPCs (/api/publish/rpc on rpc.sock)
+
+service PublishService {
+  version:     "0.1.0"
+  description: "Inspect a Foundry directory/book/HTML folder (with optional Hero AI tagging), expose it read-only via hero_foundry WebSync, and announce it on hero_aggregator."
+
+  publish_inspect(req: PublishInspectReq)         -> PublishDraft     @readonly # inspects directory metadata and optionally drafts 6-axis ontology tags via Hero AI
+  publish_expose_and_announce(req: PublishRunReq) -> PublishRunResult           # exposes path read-only in hero_foundry WebSync and announces it on hero_aggregator
+}

@@ -1,0 +1,65 @@
+/// Ported from the skills of `hero_code_server`.
+namespace skill_book
+
+pub struct Skill {
+    pub name: str,
+    pub description: str,
+    /// The folders between the collection and the skill.
+    pub category: str,
+    pub tags: Vec<str>,
+    pub technology: Vec<str>,
+    pub purposes: Vec<str>,
+    /// Of the Markdown.
+    pub path: str,
+    pub collection: str,
+}
+
+pub struct Trouble { pub text: str }
+
+/// The tags that `lab skills check` knows.
+pub fn known_tags() -> Vec<str> { ["core", "storage", "ai", "network", "ui", "tool", "web", "testing", "build", "agent", "security", "docs", "config", "git", "data", "infra", "ops", "hflow"] }
+
+priv fn texts(v: toml.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if v.get_array(key) is .Some(items) { for i in items { if i is .Str { v: text } { out.push(text.clone()) } } }
+    out
+}
+
+priv const DEPTH: u64 = 6
+
+/// Every skill in a collection.
+pub fn read(root: str, collection: str) -> Vec<Skill> needs { std.sys.Fs } {
+    let out: Vec<Skill> = []
+    read_in(root, root, collection, DEPTH, mut out)
+    out
+}
+
+priv fn read_in(root: str, dir: str, collection: str, depth: u64, mut out: Vec<Skill>) needs { std.sys.Fs } {
+    if depth == 0 { return }
+    let entries = std.sys.Fs.list(dir) ?? return
+    for e in entries {
+        if code_tree.is_hidden(e.name) || code_tree.is_skipped(e.name) { continue }
+        let full = "$dir/${e.name}"
+        if e.kind is .Dir { read_in(root, full, collection, depth - 1, mut out); continue }
+        if !e.name.ends_with(".toml") { continue }
+        let name = e.name[0..e.name.len() - 5].clone()
+        let md = "$dir/$name.md"
+        if name == "readme" || !(std.sys.Fs.exists(md) ?? false) { continue }
+        let v = toml.parse(std.sys.Fs.read_text(full) ?? "") ?? continue
+        // A skill has a folder of its own, which is not part of the category.
+        let up = if (std.path.file_name(dir) ?? "") == name { (std.path.parent(dir) ?? root).clone() } else { dir.clone() }
+        out.push(Skill {
+            name, description: v.get_str("description") ?? "", category: if up.len() > root.len() + 1 { up[root.len() + 1..].clone() } else { "" },
+            tags: texts(v, "tags"), technology: texts(v, "technology"), purposes: texts(v, "purposes"), path: md, collection: collection.clone(),
+        })
+    }
+}
+
+/// Writes the tags of a skill, and leaves the rest of its TOML as it is.
+pub fn tag(s: Skill, tags: Vec<str>) needs { std.sys.Fs } fails { Trouble } {
+    let file = "${s.path[0..s.path.len() - 3]}.toml"
+    let text = std.sys.Fs.read_text(file) catch { _ => fail Trouble { text: "$file cannot be read" } }
+    let value = "[${std.text.join([toml.format_toml_string(t) for t in tags], ", ")}]"
+    let now = toml.set_value(text, "tags", value) catch { _ => fail Trouble { text: "the tags in $file cannot be changed" } }
+    std.sys.Fs.write(file, std.bytes.of_str(now)) catch { _ => fail Trouble { text: "$file cannot be written" } }
+}

@@ -1,0 +1,31 @@
+# hero_repo.toml — blood_code
+
+name        = "blood_code"
+display     = "Blood Code"
+description = "The workbench of a Hero: repositories, files, changes, jobs and skills. The service hero_code, written in Blood."
+status      = "construction"
+forge_org   = "blood_code"
+forge_repo  = "blood_code"
+forge_repo_branch = "development"
+
+[[services]]
+name = "blood_code"
+# The code is in server/. This is the contract, that of hero_code with the domain git added.
+path = "services/hero_code"
+display = "Blood Code"
+description = "Repositories, files, changes, jobs, logs, skills and contexts: the methods of hero_code, from a program in Blood."
+version = "0.1.0"
+status = "construction"
+prefix = ""
+purpose = ["rpc"]
+implementation = "other"
+# It has one socket, rpc_bin.sock, and that is not declared: hero_router would take another name than
+# `rpc` as another service. Without one it takes the name of the repo.
+sockets = []
+dioxuswidgets = []
+dependencies = []
+
+[[services.binaries]]
+name = "blood_code"
+server_args = ["--server"]
+description = "The server (--server) and the standard commands."

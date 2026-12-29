@@ -1,0 +1,85 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "logs"
+summary = "Hero Code logs domain — read, count, and append shared log entries"
+source_hash = "sha256:797a1bed28e18bdec019ea26e3975b9374455fb070a7b542ddd66bd19f3dd31d"
+
+purposes = [
+  "append a log entry for the nightly backup job",
+  "count the error log entries from today",
+  "delete log entries older than last Monday",
+  "list every source that has written log entries",
+  "I need to see the error log entries from the last hour",
+  "can I see the log entries from the sync service",
+  "which sources are sending log entries right now",
+  "the logs are full of errors from the payment service",
+  "my log query came back empty even though the job ran",
+  "too many log entries are piling up from the cron jobs",
+  "pull up the log entries written while the deploy ran",
+  "a clean log store with only the last week of entries",
+  "search the shared log store for entries about the outage",
+  "read the log entries from the failed backup run last night",
+  "list all log entries from the staging environment this morning",
+  "purge old logs, keep this week",
+  "show log entries from hero_proc between 9 and 10 this morning",
+  "clear out log entries from before 2024-01-01",
+  "record a log entry when the release pipeline finishes",
+  "why are the build logs missing failure details from last night",
+]
+
+[[method]]
+name    = "insert"
+summary = ""
+purposes = [
+  "record a log entry saying the migration finished",
+  "how do I add a log line from my script",
+  "the deploy step never leaves a trace in the logs",
+  "I want the worker to record each retry it makes",
+  "append a log entry tagged release at level 3",
+]
+
+[[method]]
+name    = "get"
+summary = "May contain secrets"
+purposes = [
+  "fetch the log entries written in the last hour",
+  "what got logged while I was away",
+  "the log view shows nothing for this morning",
+  "I need to read back everything the service logged overnight",
+  "pull the log entries tagged deploy from build 7712",
+]
+
+[[method]]
+name    = "count"
+summary = ""
+purposes = [
+  "how many failures did the sync service log this week",
+  "how many warnings came in overnight",
+  "what's the total number of errors logged since yesterday",
+  "I want a number for the failures logged overnight",
+  "tally the log entries from hero_indexer since midnight",
+]
+
+[[method]]
+name    = "sources"
+summary = "May be cached"
+purposes = [
+  "list the services that have written to the log store",
+  "what feeds entries into the shared log store",
+  "I can't tell where these log entries are coming from",
+  "every source feeding the shared logs, in one list",
+  "which services wrote log entries during the 3am deploy",
+]
+
+[[method]]
+name    = "delete"
+summary = "Affects shared store across services"
+purposes = [
+  "remove the log entries from before this month",
+  "how do I wipe the logs for a service I retired",
+  "old log entries are eating up the store and I can't get rid of them",
+  "I want the shared logs trimmed back to just this week",
+  "wipe the log entries from hero_proc older than June 1",
+]

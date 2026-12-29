@@ -1,0 +1,38 @@
+# hero_code.dav — WebDAV mount discovery & path resolution
+
+DavResource = {
+  name:  str  # name_fix'd URL id
+  path:  str  # rel: anchor root
+  type?: str  # the kind of a collection; ?=scratchpad/repo
+}
+
+DavListRequest = {
+  category: str   # scratch|repos|collections|sid|named
+  force?:   bool  # reserved; always freshly scanned
+}
+
+DavListResult = {
+  category:  str
+  resources: [DavResource]
+  cached:    bool          # currently always false
+}
+
+# names by category: scratch=[pad] | repos=[repo] or [org,repo] |
+#   collections|named=[type,name] | sid=[sid]
+DavResolveRequest = {
+  category: str
+  names:    [str]
+}
+
+DavResolveResult = {
+  path:         str  # abs mount root
+  mount_prefix: str  # e.g. /dav/scratch/<pad>
+}
+
+service DavService {
+  version:     "0.2.0"
+  description: "Hero Code DAV domain — resolve and list WebDAV mount resources"
+
+  list(input: DavListRequest)              -> DavListResult
+  resolve(input: DavResolveRequest)        -> DavResolveResult
+}

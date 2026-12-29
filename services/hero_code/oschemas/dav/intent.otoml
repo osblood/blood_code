@@ -1,0 +1,42 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "dav"
+summary = "Hero Code DAV domain — resolve and list WebDAV mount resources"
+source_hash = "sha256:e49f7090aed70f73cd57795877bf6c220465dc006e3a21fe35ea0dae0cc11250"
+
+purposes = [
+  "list the WebDAV mounts available for my scratchpads",
+  "resolve the mount path for my repo called hero_code",
+  "dav mount path for a named collection is not resolving",
+  "are there dav resources under my repository mount",
+  "why does the dav listing for my scratchpad show no files",
+  "the dav mount prefix for a collection is incorrect",
+  "editor cannot find the dav mount path for a repo",
+  "where are the dav files I uploaded",
+  "has the dav mount for my scratch pad disappeared",
+  "what dav resources are in my scratch category",
+  "where is the dav mount root for my repos",
+]
+
+[[method]]
+name    = "list"
+summary = ""
+purposes = [
+  "show me every WebDAV resource mounted for the repos category",
+  "the collections category comes back empty when I ask for mounts",
+  "I want a fresh scan of all the named collection mounts",
+  "fetch the mounts for category sid even if it was scanned before",
+]
+
+[[method]]
+name    = "resolve"
+summary = ""
+purposes = [
+  "my repo mount path is wrong in WebDAV",
+  "collection mount prefix is not showing up",
+  "scratchpad mount prefix is wrong when resolving",
+  "I need the absolute mount root for a named collection",
+  "give me the mount path for category repos with names myorg and myrepo",
+]

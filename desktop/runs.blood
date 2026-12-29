@@ -1,0 +1,181 @@
+/// Jobs, logs, the terminal, the documents and the system.
+namespace code_app
+
+pub fn jobs(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let list = s.shown_jobs()
+    v.row("sums", ui.Box { gap: 20.0, align: .Center }) { mut v =>
+        for (name, word) in [("Total", ""), ("Running", "running"), ("Pending", "pending"), ("Failed", "failed"), ("Succeeded", "succeeded")] {
+            let n = if word == "" { s.jobs.len() } else { s.jobs.count({ j => (j.status ?? "") == word }) }
+            v.row("sum-$name", ui.Box { w: .Hug, gap: 6.0, align: .Center }) { mut v => note(mut v, "name", name, t); hero.text(mut v, "n", "$n", t, hero.Text { size: 15.0, face: ui.FACE_SEMIBOLD, color: .Some(if n == 0 || word == "" { t.foreground } else { t.soft_foreground(status_color(word)) }) }) }
+        }
+        gap(mut v)
+    }
+    v.row("filters", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        find(s, .Jobs, "Search jobs…", .Fixed(240.0), mut v)
+        pick(s, .JobStatus, "Status", 150.0, mut v)
+        gap(mut v)
+        grey(mut v, "purge", "Purge succeeded", .Some(.Trash2), t, act(.Purge, ""))
+        hero.button(mut v, "clear", "Clear all", t, hero.Button { variant: .DangerSoft, size: .Sm, radius: .Md, icon: .Some(.CircleX), disabled: s.jobs.len() == 0 }, ask(.ClearJobs, ""))
+    }
+    if list.len() == 0 { blank(mut v, "none", .Play, "No jobs found", "A pull, a push, a build or a script is a job of hero_proc and is shown here.", t) { mut _v => () }; return }
+    framed(mut v, "list", t) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v => caps(mut v, "id", "Id", .Fixed(64.0), t); caps(mut v, "name", "Job", .Fill, t); caps(mut v, "engine", "Engine", .Fixed(80.0), t); caps(mut v, "status", "Status", .Fixed(96.0), t); caps(mut v, "made", "Started", .Fixed(110.0), t); caps(mut v, "took", "Duration", .Fixed(80.0), t) }
+        for i in 0..std.num.min(list.len(), 200) {
+            let j = list[i]
+            let sid = (j.sid ?? "").clone()
+            line_under(mut v, "line-$sid", t)
+            v.col("w-$sid", ui.Box { pad: ui.Insets { left: 6.0, right: 8.0, top: 2.0, bottom: 2.0 } }) { mut v => pressed_row(mut v, "open", "Job ${j.name ?? sid}", s.job == sid, 36.0, 10.0, t, act(.Job, sid)) { mut v =>
+                mono(mut v, "id", sid, t.muted, .Fixed(64.0), t)
+                hero.text(mut v, "name", short(j.name ?? sid, 60), t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM })
+                quiet(mut v, "tags", short(std.text.join([x.clone() for x in (j.tags ?? []) if x != "blood_code"], " "), 50), t)
+                note_in(mut v, "engine", j.engine ?? "", 80.0, t)
+                v.row("status", ui.Box { w: .Fixed(96.0) }) { mut v => status_chip(mut v, "word", j.status ?? "", t) }
+                note_in(mut v, "made", if j.started_at is .Some(x) { ago(x.secs, s.now) } else { "" }, 110.0, t)
+                note_in(mut v, "took", if j.started_at is .Some(a) { time_left(std.num.max(0, (if j.finished_at is .Some(b) { b.secs } else { s.now }) - a.secs)) } else { "" }, 80.0, t)
+            } }
+            if s.job == sid { job_in(s, j, sid, mut v) }
+        }
+    }
+}
+
+priv fn note_in(mut v: ui.View<Msg>, key: str, text: str, w: f32, t: hero.theme.Theme) { hero.text(mut v, key, text, t, hero.Text { size: 12.5, muted: true, width: .Fixed(w) }) }
+
+priv fn job_in(s: State, j: workbench.job.Job, sid: str, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.col("in-$sid", ui.Box { gap: 10.0, pad: all(16.0) }) { mut v =>
+        v.row("do", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            mono(mut v, "sid", sid, t.muted, .Fill, t)
+            if (j.status ?? "") == "running" || (j.status ?? "") == "pending" { hero.button(mut v, "stop", "Stop", t, hero.Button { variant: .DangerSoft, size: .Sm, radius: .Md, icon: .Some(.Square) }, act(.Stop, sid)) }
+            grey(mut v, "again", "Run again", .Some(.RotateCw), t, act(.Again, sid))
+            grey(mut v, "copy", "Copy ID", .Some(.Copy), t, act(.CopyText, sid))
+            grey(mut v, "output", "Copy output", .Some(.ClipboardCopy), t, act(.CopyText, tail(s.said, s.said.len())))
+            icon_button(mut v, "drop", "Remove", .Trash2, t, ask(.DropJob, sid))
+        }
+        if (j.script ?? "") != "" { caps(mut v, "s", "Script", .Fill, t); dark_text(mut v, "script", cut_at(j.script ?? "", 4000), t) }
+        if (j.error ?? "") != "" { hero.alert(mut v, "error", t, hero.Alert { title: short(j.error ?? "", 300), color: .Danger }, .None) }
+        caps(mut v, "o", "Output", .Fill, t)
+        dark_text(mut v, "output", if s.said.len() == 0 { "Nothing yet." } else { tail(s.said, 200) }, t)
+    }
+}
+
+/// A line without the mark of the pipe that it came from.
+priv fn said(line: str) -> str { for mark in ["[stdout] ", "[stderr] "] { if line.starts_with(mark) { return line[mark.len()..line.len()].clone() } }; line.clone() }
+
+priv fn tail(lines: Vec<str>, n: u64) -> str { let l = lines.len(); std.text.join([said(lines[i]) for i in (if l > n { l - n } else { 0 })..l], "\n") }
+
+pub fn dark_text(mut v: ui.View<Msg>, key: str, text: str, t: hero.theme.Theme) {
+    v.col(key, ui.Box { pad: all(12.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.surface_secondary)), radius: 8.0 }) }) { mut v => hero.text(mut v, "text", text, t, hero.Text { size: 12.5, face: ui.FACE_MONO, width: .Fill, line_height: PITCH }) }
+}
+
+pub fn terminal(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, "A script that hero_proc runs. ⌘Enter starts it.", t) { mut _v => () }
+    v.row("ask", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        pick(s, .Engine, "Language", 120.0, mut v)
+        pick_repo(s, .ShellIn, "Folder", 220.0, mut v)
+        hero.input(mut v, "script", "lab repo list", s.field(.Script), t, hero.Input { size: .Sm, icon: .Some(.ChevronRight) }) { move text => .Type { f: .Script, text: move text } }
+        blue(mut v, "run", "Run", .Some(.Play), s.field(.Script).trim() == "", t, act(.Script, ""))
+    }
+    if s.ran == "" { blank(mut v, "none", .Terminal, "Nothing ran yet", "What it writes is shown here, and stays in Jobs.", t) { mut _v => () }; return }
+    for j in s.jobs { if (j.sid ?? "") == s.ran { v.row("state", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        status_chip(mut v, "word", j.status ?? "", t)
+        mono(mut v, "what", short(j.script ?? "", 100), t.muted, .Fill, t)
+        if (j.status ?? "") == "running" { grey(mut v, "stop", "Stop", .Some(.Square), t, act(.Stop, s.ran)) }
+        grey(mut v, "job", "Open in Jobs", .None, t, act(.Job, s.ran))
+    } } }
+    dark_text(mut v, "output", if s.said.len() == 0 { "…" } else { tail(s.said, 500) }, t)
+}
+
+pub fn logs(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let q = s.field(.Logs).trim().lower()
+    v.row("bar", ui.Box { h: .Fixed(50.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        find(s, .Logs, "Search logs…", .Fixed(240.0), mut v)
+        pick(s, .LogSpan, "When", 150.0, mut v)
+        pick(s, .LogLevel, "Level", 150.0, mut v)
+        hero.toggle_button(mut v, "errors", "Errors only", s.errors, t, hero.Button { size: .Sm, radius: .Md }, act(.Errors, ""))
+        gap(mut v)
+        if s.source != "" { hero.button(mut v, "clear", "Clear ${short(s.source, 24)}", t, hero.Button { variant: .DangerSoft, size: .Sm, radius: .Md, icon: .Some(.Trash2) }, ask(.DropLogs, s.source)) }
+    }
+    line_under(mut v, "bar-line", t)
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("sources", ui.Box { w: .Fixed(270.0), h: .Fill, pad: all(8.0) }) { mut v =>
+            v.row("head", ui.Box { pad: sides(8.0, 6.0) }) { mut v => caps(mut v, "text", "Sources ${s.sources.len()}", .Fill, t) }
+            for x in s.sources { pressed_row(mut v, "src-$x", "Logs of $x", s.source == x, 26.0, 8.0, t, act(.Source, x)) { mut v => mono(mut v, "name", short(x, 34), if s.source == x { t.accent } else { t.foreground }, .Fill, t) } }
+        }
+        edge("e", t, mut v)
+        v.scroll("lines", ui.Box { w: .Fill, h: .Fill, pad: sides(12.0, 8.0) }) { mut v =>
+            let n: u64 = 0
+            for i in 0..s.logs.len() {
+                let l = s.logs[i]
+                let text = l.content ?? ""
+                if q != "" && !text.lower().contains(q) && !(l.src ?? "").lower().contains(q) { continue }
+                n += 1
+                let bad = l.error ?? false
+                v.row("log$i", ui.Box { gap: 10.0, pad: sides(6.0, 2.0), style: v.style(ui.Style { bg: .Some(if bad { hero.ink(t.soft(.Danger, false)) } else { ui.Color.clear() }), radius: 4.0 }) }) { mut v =>
+                    mono(mut v, "when", if l.epoch is .Some(x) { clock_text(x.secs + s.zone) } else { "" }, t.muted, .Fixed(62.0), t)
+                    if s.source == "" { mono(mut v, "src", short(l.src ?? "", 24), t.accent, .Fixed(190.0), t) }
+                    mono(mut v, "text", short(text, 600), if bad { t.soft_foreground(.Danger) } else { t.foreground }, .Fill, t)
+                }
+            }
+            if n == 0 { blank(mut v, "none", .List, "No line", "Choose another source or a longer time.", t) { mut _v => () } }
+        }
+    }
+}
+
+priv fn pages_of_docs() -> Vec<(str, str)> {
+    [
+        ("Start", "# Hero Code\n\nThe workbench of this Hero: every repository in the code folder, its files and changes, and the work that hero_proc does on them.\n\n- **Today** shows what is open and what was done.\n- **Repositories** pulls, pushes, builds and restarts one or many.\n- **IDE** reads and writes files, and commits.\n- **Diffs** shows what changed, and takes back a file or a hunk.\n- **Search** looks in all files of all repositories.\n\nPress `⌘K` to go anywhere.")
+        ("Keys", "# Keys\n\n| Key | What it does |\n|---|---|\n| `⌘K` | Go to a page or a repository |\n| `⌘S` | Save the file |\n| `⌘R` | Read the page again |\n| `⌘[` and `⌘]` | Back and forward |\n| `⌘Enter` | Run the script, in the terminal |\n| `Enter` | Search, or show the commit |\n| `Esc` | Close a dialog |")
+        ("Jobs", "# Jobs\n\nA pull, a push and a build take long, so hero_proc runs them. The bar on top says how far they are, and **Jobs** has what they wrote. A job goes on when this window is closed.\n\nHero repositories are built with `lab build`. A Blood repository is built with its own `make`.")
+        ("Safety", "# What cannot be undone\n\n- **Discard** takes back what was not committed. Git does not have it either.\n- **Delete** of a repository removes the folder. What was not pushed is gone.\n- **Push** commits everything that changed in the repository, not only the file you look at.\n\nA file that another program changed while you wrote in it is not written over.")
+    ]
+}
+
+pub fn docs(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let list = pages_of_docs()
+    v.row("panes", ui.Box { gap: 24.0 }) { mut v =>
+        v.col("list", ui.Box { w: .Fixed(180.0), gap: 2.0 }) { mut v => for i in 0..list.len() { pressed_row(mut v, "doc$i", list[i].0, s.doc == i, 32.0, 10.0, t, act(.Doc, "$i")) { mut v => plain(mut v, "name", list[i].0, t) } } }
+        v.col("text", ui.Box { w: .Fill }) { mut v => let w = std.f32.min(760.0, hero.available_width(mut v)); if s.doc < list.len() { paper(mut v, "paper", paper_of(list[s.doc].1), w, t) } }
+    }
+}
+
+pub fn system(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    title(mut v, "The server behind this window", t) { mut _v => () }
+    v.row("two", ui.Box { gap: 16.0 }) { mut v =>
+        v.col("a", ui.Box { w: .Fill }) { mut v => framed(mut v, "server", t) { mut v =>
+            head(mut v, "head", t) { mut v => icon(mut v, "icon", .Server, t.muted); strong(mut v, "text", "Infrastructure", t) }
+            v.col("in", ui.Box { gap: 10.0, pad: all(16.0) }) { mut v =>
+                if s.engines is .Some(e) { fact(mut v, "version", "Version", e.version, t); fact(mut v, "root", "Code folder", e.coderoot, t); fact(mut v, "socket", "Socket", e.socket_path, t) }
+                if s.stats is .Some(x) { fact(mut v, "up", "Up", x.uptime ?? "", t) }
+            }
+        } }
+        v.col("b", ui.Box { w: .Fill }) { mut v => framed(mut v, "use", t) { mut v =>
+            head(mut v, "head", t) { mut v => icon(mut v, "icon", .Activity, t.muted); strong(mut v, "text", "Use", t) }
+            v.col("in", ui.Box { gap: 12.0, pad: all(16.0) }) { mut v => if s.stats is .Some(x) {
+                graph(mut v, "cpu", "Processor", percent(x.cpu_percent ?? 0.0), s.cpu, .Accent, t)
+                graph(mut v, "memory", "Memory", "${x.memory_rss_mb ?? 0} MB", s.memory, .Success, t)
+            } }
+        } }
+    }
+    if s.engines is .Some(e) { framed(mut v, "engines", t) { mut v =>
+        head(mut v, "head", t) { mut v => icon(mut v, "icon", .Cpu, t.muted); strong(mut v, "text", "Languages a job can use", t) }
+        for x in e.engines { line_under(mut v, "line-${x.name}", t); v.row("e-${x.name}", ui.Box { h: .Fixed(38.0), gap: 10.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v =>
+            hero.text(mut v, "name", x.name, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fill })
+            hero.chip(mut v, "is", if x.available { "here" } else { "not here" }, t, hero.Chip { color: if x.available { .Success } else { .Default }, size: .Sm })
+        } }
+    } }
+    framed(mut v, "auto", t) { mut v =>
+        head(mut v, "head", t) { mut v => icon(mut v, "icon", .RefreshCw, t.muted); strong(mut v, "text", "Auto-update", t) }
+        v.col("in", ui.Box { pad: all(16.0) }) { mut v => quiet(mut v, "text", "Repositories are not updated by themselves yet in this port. Use Pull in Repositories.", t) }
+    }
+    framed(mut v, "care", t) { mut v =>
+        head(mut v, "head", t) { mut v => icon(mut v, "icon", .Wrench, t.muted); strong(mut v, "text", "Maintenance", t) }
+        v.row("in", ui.Box { gap: 12.0, align: .Center, pad: all(16.0) }) { mut v => plain(mut v, "text", "Stop the server. The jobs that run go on.", t); red(mut v, "stop", "Shutdown", t, ask(.Shutdown, "")) }
+    }
+}
+
+pub fn percent(x: f64) -> str { let n = std.f64.round(x * 10.0).to_u64(); "${n / 10}.${n % 10}%" }

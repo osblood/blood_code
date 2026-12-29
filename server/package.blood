@@ -1,0 +1,20 @@
+/// hero_code in Blood: repos, files, git, jobs, skills, scratchpads and the rest of the workbench.
+Package {
+    name: "workbench"
+    entry: "workbench.main"
+    // `hero_carried_*`: services/hero_code in the program, from `oschema meta`.
+    ffi: Ffi { symbols: ["mallopt", "hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
+    deps: [
+        Dep { name: "rpcbin" },
+        Dep { name: "command_line" },
+        Dep { name: "code_tree" },
+        Dep { name: "git_work", caps: [.Env, .Fs, .Process] },
+        Dep { name: "proc", caps: [.Clock, .Env, .Fs, .Net, .Stdio] },
+        Dep { name: "schema_read" },
+        Dep { name: "skill_book" },
+        Dep { name: "store", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "regex", source: .Blood },
+        Dep { name: "sql", source: .Blood, caps: [.Clock] },
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+    ]
+}

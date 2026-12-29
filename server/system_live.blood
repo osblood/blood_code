@@ -1,0 +1,51 @@
+/// What the domain `system` does.
+namespace workbench.system
+
+/// What `ps` says of this process: memory in KB, and the processor in tenths of a percent.
+priv fn load() -> (u64, f64) needs { std.sys.Process } {
+    let out = workbench.run("/bin/ps", ["-o", "rss=,%cpu=", "-p", "${std.sys.Process.pid()}"], "/", 5) ?? return (0, 0.0)
+    let words = out.stdout.split_whitespace()
+    if words.len() < 2 { return (0, 0.0) }
+    (std.num.parse_u64(words[0]) ?? 0, std.num.parse_f64(words[1]) ?? 0.0)
+}
+
+priv fn up() -> u64 needs { workbench.Home, git_work.Look, std.sys.Clock } { (std.sys.Clock.now() - workbench.Home.facts().started) / 1_000_000_000 }
+
+priv fn engine(name: str, says: str) -> EngineStatus needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } {
+    for d in workbench.Home.facts().search {
+        let full = "$d/$name"
+        if d == "" || !(std.sys.Fs.exists(full) ?? false) { continue }
+        let version: Option<str> = match try workbench.run(full, ["--version"], "/", 5) { .Ok(o) => { let l = o.stdout.lines(); if l.len() > 0 { .Some(workbench.cut(l[0], 80)) } else { .None } }, .Err(_) => .None }
+        return EngineStatus { name: name.clone(), available: true, version, description: .Some(says.clone()) }
+    }
+    EngineStatus { name: name.clone(), available: false, description: .Some(says.clone()) }
+}
+
+pub layer SystemApi.Live: SystemApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
+    fn ping() -> str fails { rpcbin.Fault } { workbench.VERSION.clone() }
+    fn whoami() -> str fails { rpcbin.Fault } { workbench.Home.facts().user.clone() }
+    fn shutdown(force: Option<bool>) -> bool fails { rpcbin.Fault } {
+        // As hero_proc stops it: the calls that run now are answered first.
+        std.sys.Process.kill(std.sys.Process.pid().to_u64(), 15) catch { _ => fail workbench.broken("the server cannot be told to stop") }
+        true
+    }
+    fn stats() -> SystemStats fails { rpcbin.Fault } {
+        let (rss, cpu) = load()
+        let secs = up()
+        let jobs: Option<JobStats> = if (try workbench.our_jobs("", 1000, 0)).ok() is .Some(all) {
+            let n: Vec<u64> = [0, 0, 0, 0, 0]
+            for i in all { match i.job.status { .Running => n[0] += 1, .Succeeded => n[1] += 1, .Failed => n[2] += 1, .Cancelled => n[3] += 1, _ => n[4] += 1 } }
+            .Some(JobStats { total: .Some(all.len()), running: .Some(n[0]), succeeded: .Some(n[1]), failed: .Some(n[2]), cancelled: .Some(n[3]), pending: .Some(n[4]) })
+        } else { .None }
+        SystemStats { uptime_secs: .Some(secs), uptime: .Some(workbench.uptime_text(secs)), version: .Some(workbench.VERSION.clone()), memory_rss_mb: .Some(rss / 1024), cpu_percent: .Some(cpu), jobs }
+    }
+    fn engine_info() -> EngineInfoResponse fails { rpcbin.Fault } {
+        let f = workbench.Home.facts()
+        let wanted: Vec<(str, str)> = [("bash", "Shell scripts"), ("python3", "Python"), ("node", "JavaScript"), ("bun", "TypeScript"), ("nu", "Nushell"), ("git", "Commits, branches and remotes"), ("lab", "Pull, push and build of Hero repositories"), ("blood", "The Blood compiler")]
+        EngineInfoResponse { version: workbench.VERSION.clone(), coderoot: f.code.clone(), socket_path: f.socket.clone(), uptime_secs: up(), engines: [engine(w.0, w.1) for w in wanted] }
+    }
+    fn autoupdate_get() -> AutoUpdateStatus fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_get")? }
+    fn autoupdate_set(input: AutoUpdateSettings) -> AutoUpdateStatus fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_set")? }
+    fn autoupdate_run() -> AutoUpdateStatus fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_run")? }
+    fn autoupdate_tick() -> AutoUpdateTickResult fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_tick")? }
+}

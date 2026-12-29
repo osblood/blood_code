@@ -1,0 +1,169 @@
+/// What the domain `scratchpad` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.scratchpad
+
+/// `Generated Website!!` is `generated_website`: the name of its folder.
+pub fn fixed(name: str) -> str {
+    let out = ""
+    let gap = false
+    for c in std.text.lower(name).chars() {
+        if std.text.is_alphanumeric(c) && c.to_u64() < 128 {
+            if gap && out != "" { out.push("_") }
+            gap = false
+            out.push_char(c)
+        } else { gap = true }
+    }
+    out
+}
+
+/// A name that is already right, or it is refused.
+pub fn canonical(name: str) -> str fails { rpcbin.Fault } {
+    if name == "" || fixed(name) != name { fail workbench.wrong("'$name' is not the name of a scratchpad") }
+    name.clone()
+}
+
+@derive(sql.Row) priv struct Mark { priv name: str, priv display: str, priv description: str, priv tags: str }
+
+priv fn mark_of(name: str) -> Mark needs { sql.Db } fails { rpcbin.Fault } {
+    let m = sql"SELECT name, display, description, tags FROM own_pad WHERE name = $name".query_opt<Mark>() catch { e => fail store.broken(e) }
+    m ?? Mark { name: name.clone(), display: name.clone(), description: "", tags: "[]" }
+}
+
+priv fn mark(m: Mark) needs { sql.Db } fails { rpcbin.Fault } {
+    let _ = sql"INSERT INTO own_pad (name, display, description, tags) VALUES (${m.name}, ${m.display}, ${m.description}, ${m.tags}) ON CONFLICT (name) DO UPDATE SET display = excluded.display, description = excluded.description, tags = excluded.tags".exec() catch { e => fail store.broken(e) }
+}
+
+priv fn pad_path(name: str) -> str needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let path = "${workbench.Home.facts().pads}/${canonical(name)?}"
+    if !(std.sys.Fs.exists(path) ?? false) { fail workbench.missing("there is no scratchpad '$name'") }
+    path
+}
+
+/// No more files than this are counted in one scratchpad.
+priv const MOST: u64 = 20_000
+
+@derive(Copy)
+priv struct Sum { priv files: u64, priv size: u64, priv newest: i64, priv more: bool }
+
+priv fn add_up(dir: str, depth: u64, mut s: Sum) needs { std.sys.Fs } {
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if s.files >= MOST || depth == 0 { s.more = true; return }
+        let full = "$dir/${e.name}"
+        if e.kind is .Dir { add_up(full, depth - 1, mut s); continue }
+        let st = std.sys.Fs.stat(full) ?? continue
+        s.files += 1
+        s.size += st.len
+        s.newest = std.num.max(s.newest, st.modified.ns / 1_000_000_000)
+    }
+}
+
+priv fn entry(name: str) -> ScratchpadEntry needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault } {
+    let path = "${workbench.Home.facts().pads}/$name"
+    let m = mark_of(name)?
+    let s = Sum { files: 0, size: 0, newest: 0, more: false }
+    add_up(path, 16, mut s)
+    if s.newest == 0 { if (try std.sys.Fs.stat(path)).ok() is .Some(st) { s.newest = st.modified.ns / 1_000_000_000 } }
+    ScratchpadEntry {
+        display_name: if m.display == "" { name.clone() } else { m.display.clone() }, canonical_name: name.clone(), description: m.description.clone(), tags: workbench.words_of(m.tags),
+        modified: rpcbin.Time { secs: s.newest }, size: s.size, file_count: s.files, truncated: s.more,
+        has_index_html: std.sys.Fs.exists("$path/index.html") ?? false, has_readme: (std.sys.Fs.exists("$path/README.md") ?? false) || (std.sys.Fs.exists("$path/readme.md") ?? false), scanned: rpcbin.Time { secs: workbench.now_secs() },
+    }
+}
+
+/// The newest first.
+priv fn every() -> Vec<ScratchpadEntry> needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault } {
+    let out: Vec<ScratchpadEntry> = []
+    for e in std.sys.Fs.list(workbench.Home.facts().pads) ?? [] { if e.kind is .Dir && fixed(e.name) == e.name { out.push(entry(e.name)?) } }
+    out.sort_by { a, b => std.Ord.cmp(b.modified.secs, a.modified.secs) }
+    out
+}
+
+pub fn mime_of(path: str) -> str {
+    match std.text.lower(code_tree.split_ext(path).1) {
+        "html" | "htm" => "text/html", "md" => "text/markdown", "css" => "text/css", "js" => "text/javascript", "json" => "application/json", "svg" => "image/svg+xml",
+        "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "pdf" => "application/pdf", "txt" | "toml" | "rs" | "blood" | "sh" => "text/plain",
+        _ => "application/octet-stream",
+    }
+}
+
+pub layer ScratchpadApi.Live: ScratchpadApi needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs, std.sys.Clock } {
+    fn list() -> Vec<ScratchpadEntry> fails { rpcbin.Fault } { every()? }
+    fn scan() -> Vec<ScratchpadEntry> fails { rpcbin.Fault } { every()? }
+    fn find(input: ScratchpadFindRequest) -> Vec<ScratchpadEntry> fails { rpcbin.Fault } {
+        let q = std.text.lower((input.query ?? "").trim())
+        let tags = (input.tags ?? []).clone()
+        let all = every()?
+        all.retain { p => (q == "" || std.text.lower("${p.display_name} ${p.canonical_name} ${p.description}").contains(q)) && !tags.any({ t => !p.tags.contains(t) }) }
+        all
+    }
+    fn update(input: ScratchpadUpdateRequest) -> ScratchpadEntry fails { rpcbin.Fault } {
+        let _ = pad_path(input.name)?
+        let m = mark_of(input.name)?
+        if input.display_name is .Some(d) { m.display = d.clone() }
+        if input.description is .Some(d) { m.description = d.clone() }
+        mark(m)?
+        entry(input.name)?
+    }
+    fn tag_set(input: ScratchpadTagSetRequest) -> bool fails { rpcbin.Fault } {
+        let _ = pad_path(input.name)?
+        let m = mark_of(input.name)?
+        m.tags = std.json.encode([t.trim().clone() for t in input.tags if t.trim() != ""])
+        mark(m)?
+        true
+    }
+    fn tag_get(name: str) -> Vec<str> fails { rpcbin.Fault } { workbench.words_of(mark_of(name)?.tags) }
+    fn create(input: ScratchpadCreateRequest) -> ScratchpadCreateResult fails { rpcbin.Fault } {
+        let name = fixed(input.name)
+        if name == "" { fail workbench.wrong("a scratchpad needs a name with letters or digits") }
+        let path = "${workbench.Home.facts().pads}/$name"
+        if std.sys.Fs.exists(path) ?? false { fail workbench.wrong("there is a scratchpad '$name' already") }
+        std.sys.Fs.make_dir_all(path) catch { _ => fail workbench.broken("$path cannot be made") }
+        let display = (input.display_name ?? input.name).trim().clone()
+        mark(Mark { name: name.clone(), display: display.clone(), description: "", tags: "[]" })?
+        ScratchpadCreateResult { canonical_name: name, display_name: display }
+    }
+    fn delete(name: str) -> str fails { rpcbin.Fault } {
+        let path = pad_path(name)?
+        std.sys.Fs.remove_tree(path) catch { _ => fail workbench.broken("$path cannot be deleted") }
+        let _ = sql"DELETE FROM own_pad WHERE name = $name".exec() catch { e => fail store.broken(e) }
+        name.clone()
+    }
+    fn path_delete(input: ScratchpadDeletePathRequest) -> str fails { rpcbin.Fault } {
+        let root = pad_path(input.name)?
+        let full = code_tree.inside(root, input.path) catch { o => fail workbench.wrong(o.text) }
+        if full == (std.sys.Fs.resolve(root) ?? root) { fail workbench.wrong("this is the scratchpad itself") }
+        std.sys.Fs.remove_tree(full) catch { _ => fail workbench.broken("'${input.path}' cannot be deleted") }
+        input.path.clone()
+    }
+    fn resolve(input: ScratchpadResolveRequest) -> ScratchpadResolveResult fails { rpcbin.Fault } {
+        let base = fixed(input.display_name)
+        if base == "" { fail workbench.wrong("a scratchpad needs a name with letters or digits") }
+        let root = workbench.Home.facts().pads
+        let name = base.clone()
+        let n: u64 = 2
+        while !(input.reuse ?? true) && (std.sys.Fs.exists("$root/$name") ?? false) { name = "${base}_$n"; n += 1 }
+        std.sys.Fs.make_dir_all("$root/$name") catch { _ => fail workbench.broken("$root/$name cannot be made") }
+        ScratchpadResolveResult { display_name: input.display_name.clone(), canonical_name: name.clone(), path: "$root/$name" }
+    }
+    fn tree(input: ScratchpadTreeRequest) -> ScratchpadTreeResult fails { rpcbin.Fault } {
+        let root = pad_path(input.name)?
+        let rel = (input.path ?? "").clone()
+        let full = code_tree.inside(root, rel) catch { o => fail workbench.wrong(o.text) }
+        let out: Vec<ScratchpadTreeEntry> = []
+        for e in std.sys.Fs.list(full) catch { _ => fail workbench.missing("there is no folder '$rel'") } {
+            let s = std.sys.Fs.stat("$full/${e.name}") ?? continue
+            out.push(ScratchpadTreeEntry { name: e.name.clone(), path: if rel == "" { e.name.clone() } else { "$rel/${e.name}" }, kind: if s.kind is .Dir { .Dir } else { .File }, size: if s.kind is .Dir { 0 } else { s.len }, modified: workbench.time_of(s) })
+        }
+        out.sort_by { a, b => if a.kind == b.kind { std.Ord.cmp(a.name, b.name) } else if a.kind is .Dir { .Less } else { .Greater } }
+        ScratchpadTreeResult { name: input.name.clone(), path: rel, entries: out }
+    }
+    fn meta(input: ScratchpadMetaRequest) -> ScratchpadMetaResult fails { rpcbin.Fault } {
+        let full = code_tree.inside(pad_path(input.name)?, input.path) ?? ""
+        let s = std.sys.Fs.stat(full) catch { _ => fail workbench.missing("'${input.path}' is not there") }
+        ScratchpadMetaResult { name: input.name.clone(), path: input.path.clone(), kind: if s.kind is .Dir { .Dir } else { .File }, size: s.len, modified: workbench.time_of(s), mime: mime_of(input.path) }
+    }
+    fn explorer_url(input: ScratchpadExplorerUrlRequest) -> str fails { rpcbin.Fault } { rpcbin.not_made("explorer_url")? }
+    fn mcp() -> ScratchpadMcpResult fails { rpcbin.Fault } { rpcbin.not_made("mcp")? }
+    fn share_create(input: ScratchpadShareCreateRequest) -> ScratchpadShare fails { rpcbin.Fault } { rpcbin.not_made("share_create")? }
+    fn share_revoke(token: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("share_revoke")? }
+    fn share_list() -> Vec<ScratchpadShare> fails { rpcbin.Fault } { rpcbin.not_made("share_list")? }
+}

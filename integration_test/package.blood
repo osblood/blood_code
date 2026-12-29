@@ -1,0 +1,10 @@
+/// Uses the blood_code that runs here as a client does. Not a test of `make test`: it needs the service.
+Package {
+    name: "code_check"
+    entry: "code_check.main"
+    deps: [
+        Dep { name: "rpcbin" },
+        Dep { name: "command_line" },
+        Dep { name: "workbench", caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio] },
+    ]
+}

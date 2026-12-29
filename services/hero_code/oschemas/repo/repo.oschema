@@ -1,0 +1,153 @@
+# hero_code.repo — Forgejo remote repo operations & CI commit status
+
+BuildStatusState = "success" | "failure" | "error" | "pending" | "unknown" | "none"
+
+# ── requests ───────────────────────────────────────────────────────────────
+
+ForgeListRequest = {
+  org?:    str  # ?/""=all visible
+  search?: str  # name substr
+}
+
+ForgeCreateRequest = {
+  name:            str   # bare name (no org/)
+  org?:            str   # ?/""=authenticated user
+  private?:        bool  # ?=false
+  description?:    str
+  default_branch?: str   # ?/""=forge default
+  license?:        str   # SPDX id -> initial commit
+  gitignore?:      str   # template -> initial commit
+}
+
+ForgeRenameRequest = {
+  full_name: str  # "org/repo"
+  new_name:  str  # bare name (org unchanged)
+}
+
+ForgeSearchRequest = {
+  query: str
+  org?:  str  # ?=all visible
+}
+
+ForgeCloneRequest = {
+  full_name: str  # "org/repo"
+  branch?:   str  # ?/""=repo default
+}
+
+ForgeSetDefaultBranchRequest = {
+  full_name: str
+  branch:    str
+}
+
+ForgePushBranchRequest = {
+  full_name: str
+  branch:    str
+}
+
+ForgeWebUrlRequest = {
+  path: str  # rel: repo; ""=repo root
+  repo: str  # abs local clone in the caller's code tree or "org/repo" (uncloned supports path="" only)
+}
+
+ForgeCommitStatusRequest = {
+  full_name: str
+  branch:    str
+  refresh?:  bool  # bypass 24h cache
+}
+
+ForgeCommitStatusRef = {
+  full_name: str
+  branch:    str
+}
+
+ForgeCommitStatusManyRequest = {
+  repos:        [ForgeCommitStatusRef]
+  cached_only?: bool                    # true=never hit forge
+  refresh?:     bool                    # ignored if cached_only=true
+}
+
+# ── results ────────────────────────────────────────────────────────────────
+
+ForgeRepo = {
+  full_name:    str    # "org/repo"
+  name?:        str
+  description?: str
+  branch?:      str    # default branch
+  html_url?:    str
+  updated?:     otime
+  local_path?:  str    # clone in the caller's code tree; ?/""=not cloned there
+}
+
+ForgeRepoDetail = {
+  full_name:    str
+  description?: str
+  branch?:      str
+  local_path?:  str    # clone in the caller's code tree; ?/""=not cloned there
+  stars?:       u32
+  forks?:       u32
+  open_issues?: u32
+  size?:        u32    # KiB (currently always None from Forgejo)
+  created?:     otime
+  updated?:     otime
+}
+
+ForgeCreateResult = {
+  ok:          bool
+  full_name:   str
+  clone_https: str
+  clone_ssh:   str   # ""=none
+}
+
+ForgeCloneResult = {
+  ok:     bool
+  path:   str
+  cloned: bool  # false=already existed
+}
+
+ForgeUserResult = {
+  login:    str
+  email:    str  # ""=hidden/unset
+  html_url: str
+}
+
+ForgeBranchesResult = {
+  branches: [str]
+  default?: str
+}
+
+ForgePushBranchResult = {
+  ok:      bool
+  output?: str
+}
+
+ForgeCommitStatusResult = {
+  full_name:         str
+  branch:            str
+  commit_hash:       str
+  commit_short_hash: str
+  commit_message:    str              # first line
+  commit_author:     str
+  commit_date?:      otime
+  state:             BuildStatusState
+  status_url:        str              # ""=none
+}
+
+service RepoService {
+  version:     "0.2.0"
+  description: "Hero Code repo domain — Forgejo repo listing, info, create/delete/rename, search, clone, branches"
+
+  list(input: ForgeListRequest)                           -> [ForgeRepo]
+  info(full_name: str)                                    -> ForgeRepoDetail
+  create(input: ForgeCreateRequest)                       -> ForgeCreateResult
+  delete(full_name: str)                                  -> bool                      # DESTRUCTIVE: deletes forge repo, then every clone of it in the caller's code tree (flat + nested, each only when its origin is this repo on the box's forge)
+  rename(input: ForgeRenameRequest)                       -> bool                      # remote only
+  search(input: ForgeSearchRequest)                       -> [ForgeRepo]               # forge search; local_path from the caller's code tree
+  clone(input: ForgeCloneRequest)                         -> ForgeCloneResult          # into the caller's code tree
+  user()                                                  -> ForgeUserResult @readonly
+  branches(full_name: str)                                -> ForgeBranchesResult
+  default_branch_set(input: ForgeSetDefaultBranchRequest) -> bool
+  branch_push(input: ForgePushBranchRequest)              -> ForgePushBranchResult
+  web_url(input: ForgeWebUrlRequest)                      -> str @readonly             # local calculation in the caller's code tree, no forge call
+  commit_status(input: ForgeCommitStatusRequest)          -> ForgeCommitStatusResult   # 24h cached unless refresh=true
+  commit_status_many(input: ForgeCommitStatusManyRequest) -> [ForgeCommitStatusResult] # omits missing/failed entries
+}

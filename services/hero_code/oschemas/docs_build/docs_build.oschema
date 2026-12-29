@@ -1,0 +1,155 @@
+# hero_code.docs_build — build, author & search .collection_docs Markdown books
+
+# fresh=matches source | built=just built | stale=source changed | error=see warnings
+DocsBuildStatus = "fresh" | "built" | "stale" | "error"
+
+DocsBuildEnsureRequest = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+}
+
+DocsBuildRebuildRequest = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+}
+
+DocsBuildStatusRequest = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+}
+
+DocsBuildResult = {
+  collection:           str
+  doc:                  str
+  status:               DocsBuildStatus
+  pdf_path:             str             # abs path; ""=none
+  ebook_path:           str             # abs index.html; ""=none
+  built_at?:            otime           # ?=never built
+  warnings:             [str]
+  building:             bool
+  building_started_at?: otime
+}
+
+DocsBuildOverviewEntry = {
+  collection: str
+  doc:        str
+  built:      bool
+  stale:      bool
+  built_at?:  otime  # ?=never built
+  last_error: str    # ""=none
+  repo:       str    # rel: coderoot; ""=outside repo
+  dir:        str    # rel: repo (or coderoot if repo="")
+}
+
+DocsBookCreateRequest = {
+  repo:   str  # from code.list
+  folder: str  # rel: repo root (marked .collection_docs if unmarked)
+  title:  str  # booklet.toml title + dir slug
+}
+
+DocsBookRef = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+}
+
+DocsBookMetaRequest = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+  title?:     str  # ?=unchanged; non-empty
+  subtitle?:  str  # ?=unchanged
+  author?:    str  # ?=unchanged
+  date?:      str  # ?=unchanged
+}
+
+DocsChapterAddRequest = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+  title:      str  # H1 + filename slug
+}
+
+DocsChapterRenameRequest = {
+  collection: str  # name_fix'd
+  doc:        str  # name_fix'd
+  chapter:    str  # DocsChapter.name
+  title:      str
+}
+
+DocsChapterReorderRequest = {
+  collection: str    # name_fix'd
+  doc:        str    # name_fix'd
+  order:      [str]  # every current DocsChapter.name once
+}
+
+DocsChapter = {
+  name:   str   # e.g. "02_setup.md"
+  title:  str   # H1 or derived from name
+  path:   str   # rel: coderoot (for mdedit.doc_open)
+  order:  u32   # 1-based
+  is_dir: bool  # true=chapter dir, not single-file editable
+}
+
+DocsBook = {
+  collection:   str           # ""=not yet discovered
+  doc:          str           # ""=not yet discovered
+  path:         str           # rel: coderoot
+  repo:         str           # ""=none
+  title:        str           # ""=unset
+  subtitle:     str           # ""=unset
+  author:       str           # ""=unset
+  date:         str           # ""=unset
+  chapters_dir: str           # rel: coderoot
+  chapters:     [DocsChapter] # reading order
+  warnings:     [str]
+}
+
+# embedder=hero_memory semantic+rerank | words=fallback substring match
+DocsSearchRanker = "embedder" | "words"
+
+DocsBookSearchRequest = {
+  query:  str
+  top_k?: u32  # ?/0=5, max 50
+}
+
+DocsBookHit = {
+  collection: str
+  doc:        str
+  title:      str
+  summary:    str  # subtitle or first chapter titles
+  score:      f64  # higher=closer (per-query scale)
+  share_path: str  # unauthenticated ebook path; append book.pdf for PDF
+}
+
+DocsBookSearchResult = {
+  hits:      [DocsBookHit]
+  ranked_by: DocsSearchRanker
+}
+
+DocsBookShareResult = {
+  collection: str
+  doc:        str
+  title:      str
+  share_path: str  # e.g. /hero_code/docrender/shared-book/<token>/
+}
+
+service DocsBuildService {
+  version:     "0.2.0"
+  description: "Hero Code docs_build domain — build, author, search, and share collection_doc books"
+
+  # ── build ──────────────────────────────────────────────────────────────────
+  ensure(input: DocsBuildEnsureRequest)   -> DocsBuildResult           # SLOW (<=5m); skips if fresh
+  rebuild(input: DocsBuildRebuildRequest) -> DocsBuildResult           # SLOW (<=5m); forces rebuild
+  status(input: DocsBuildStatusRequest)   -> DocsBuildResult
+  overview()                              -> [DocsBuildOverviewEntry]
+
+  # ── authoring (working tree only; no build) ────────────────────────────────
+  book_create(input: DocsBookCreateRequest)         -> DocsBook
+  book_get(input: DocsBookRef)                      -> DocsBook
+  book_meta_set(input: DocsBookMetaRequest)         -> DocsBook
+  chapter_add(input: DocsChapterAddRequest)         -> DocsBook
+  chapter_rename(input: DocsChapterRenameRequest)   -> DocsBook
+  chapter_reorder(input: DocsChapterReorderRequest) -> DocsBook
+
+  # ── search & share ─────────────────────────────────────────────────────────
+  book_search(input: DocsBookSearchRequest) -> DocsBookSearchResult
+  book_share(input: DocsBookRef)            -> DocsBookShareResult
+}

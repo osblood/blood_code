@@ -1,0 +1,234 @@
+/// What the domain `code` does: every repository of this machine, and what can be done with it.
+namespace workbench.code
+
+@derive(sql.Row) priv struct Mark { priv path: str, priv hidden: i64, priv tags: str }
+
+priv fn marks() -> Map<str, (bool, Vec<str>)> needs { sql.Db } fails { rpcbin.Fault } {
+    let out: Map<str, (bool, Vec<str>)> = Map.new()
+    for m in sql"SELECT path, hidden, tags FROM own_repo".query_as<Mark>() catch { e => fail store.broken(e) } { out.insert(m.path.clone(), (m.hidden != 0, workbench.words_of(m.tags))) }
+    out
+}
+
+/// A repository that is written in Blood: `lab` cannot build it, `make` does.
+pub fn is_blood(path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.exists("$path/workspace.blood") ?? false) || (std.sys.Fs.exists("$path/package.blood") ?? false) }
+
+priv fn script(op: str, path: str) -> str needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let lab = proc.quoted(workbench.Home.facts().lab)
+    if is_blood(path) {
+        // hero_proc starts a job with a short PATH.
+        let make = "export PATH=\"$$HOME/.local/bin:$$HOME/.local/blood:/opt/homebrew/bin:$$PATH\"; make"
+        match op { "build" => return "$make build", "buildinstall" => return "$make install", "buildrestart" => return "$make run", "check" => return "$make check", _ => () }
+    }
+    match op {
+        "pull" => "$lab repo pull ${proc.quoted(path)}", "push" => "$lab repo push ${proc.quoted(path)}", "build" => "$lab build .", "buildinstall" => "$lab build . --install --force",
+        "buildrestart" => "$lab build . --restart --fast", "check" => "$lab check", "infocheck" => "$lab tools infocheck",
+        _ => fail workbench.wrong("'$op' cannot be done with a repository"),
+    }
+}
+
+priv fn start(op: str, name: str) -> CodeGitJobResult needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
+    let path = workbench.repo_path(name)?
+    CodeGitJobResult { ok: true, job_id: workbench.repo_job(op, script(op, path)?, path)?, run: workbench.RUN_GIT }
+}
+
+/// `org/name`, a name or an address. Nothing that a shell or `lab` would read as something else.
+priv fn is_name(s: str) -> bool {
+    if s == "" || s.starts_with("-") || s.contains("..") { return false }
+    for c in s.chars() { if !((std.text.is_alphanumeric(c) && c.to_u64() < 128) || c == '_' || c == '-' || c == '.' || c == '/' || c == ':' || c == '@') { return false } }
+    true
+}
+
+priv fn cloned(what: str, branch: str) -> str needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+    let name = what.trim()
+    if !is_name(name) { fail workbench.wrong("'$what' is not a repository") }
+    let f = workbench.Home.facts()
+    let args: Vec<str> = ["repo", "pull", name.clone()]
+    let out = workbench.run(f.lab, args, f.code, 900)?
+    if !workbench.went_well(out) { fail workbench.broken("$name cannot be cloned: ${workbench.cut(out.stderr.trim(), 600)}") }
+    let base = if name.ends_with(".git") { name[0..name.len() - 4].clone() } else { name.clone() }
+    let full = git_work.full_name("x/$base")
+    let path = workbench.repo_path(if full == "" { base } else { std.path.file_name(full) ?? full })?
+    if branch != "" { git_work.switch_to(path, branch) catch { t => fail workbench.broken(t.text) } }
+    path
+}
+
+@derive(std.Json)
+priv struct Listed {
+    priv full_name: str = "",
+    priv description: str = "",
+    priv default_branch: str = "",
+    priv local_path: Option<str> = .None,
+    priv clone_https: str = "",
+}
+
+priv fn on_forge(filter: str) -> Vec<Listed> needs { workbench.Home, git_work.Look, std.sys.Process } fails { rpcbin.Fault } {
+    let f = workbench.Home.facts()
+    let args: Vec<str> = ["repo", "list", "--json"]
+    if filter != "" { args.push("--filter"); args.push(filter.clone()) }
+    let out = workbench.run(f.lab, args, f.code, 90)?
+    if !workbench.went_well(out) { fail workbench.broken("the forge cannot be asked: ${workbench.cut(out.stderr.trim(), 400)}") }
+    std.json.decode<Vec<Listed>>(out.stdout) catch { _ => fail workbench.broken("the answer of lab cannot be read") }
+}
+
+/// Everything that is known here of one repository.
+priv fn status_of(path: str, rules: Vec<str>) -> RepoStatus needs { git_work.Look, std.sys.Fs } {
+    let r = RepoStatus { name: std.path.file_name(path) ?? path.clone(), path: path.clone(), local_path: path.clone(), full_name: git_work.full_name(git_work.Look.origin(path)), branch: "unknown" }
+    let s = git_work.Look.state(path, rules) ?? return r
+    r.branch = s.branch.clone()
+    r.ahead = s.ahead.to_u32()
+    r.behind = s.behind.to_u32()
+    r.dirty = s.changes.len().to_u32()
+    r
+}
+
+// One task for each repository.
+priv fn all_states(paths: Vec<str>, rules: Vec<str>) -> Vec<RepoStatus> needs { git_work.Look, std.sys.Fs, std.tasks.Tasks } { std.tasks.par_map(paths.view_of(), { p => status_of(p, rules) }) }
+
+priv fn all_fetched(paths: Vec<str>) -> Vec<str> needs { std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+    std.tasks.par_map(paths.view_of(), { p => match try git_work.fetch(p) { .Ok(_) => "", .Err(t) => "${std.path.file_name(p) ?? p}: ${workbench.cut(t.text, 200)}" } })
+}
+
+priv fn mark_hidden(name: str, hidden: bool) -> bool needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs } fails { rpcbin.Fault } {
+    let path = workbench.repo_path(name)?
+    let h: i64 = if hidden { 1 } else { 0 }
+    let _ = sql"INSERT INTO own_repo (path, hidden) VALUES ($path, $h) ON CONFLICT (path) DO UPDATE SET hidden = excluded.hidden".exec() catch { e => fail store.broken(e) }
+    true
+}
+
+priv const MOST_ENTRIES: u64 = 20_000
+
+priv struct Tree { priv root: str, priv allowed: Vec<str>, priv filters: Vec<str> }
+
+priv fn category(kind: str) -> TreeEntryCategory { match kind { "md" | "docs" => .CollectionsMd, "books" => .Books, _ => .None } }
+
+/// The kind of a folder: its own, or that of the collection it lies in.
+priv fn kind_in(marked: Option<(str, str)>, kind: str) -> str { if marked is .Some(m) { m.0.clone() } else { kind.clone() } }
+
+priv fn tree_in(t: Tree, dir: str, depth: u64, kind: str, mut out: Vec<TreeEntry>) needs { std.sys.Fs } {
+    if depth == 0 { return }
+    let entries = std.sys.Fs.list(dir) ?? return
+    entries.sort_by { a, b => if (a.kind is .Dir) == (b.kind is .Dir) { std.Ord.cmp(a.name, b.name) } else if a.kind is .Dir { .Less } else { .Greater } }
+    for e in entries {
+        if code_tree.is_hidden(e.name) || code_tree.is_skipped(e.name) || out.len() >= MOST_ENTRIES { continue }
+        let full = "$dir/${e.name}"
+        let path = full[t.root.len() + 1..].clone()
+        if e.kind is .Dir {
+            let marked = code_tree.marker_of(full)
+            let now = kind_in(marked, kind)
+            out.push(TreeEntry { name: .Some(e.name.clone()), path: .Some(path), kind: .Some(.Dir), allowed: .Some(true), category: .Some(category(now)), included: .Some(t.filters.len() == 0 || t.filters.contains(now)), collection_root: .Some(marked is .Some(_)) })
+            tree_in(t, full, depth - 1, now, mut out)
+        } else {
+            let ext = code_tree.split_ext(e.name).1
+            out.push(TreeEntry { name: .Some(e.name.clone()), path: .Some(path), kind: .Some(.File), allowed: .Some(t.allowed.len() == 0 || t.allowed.contains(".$ext") || t.allowed.contains(ext)), ext: .Some(ext), category: .Some(category(kind)), included: .Some(t.filters.len() == 0 || t.filters.contains(kind)), collection_root: .Some(false) })
+        }
+    }
+}
+
+priv fn op_word(op: CodeBulkOp) -> str { match op { .Clone => "clone", .Pull => "pull", .Push => "push", .Buildinstall => "buildinstall", .Buildrestart => "buildrestart", .Build => "build", .Check => "check", .CiFix => "ci_fix", .Infocheck => "infocheck" } }
+
+pub layer CodeApi.Live: CodeApi needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
+    fn coderoot_get() -> str fails { rpcbin.Fault } { workbench.Home.facts().code.clone() }
+    /// It is read again each time: that takes half a second for two hundred repositories, so nothing here is ever old.
+    fn list(input: CodeListRequest) -> RepoListResult fails { rpcbin.Fault } {
+        let f = workbench.Home.facts()
+        let root = if input.coderoot is .Some(r) { code_tree.inside(f.code, r) catch { o => fail workbench.wrong(o.text) } } else { f.code.clone() }
+        let known = marks()?
+        let paths = code_tree.repos(root)
+        let rules = f.rules.clone()
+        let repos = all_states(paths, rules)
+        for r in mut repos { if known.get_view_str(r.path) is .Some(m) { r.hidden = m.0; r.tags = m.1.clone() } }
+        RepoListResult { repos, cached: false, scanned_at: .Some(rpcbin.Time { secs: workbench.now_secs() }) }
+    }
+    fn fetch_all(input: CodeFetchAllRequest) -> CodeFetchAllResult fails { rpcbin.Fault } {
+        let paths = code_tree.repos(workbench.Home.facts().code)
+        let said = all_fetched(paths)
+        let errors = [s.clone() for s in said if s != ""]
+        CodeFetchAllResult { ok: errors.len() == 0, fetched: (paths.len() - errors.len()).to_u32(), failed: errors.len().to_u32(), errors, caches_cleared: true }
+    }
+    fn remote_list(input: CodeRemoteListRequest) -> Vec<RepoStatus> fails { rpcbin.Fault } {
+        let org = input.org ?? ""
+        let out: Vec<RepoStatus> = []
+        for r in on_forge("")? {
+            if org != "" && !r.full_name.starts_with("$org/") { continue }
+            out.push(RepoStatus { name: (std.path.file_name(r.full_name) ?? "").clone(), path: (r.local_path ?? "").clone(), full_name: r.full_name.clone(), local_path: (r.local_path ?? "").clone(), branch: r.default_branch.clone() })
+        }
+        out.sort_by { a, b => std.Ord.cmp(a.full_name, b.full_name) }
+        out
+    }
+    fn hide(path: str) -> bool fails { rpcbin.Fault } { mark_hidden(path, true)? }
+    fn unhide(path: str) -> bool fails { rpcbin.Fault } { mark_hidden(path, false)? }
+    fn tag_set(input: CodeTagSetRequest) -> bool fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.path)?
+        let tags = std.json.encode([t.trim().clone() for t in input.tags if t.trim() != ""])
+        let _ = sql"INSERT INTO own_repo (path, tags) VALUES ($path, $tags) ON CONFLICT (path) DO UPDATE SET tags = excluded.tags".exec() catch { e => fail store.broken(e) }
+        true
+    }
+    fn tag_get(path: str) -> Vec<str> fails { rpcbin.Fault } { if marks()?.get_view_str(workbench.repo_path(path)?) is .Some(m) { m.1.clone() } else { [] } }
+    fn delete(path: str) -> bool fails { rpcbin.Fault } {
+        let full = workbench.repo_path(path)?
+        if full == (std.sys.Fs.resolve(workbench.Home.facts().code) ?? "") { fail workbench.wrong("this is the folder of all code") }
+        std.sys.Fs.remove_tree(full) catch { _ => fail workbench.broken("$full cannot be deleted") }
+        let _ = sql"DELETE FROM own_repo WHERE path = $full".exec() catch { e => fail store.broken(e) }
+        true
+    }
+    fn add(input: CodeAddRequest) -> CodeAddResult fails { rpcbin.Fault } { CodeAddResult { ok: true, path: cloned(input.url_or_name, input.branch ?? "")? } }
+    fn push(input: CodePushRequest) -> CodeGitJobResult fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.path)?
+        let said = (input.message ?? "").trim().clone()
+        let s = script("push", path)?
+        CodeGitJobResult { ok: true, job_id: workbench.repo_job("push", if said == "" { s } else { "$s -m ${proc.quoted(said)}" }, path)?, run: workbench.RUN_GIT }
+    }
+    fn pull(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { start("pull", path)? }
+    fn buildinstall(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { start("buildinstall", path)? }
+    fn buildrestart(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { start("buildrestart", path)? }
+    fn build(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { start("build", path)? }
+    fn check(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { start("check", path)? }
+    fn ci_fix(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { rpcbin.not_made("ci_fix")? }
+    fn infocheck(path: str) -> CodeGitJobResult fails { rpcbin.Fault } { start("infocheck", path)? }
+    fn bulk(input: CodeBulkRequest) -> CodeBulkResult fails { rpcbin.Fault } {
+        let op = op_word(input.op)
+        if input.op is .CiFix { return rpcbin.not_made("bulk ci_fix")? }
+        let f = workbench.Home.facts()
+        let work: Vec<proc.Work> = []
+        let items: Vec<CodeBulkItem> = []
+        let skipped: Vec<str> = []
+        for t in input.targets {
+            if input.op is .Clone {
+                if !is_name(t) { skipped.push(t.clone()); items.push(CodeBulkItem { target: t.clone(), skipped: .Some("not a repository") }); continue }
+                work.push(proc.Work { name: "clone:$t", ..workbench.repo_work(op, "${proc.quoted(f.lab)} repo pull ${proc.quoted(t)}", f.code) })
+            } else {
+                match try workbench.repo_path(t) {
+                    .Ok(path) => work.push(workbench.repo_work(op, script(op, path)?, path)),
+                    .Err(e) => { skipped.push(t.clone()); items.push(CodeBulkItem { target: t.clone(), skipped: .Some(e.text.clone()) }); continue },
+                }
+            }
+            items.push(CodeBulkItem { target: t.clone() })
+        }
+        let run = "blood_code_$op"
+        let sids = proc.submit(workbench.Home.proc_place(), run, work, 5)?
+        let k: u64 = 0
+        for i in mut items { if i.skipped is .None { i.job_id = sids[k].clone(); k += 1 } }
+        CodeBulkResult { ok: skipped.len() == 0, run, job_ids: sids, skipped, items: .Some(items) }
+    }
+    fn search(pattern: str) -> Vec<SearchRepoResult> fails { rpcbin.Fault } {
+        let p = pattern.trim()
+        let out: Vec<SearchRepoResult> = []
+        for r in on_forge("")? {
+            let short = std.path.file_name(r.full_name) ?? ""
+            if code_tree.matches(p, r.full_name) || code_tree.matches(p, short) || r.clone_https == p || code_tree.matches("*$p*", r.full_name) { out.push(SearchRepoResult { full_name: r.full_name.clone(), local_path: r.local_path.clone(), clone_url: .Some(r.clone_https.clone()), description: .Some(r.description.clone()) }) }
+        }
+        out
+    }
+    fn import(input: CodeImportRequest) -> CodeImportResult fails { rpcbin.Fault } {
+        let name = input.full_name ?? (input.pattern ?? "")
+        let path = cloned(name, input.branch ?? "")?
+        CodeImportResult { ok: true, full_name: git_work.full_name(git_work.Look.origin(path)), path }
+    }
+    fn tree(input: CodeTreeRequest) -> Vec<TreeEntry> fails { rpcbin.Fault } {
+        let root = std.sys.Fs.resolve(workbench.Home.facts().code) ?? ""
+        let from = code_tree.inside(root, input.path ?? "") catch { o => fail workbench.wrong(o.text) }
+        let out: Vec<TreeEntry> = []
+        tree_in(Tree { root, allowed: (input.allowed_extensions ?? []).clone(), filters: (input.collection_filters ?? []).clone() }, from, 12, "", mut out)
+        out
+    }
+}

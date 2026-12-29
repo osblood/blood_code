@@ -1,0 +1,261 @@
+O:
+format  = "hero.intent/1"
+level   = "domain"
+module  = "hero_code"
+domain  = "skills"
+summary = "Hero Code skills domain — manage the hero_skills repo, saved skill selections"
+source_hash = "sha256:cf7350410fe88339a8a9295c5d594e7daaad402f0ad76e466d6235bff2ed35f1"
+
+purposes = [
+  "check out the hero_skills repo so I can start editing skills",
+  "list the skills available in the hero_skills collection",
+  "save my edits to the code-review skill",
+  "push the hero_skills repo changes to the remote",
+  "how do I find a skill by name in the hero_skills repo",
+  "can you tell me which skills are broken in the hero_skills repo",
+  "is there a way to preview what a skills corpus import would change",
+  "the hero_skills repo was never cloned on this machine",
+  "my skill list still shows the old entries after I changed a file",
+  "I edited a skill but the change never reached the remote",
+  "every skill should end up in a folder I can inspect",
+  "my skill edits should land on the remote without me doing it",
+  "where are all my saved skills kept",
+  "I want to keep a bunch of skills together as one group",
+  "rescan skills, the cache is stale",
+  "run the skills check on hero_skills",
+  "clone hero_skills on the release branch",
+  "write the skills selections out to /tmp/corpus",
+  "seed the skills selections corpus from the build directory",
+  "where do I manage the hero_skills repo and my saved selections",
+]
+
+[[method]]
+name    = "skills_selection_get"
+summary = "Load a single `SkillsSelection` by SmartID"
+purposes = [
+  "fetch the saved skill selection with id 8f3a2b",
+  "open saved selection 8f3a2b and tell me its skills",
+  "I have a selection id but I cannot see which skills it holds",
+  "give me the details of saved selection 8f3a2b",
+  "pull up skill selection 8f3a2b for review",
+]
+
+[[method]]
+name    = "skills_selection_set"
+summary = "Create or update a `SkillsSelection` (upsert)"
+purposes = [
+  "save this skill selection as the frontend onboarding set",
+  "how do I update the skills inside a saved selection",
+  "my saved skill selection is missing two skills I added",
+  "I want a named group of skills I can reuse",
+  "store a new selection named release-checklist with the deploy skills",
+]
+
+[[method]]
+name    = "skills_selection_delete"
+summary = "Delete a `SkillsSelection` by SmartID"
+purposes = [
+  "delete the saved skill selection called old-onboarding",
+  "can I remove a skill selection I no longer use",
+  "a stale skill selection still shows up in my list",
+  "I want that obsolete skill selection gone for good",
+  "drop skill selection 8f3a2b from the store",
+]
+
+[[method]]
+name    = "skills_selection_list"
+summary = "Return an **array of strings, each a `SkillsSelection` SmartID (sid)**"
+purposes = [
+  "list the ids of all saved skill selections",
+  "which skill selections have I saved so far",
+  "I need to see every saved selection but loading them all is slow",
+  "show every saved selection id in the workspace",
+  "give me the selection ids for the whole workspace",
+]
+
+[[method]]
+name    = "skills_selection_list_full"
+summary = "Return every `SkillsSelection` **fully hydrated** (the whole object each)"
+purposes = [
+  "dump every saved skill selection with all its fields",
+  "how do I get all my skill selections in one go",
+  "fetching each saved selection separately takes forever",
+  "I want every saved skill selection with its skills already filled in",
+  "load all saved skill selections in a single request for the dashboard",
+]
+
+[[method]]
+name    = "skills_selection_exists"
+summary = "Cheap existence check by SmartID"
+purposes = [
+  "check whether skill selection 8f3a2b still exists",
+  "does the saved skill selection 8f3a2b still exist",
+  "I keep getting errors because that selection was removed",
+  "is selection 8f3a2b still around before I reference it",
+  "verify selection 8f3a2b is present before linking to it",
+]
+
+[[method]]
+name    = "skills_selection_find"
+summary = "Filter `SkillsSelection` rows by field value"
+purposes = [
+  "find saved skill selections that mention kubernetes",
+  "which saved skill selections have the deploy tag",
+  "there are too many saved selections to scan by hand",
+  "I want to narrow saved selections down by name",
+  "search skill selections whose name starts with release",
+]
+
+[[method]]
+name    = "skills_selection_page"
+summary = "One WINDOW of `SkillsSelection` SmartIDs"
+purposes = [
+  "give me the first fifty skill selection ids",
+  "how do I walk through saved selections a page at a time",
+  "the full selection list is too big to load at once",
+  "I want one window of selection ids at a time",
+  "page through skill selection ids from offset 200",
+]
+
+[[method]]
+name    = "skills_selection_page_full"
+summary = "One WINDOW of `SkillsSelection` rows, hydrated"
+purposes = [
+  "show me a page of saved skill selections with their skills",
+  "can I get twenty full skill selections at a time",
+  "loading every saved selection at once blows up the response",
+  "I want a bounded window of complete skill selections",
+  "pull page two of the release skill selections fully loaded",
+]
+
+[[method]]
+name    = "checkout"
+summary = "Clone hero_skills if missing"
+purposes = [
+  "clone the hero_skills repo onto this machine",
+  "is the hero_skills repo checked out anywhere yet",
+  "the hero_skills folder is missing from my workspace",
+  "I want the hero_skills repo available locally",
+  "check out hero_skills on the release branch",
+]
+
+[[method]]
+name    = "list"
+summary = "120s cache"
+purposes = [
+  "enumerate every skill in the hero_skills collection",
+  "what skills are available in hero_skills right now",
+  "the skills shown in hero_skills are out of date after my edit",
+  "I want a fresh inventory of every skill",
+  "refresh the skills cache and tell me what is in hero_skills",
+]
+
+[[method]]
+name    = "get"
+summary = "First match across .collection_skills"
+purposes = [
+  "show me the markdown body of the code-review skill",
+  "where is the code-review skill file stored",
+  "I cannot find the contents of the code-review skill",
+  "what does the code-review skill say in its markdown",
+  "open the code-review skill from the hero_skills collection",
+]
+
+[[method]]
+name    = "save"
+summary = "Existing skill only"
+purposes = [
+  "write back my new body for the code-review skill",
+  "can I overwrite the markdown of an existing skill",
+  "my skill edit was lost because I never wrote it back",
+  "I want my rewritten skill text stored in the repo",
+  "update the code-review skill with the new checklist text",
+]
+
+[[method]]
+name    = "tag_set"
+summary = "UNSUPPORTED: always returns invalid_params"
+purposes = [
+  "set the tags on the code-review skill",
+  "how do I add tags to a skill in hero_skills",
+  "my skill tags never change no matter what I try",
+  "I want tags attached to my skills",
+  "why can't I change the tags on the code-review skill",
+]
+
+[[method]]
+name    = "validate"
+summary = "Lab skills check on hero_skills"
+purposes = [
+  "are there any broken skills in the hero_skills repo",
+  "which skills in hero_skills have problems",
+  "some skills in the repo look malformed",
+  "check the hero_skills repo for malformed skill files",
+  "inspect hero_skills for skill problems before I commit",
+]
+
+[[method]]
+name    = "fix"
+summary = "Diagnostic only (same as validate)"
+purposes = [
+  "run the skills diagnostic on hero_skills",
+  "the skills diagnostic on hero_skills never shows any issues",
+  "hero_skills still has issues after the diagnostic run",
+  "scan hero_skills for skill issues and report back",
+  "does the hero_skills diagnostic find any skill issues",
+]
+
+[[method]]
+name    = "sync"
+summary = "Lab skills sync --yes (commit+push)"
+purposes = [
+  "publish my local hero_skills commits to the shared remote",
+  "how do I push my skill changes to the shared repo",
+  "my skill commits are sitting locally and never got pushed",
+  "I want my skill edits committed and pushed in one step",
+  "commit and push hero_skills after my skill edits",
+]
+
+[[method]]
+name    = "export"
+summary = "Write every record of this domain's rootobjects to `<dir>/<Type>/<sid>.otoml` (OTOML, sid = file"
+purposes = [
+  "save every saved selection as a file under /tmp/skills-dump",
+  "how do I write the skill selections out as files",
+  "I need the skill selections on disk but there is no dump",
+  "put each saved selection into its own file in a directory",
+  "write the whole selection store to /tmp/skills-dump as separate files",
+]
+
+[[method]]
+name    = "seed"
+summary = "Load a corpus directory (`<dir>/<Type>/<sid>.otoml`) into this domain through the same write path as"
+purposes = [
+  "import the skill selections in /tmp/skills-dump into the store",
+  "can I load a folder of skill selections into the store",
+  "bring back my saved selections from the /tmp/skills-dump folder",
+  "read the selection files in /tmp/skills-dump into the store",
+  "take the corpus at /tmp/skills-dump and add its selections to the store",
+]
+
+[[method]]
+name    = "apply"
+summary = "Converge this domain on the corpus at `<dir>/<Type>/<sid>.otoml`"
+purposes = [
+  "make the selection store match /tmp/skills-dump exactly",
+  "run the corpus at /tmp/skills-dump again and see if anything changes",
+  "deleted selections reappear after I run the corpus at /tmp/skills-dump",
+  "I want the selection store to match the corpus folder exactly",
+  "converge the skill selections on /tmp/skills-dump for the release",
+]
+
+[[method]]
+name    = "plan"
+summary = "What `apply` WOULD do with the corpus at `<dir>`, without writing anything"
+purposes = [
+  "show me what the /tmp/skills-dump corpus would change before I commit",
+  "what would applying the skills corpus change",
+  "will the /tmp/skills-dump corpus remove selections I created by hand",
+  "preview the changes from the /tmp/skills-dump corpus without writing",
+  "which selections would the /tmp/skills-dump corpus delete",
+]

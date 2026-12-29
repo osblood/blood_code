@@ -1,0 +1,53 @@
+O:
+# What people say when they need this domain, in their own words. Only for finding
+# the domain; what it does is in intent.otoml. Written by AI from intent.otoml.
+format      = "hero.sentences/1"
+module      = "hero_code"
+domain      = "dav"
+source_hash = "sha256:e49f7090aed70f73cd57795877bf6c220465dc006e3a21fe35ea0dae0cc11250"
+
+sentences = [
+  "Where is the shared folder on the office server?",
+  "Can you show me what files are in the network drive?",
+  "I can't find the project files anymore, where did they go?",
+  "Which folders are mounted from the remote share?",
+  "Is the photo folder synced yet?",
+  "What's in the drive the designers uploaded to?",
+  "Open the shared drive and tell me what's there",
+  "Can you find the invoices folder on the company share?",
+  "List everything in the team drive for me",
+  "Something's missing from the shared folder, can you check?",
+  "can you find the shared folder my colleague set up on the server?",
+  "what files are sitting in the team drive right now?",
+  "where did the network folder go, it's gone from my computer",
+  "the office share isn't showing up anymore",
+  "which folders do I have access to on the company server?",
+  "mount the project folder on my laptop please",
+  "show me what's in the shared drive",
+  "my WebDAV connection keeps dropping, can you check it?",
+  "find the PowerPoint my boss sent yesterday",
+  "is the files server reachable from my machine?",
+  "can you list what's on the remote folder for the accounts team?",
+  "need the presentation we used at the trade fair",
+  "the network drive letter disappeared after the update",
+  "what's on the server under the marketing folder?",
+  "can you get to the shared documents from home?",
+  "the folder I mapped yesterday shows nothing",
+  "can you check whether the dav share is up?",
+  "which mounts are available to my user account?",
+  "I cannot reach the drive, can you look into it?",
+  "my scanner saves to the server, where did it put the files?",
+  "list the resources in the company file share",
+  "is the storage share online at the moment?",
+  "find the onboarding presentation on the network",
+  "can you resolve the path to the design team folder?",
+  "the share with our contracts is missing, please check",
+  "what folders are mounted on my workstation?",
+  "the server folder won't open in my file manager",
+  "can you show what's inside the department share?",
+  "connect me to the shared drive, it's not working",
+  "which network resources can I reach from here?",
+  "the mapped folder is empty, can you have a look?",
+  "help me locate the presentation files on the server",
+  "what's in the folder called Projects on the share?",
+]

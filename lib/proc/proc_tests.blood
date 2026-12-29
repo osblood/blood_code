@@ -1,0 +1,6 @@
+namespace proc
+
+test "a word for a shell" {
+    assert quoted("a b") == "'a b'"
+    assert quoted("it's") == "'it'\\''s'"
+}

@@ -1,0 +1,48 @@
+O:
+# What people say when they need this domain, in their own words. Only for finding
+# the domain; what it does is in intent.otoml. Written by AI from intent.otoml.
+format      = "hero.sentences/1"
+module      = "hero_code"
+domain      = "system"
+source_hash = "sha256:b8925141c1eeabbd694b219fb3758ead2729a96085620e86d5dfa682e928276f"
+
+sentences = [
+  "what version are we on right now?",
+  "who am I logged in as on this machine?",
+  "how much memory is the server using at the moment?",
+  "how long has the system been up since the last restart?",
+  "which engine is powering this, and what version?",
+  "can you check whether automatic updates are turned on?",
+  "switch off the nightly update, I don't want it running anymore",
+  "set the updates to run every Sunday at 3am",
+  "run the update right now, don't wait for the schedule",
+  "please shut the whole server down, it's for everyone so be careful",
+  "the server is acting strange, can you restart it for all of us?",
+  "how many requests did we handle today?",
+  "did the scheduled update run last night?",
+  "my user name isn't showing right in the logs, who does the system think I am?",
+  "which version are we on right now?",
+  "how much memory is the engine using at the moment?",
+  "can you show me the uptime numbers for this week?",
+  "please turn off the whole system, everyone is kicked out",
+  "stop the server, we need to reboot it tonight",
+  "can the software update itself every night at 3am?",
+  "set the automatic updates to run weekly on Sundays",
+  "turn off the nightly update thing, it keeps breaking things",
+  "install the latest version now, don't wait for the schedule",
+  "when is the next automatic update going to happen?",
+  "did the update job run last night?",
+  "remove the scheduled update, we're freezing the version",
+  "can you check the engine info, the version looks odd",
+  "the server feels slow, what's the status?",
+  "is the health check green?",
+  "tell me about the machine the engine runs on",
+  "who is currently connected to the server?",
+  "how long has the server been up?",
+  "what does the server report about itself?",
+  "the scheduled update failed again, why?",
+  "run the auto update check right now",
+  "I need to see the statistics for last month",
+  "server is down for everyone, can you bring it back?",
+  "restart is needed, please shut it down first",
+]

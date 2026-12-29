@@ -1,0 +1,220 @@
+# The frame every screen of the Code app sits in (the app shell of the book's
+# introduction, CODE-X-R01): the shell's top bar with the app's one search and
+# the node indicator (NEW-NodeIndicator), the side navigation by chapter, the
+# breadcrumb of a detail screen, and one banner when hero_code does not answer
+# (CODE-X-R08). `active` is the screen's view name. The window names the app,
+# so the sidebar has no title; its status line at the foot has the version.
+#
+# The navigation's counts come from the screen's own call (UI-R06): the
+# screen on view passes `count`, which goes beside its own entry. The frame
+# polls one small call, `system.stats` every 30 s, for the running jobs and to
+# know hero_code answers; nothing else runs in the background (CODE-X-R05).
+
+use hero_router.remoting
+use hero_code.system
+use hero_code.code
+use hero_code.docs_build
+use hero_code.skills
+use hero_code.job
+use hero_code.file
+
+# One entry of the side navigation, with a count in muted text or a badge
+# that carries its word, so the colour is never alone (UI-R14).
+component CodeNav(label: string, on: bool = false, count: int = -1, badge: string = "", tone: string = "info")
+    event click()
+    El tag="button" class=(on ? "ni on" : "ni") label=label
+        on click: emit click()
+        El label tag="span"
+        if badge != ""
+            Pill badge tone=(tone == "danger" ? "danger" : tone == "warning" ? "warning" : "info")
+        elif count >= 0
+            El string(count) tag="span" class="cnt"
+
+# `crumbs` is the breadcrumb of a detail screen: each earlier level a link
+# (`{label, to}`, `to` a view of the app with its values), the last one the
+# screen itself. `count` is the number the screen's own call gave for its
+# navigation entry. With `dirty` (an edit not saved), the navigation asks
+# before it leaves (CODE-IDE-R10). With `fill` the screen has the whole
+# height below the shell and does not scroll: its last part takes what is
+# left (the Editor's panels).
+component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], count: int = -1, dirty: bool = false, fill: bool = false, external_side_toggle: bool = false)
+    bind side_off: bool = false
+    state leaving: string = ""
+    action nav(to: string) = local
+        do
+            if dirty: set leaving = to
+            if !dirty: browse to
+    let node = ui.node == "" ? "local" : ui.node
+    query remotes = hero_router.remoting.remote_view_list()
+        when !ui.embedded
+    let peers = remotes.?value.orValue([]).map(r, {name=r.remote.name, kind="peer", latency_ms=r.?state.?rtt_ms.orValue(0), ok=r.?state.?reachable.orValue(false), hint=(r.?state.?reachable.orValue(false) ? "peer" : "unreachable")})
+    # Is hero_code there at all, and how many jobs run (the Jobs badge)?
+    # One small call for both.
+    query alive = hero_code.system.stats()
+        refresh every 30s
+        remote
+    # The same screen in hero_code's own web UI (Dioxus), else its first page.
+    let web_page = active in ["schemas", "skills", "contexts", "collections", "scratchpads", "jobs", "logs"] ? active : active == "editor" ? "ide" : active == "changes" ? "diffs" : active == "mcps" ? "mcp" : ""
+    let running = alive.?value.?jobs.?running.orValue(0)
+    # The Navigator's own "too many calls at once" (-33003) says nothing
+    # of the service (UX 17 Dec re-test 2, as Proc).
+    let down = alive.?error.hasValue() && alive.?error.?code.orValue(0) != -33003
+    # The one search (UI-R01, comment 2 of the shell): runs only while the
+    # person types in it. Repositories and skills are small lists, narrowed
+    # here; books are found by the server (book_search), files by name under
+    # the code root (file_find, four levels), jobs among the newest 100.
+    state q: string = ""
+    state searching: bool = false
+    let word = q.trim().lowerAscii()
+    let typing = searching && size(word) >= 2
+    query found_repos = hero_code.code.list(input={force=false})
+        when typing
+        remote
+    query found_books = hero_code.docs_build.book_search(input={query=q.trim(), top_k=5})
+        when typing
+        remote
+    query found_skills = hero_code.skills.list(force=false)
+        when typing
+        remote
+    query found_jobs = hero_code.job.list(input={limit=100, status=""})
+        when typing
+        remote
+    query found_files = hero_code.file.file_find(input={path="", patterns=["*" + q.trim() + "*"], recursive=true, max_depth=4, ignore=[], skip_default_ignore=false})
+        when typing && size(word) >= 3
+        remote
+    let repo_rows = found_repos.?value.?repos.orValue([]).filter(r, r.name.lowerAscii().contains(word)).map(r, {id=r.name, label=r.name, hint=r.?branch.orValue(""), state=(r.?dirty.orValue(0) > 0 ? "changed" : "")})
+    let book_rows = found_books.?value.?hits.orValue([]).map(h, {id=h.collection + "/" + h.doc, label=h.doc, hint=h.collection, state=""})
+    let skill_rows = found_skills.?value.?skills.orValue([]).filter(s, s.name.lowerAscii().contains(word)).map(s, {id=s.name, label=s.name, hint=s.?collection.orValue(""), state=""})
+    let job_rows = found_jobs.?value.orValue([]).filter(j, j.?sid.orValue("").lowerAscii().contains(word) || j.?name.orValue("").lowerAscii().contains(word)).map(j, {id=j.?sid.orValue(""), label=j.?name.orValue(""), hint=j.?sid.orValue(""), state=j.?status.orValue("")})
+    let file_rows = found_files.?value.?entries.orValue([]).filter(f, string(f.kind) == "file").map(f, {id=f.path, label=f.name, hint=f.path.replace(f.name, ""), state=""})
+    let all_groups = [{id="repo", label="Repositories", items=repo_rows, total=size(repo_rows), loading=found_repos.loading, error=found_repos.?error.?message.orValue("")}, {id="file", label="Files", items=file_rows, total=size(file_rows), loading=found_files.loading, error=found_files.?error.?message.orValue("")}, {id="book", label="Books", items=book_rows, total=size(book_rows), loading=found_books.loading, error=found_books.?error.?message.orValue("")}, {id="skill", label="Skills", items=skill_rows, total=size(skill_rows), loading=found_skills.loading, error=found_skills.?error.?message.orValue("")}, {id="job", label="Jobs", items=job_rows, total=size(job_rows), loading=found_jobs.loading, error=found_jobs.?error.?message.orValue("")}]
+    let groups = all_groups.filter(g, size(word) >= 2)
+    AppShell clock=ui.today app="apps/code/views/main" nodes=([{name="local", kind="local", latency_ms=0, ok=true, hint="this Hero"}] + peers) search="Search repositories, files, books, jobs" query<=>q
+        on search: set searching = true
+        CommandPalette open<=>searching query<=>q inline=true max=5 groups=groups placeholder="Search repositories, files, books, jobs"
+            on run
+                if id.startsWith("repo:"): go repo(name=id.substring(5))
+                if id.startsWith("file:"): go editor(open=id.substring(5))
+                if id.startsWith("book:"): go book(collection=id.substring(5).split("/").first().orValue(""), doc=id.substring(5).split("/").last().orValue(""))
+                if id.startsWith("skill:"): go skill(name=id.substring(6))
+                if id.startsWith("job:"): go jobs(job=id.substring(4))
+            on more
+                if group == "repo": go repos(q=q.trim())
+                if group == "file": go editor
+                if group == "book": go books(q=q.trim())
+                if group == "skill": go skills(q=q.trim())
+                if group == "job": go jobs(q=q.trim())
+            on retry
+                if group == "repo": reload found_repos
+                if group == "file": reload found_files
+                if group == "book": reload found_books
+                if group == "skill": reload found_skills
+                if group == "job": reload found_jobs
+        AppWindow "Hero Code" layout="wide"
+            if !side_off
+                Side
+                    El style="display:flex;justify-content:flex-end;margin:0 0 4px"
+                        El tag="button" class="ib" label="Minimize navigation" title="Minimize navigation"
+                            on click: set side_off = true
+                            Icon "sidebar"
+                    CodeNav "Overview" on=(active == "main")
+                        on click: nav(to="main")
+                    if ui.can.browse
+                        CodeNav "Web version ↗"
+                            on click: browse ("/" + node + "/hero_code/ui/" + web_page)
+                    Section "Repositories"
+                    CodeNav "Repositories" on=(active in ["repos", "repo"]) count=(active in ["repos", "repo"] ? count : -1)
+                        on click: nav(to="repos")
+                    CodeNav "Changes" on=(active == "changes")
+                        on click: nav(to="changes")
+                    CodeNav "Builds" on=(active in ["builds", "fleet"])
+                        on click: nav(to="builds")
+                    Section "Editing"
+                    CodeNav "Editor" on=(active == "editor")
+                        on click: nav(to="editor")
+                    CodeNav "Scratchpads" on=(active in ["scratchpads", "scratchpad"]) count=(active in ["scratchpads", "scratchpad"] ? count : -1)
+                        on click: nav(to="scratchpads")
+                    CodeNav "Contexts" on=(active == "contexts") count=(active == "contexts" ? count : -1)
+                        on click: nav(to="contexts")
+                    Section "Knowledge"
+                    CodeNav "Books" on=(active in ["books", "book"]) count=(active in ["books", "book"] ? count : -1)
+                        on click: nav(to="books")
+                    CodeNav "Collections" on=(active in ["collections", "collection"]) count=(active in ["collections", "collection"] ? count : -1)
+                        on click: nav(to="collections")
+                    CodeNav "Schemas" on=(active == "schemas")
+                        on click: nav(to="schemas")
+                    Section "Agents"
+                    CodeNav "Skills" on=(active in ["skills", "skill"]) count=(active in ["skills", "skill"] ? count : -1)
+                        on click: nav(to="skills")
+                    CodeNav "MCP servers" on=(active == "mcps") count=(active == "mcps" ? count : -1)
+                        on click: nav(to="mcps")
+                    Section "Operations"
+                    CodeNav "Jobs" on=(active in ["jobs", "job"]) badge=(running > 0 ? string(running) + " running" : "")
+                        on click: nav(to="jobs")
+                    CodeNav "Logs" on=(active == "logs")
+                        on click: nav(to="logs")
+                    CodeNav "Service" on=(active == "service")
+                        on click: nav(to="service")
+                    CodeNav "API reference" on=(active == "api")
+                        on click: nav(to="api")
+                    slot bottom
+                        Column gap=1
+                            Row gap=1 align=center
+                                StatusDot (!down && alive.?value.hasValue())
+                                Text (down ? "Not running" : alive.?value.hasValue() ? "live · up " + alive.?value.?uptime.orValue("") + (alive.?value.?version.orValue("") != "" ? " · v" + alive.?value.?version.orValue("") : "") : "connecting…") tone=mut size=12
+            # `fill`: the screen takes the whole height (the Editor); otherwise
+            # it scrolls.
+            if fill
+                Pane padding=3
+                    Column gap=3 grow=1
+                        Confirm open=(leaving != "") title="Leave without saving?" effect="The changes in the editor are not saved and are lost." verb="Leave" tone=danger
+                            on confirm
+                                browse leaving
+                                set leaving = ""
+                            on cancel: set leaving = ""
+                        if side_off && !external_side_toggle
+                            Row gap=2 align=center
+                                El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation"
+                                    on click: set side_off = false
+                                    Icon "sidebar"
+                        if down
+                            LoadError error=alive.?error.orValue({message="", code=0}) method="hero_code.system.stats" node=node title="hero_code does not answer" hint=("hero_code on " + node + " cannot be reached. What is on screen is the last data it sent; it is tried again every 30 s. Start it with lab service core start, or pick another node.") retry=true of=alive
+                                on retry: reload alive
+                        if size(crumbs) > 0
+                            Row gap=1 align=center wrap=true
+                                for i, c in crumbs key c.label + c.to max 6
+                                    if i > 0
+                                        Text "/" tone=faint
+                                    if c.to != ""
+                                        Link c.label
+                                            on click: nav(to=c.to)
+                                    else
+                                        Text c.label tone=mut
+                        slot
+            else
+                Pane padding=5
+                    Column gap=4 scroll=true
+                        Confirm open=(leaving != "") title="Leave without saving?" effect="The changes in the editor are not saved and are lost." verb="Leave" tone=danger
+                            on confirm
+                                browse leaving
+                                set leaving = ""
+                            on cancel: set leaving = ""
+                        if side_off && !external_side_toggle
+                            Row gap=2 align=center
+                                El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation"
+                                    on click: set side_off = false
+                                    Icon "sidebar"
+                        if down
+                            LoadError error=alive.?error.orValue({message="", code=0}) method="hero_code.system.stats" node=node title="hero_code does not answer" hint=("hero_code on " + node + " cannot be reached. What is on screen is the last data it sent; it is tried again every 30 s. Start it with lab service core start, or pick another node.") retry=true of=alive
+                                on retry: reload alive
+                        if size(crumbs) > 0
+                            Row gap=1 align=center wrap=true
+                                for i, c in crumbs key c.label + c.to max 6
+                                    if i > 0
+                                        Text "/" tone=faint
+                                    if c.to != ""
+                                        Link c.label
+                                            on click: nav(to=c.to)
+                                    else
+                                        Text c.label tone=mut
+                        slot

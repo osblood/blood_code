@@ -1,0 +1,91 @@
+/// What the domain `oschema` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.oschema
+
+priv const BUILTINS: str = "str bool int float u8 u16 u32 u64 i32 i64 f64 otime obin sid any"
+
+priv fn outline(path: str, content: str, alone: bool) -> schema_read.Outline needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let full = code_tree.inside(workbench.Home.facts().code, path) catch { o => fail workbench.wrong(o.text) }
+    if !full.ends_with(".oschema") { fail workbench.wrong("'$path' is not a schema") }
+    schema_read.outline(full, if content == "" { .None } else { .Some(content.clone()) }, alone)
+}
+
+priv fn symbol(s: schema_read.Symbol) -> SchemaSymbol {
+    SchemaSymbol {
+        name: s.name.clone(), kind: match s.shape { .Object => .Struct, .Choice => .Enum, .Alias => .Alias, .Method => .Method }, path: s.file.clone(), line: s.line.to_u32(), signature: s.signature.clone(), doc: s.doc.clone(), rootobject: s.stored,
+        fields: [SchemaField { name: p.name.clone(), ty: p.ty.clone(), optional: p.optional, indexed: p.indexed, doc: p.doc.clone() } for p in s.parts],
+    }
+}
+
+priv const MOST: u64 = 20_000
+
+priv struct Found { priv files: Vec<str>, priv dirs: u32 }
+
+priv fn look(dir: str, depth: u64, mut f: Found) needs { std.sys.Fs } {
+    if depth == 0 || f.files.len() >= MOST { return }
+    f.dirs += 1
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if code_tree.is_hidden(e.name) || code_tree.is_skipped(e.name) { continue }
+        if e.kind is .Dir { look("$dir/${e.name}", depth - 1, mut f) } else if e.name.ends_with(".oschema") { f.files.push("$dir/${e.name}") }
+    }
+}
+
+priv fn scanned(input: SchemaScanRequest) -> SchemaScanResult needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let root = std.sys.Fs.resolve(workbench.Home.facts().code) ?? ""
+    let depth = if input.max_depth == 0 { 12 } else { input.max_depth.to_u64() }
+    let from = code_tree.repos(root)
+    if input.repo != "" { from = [workbench.repo_path(input.repo)?] }
+    let parts = std.tasks.par_map(from.view_of(), { p => { let f = Found { files: [], dirs: 0 }; look(p, depth, mut f); f } })
+    let out = SchemaScanResult { coderoot: root.clone() }
+    for i in 0..from.len() {
+        out.scanned += parts[i].dirs
+        let files = parts[i].files.clone()
+        files.sort()
+        for p in files {
+            let s = std.sys.Fs.stat(p) ?? continue
+            let up = (std.path.parent(p) ?? "").clone()
+            out.files.push(SchemaFileEntry { path: p.clone(), rel_path: if p.len() > root.len() + 1 { p[root.len() + 1..].clone() } else { p.clone() }, name: (std.path.file_name(p) ?? "").clone(), repo: (std.path.file_name(from[i]) ?? "").clone(), domain: (std.path.file_name(up) ?? "").clone(), domain_dir: up, size: s.len, modified: workbench.time_of(s), status: .Unknown })
+        }
+    }
+    out.truncated = out.files.len() >= MOST
+    out
+}
+
+pub layer OschemaApi.Live: OschemaApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+    fn scan(input: SchemaScanRequest) -> SchemaScanResult fails { rpcbin.Fault } { scanned(input)? }
+    fn scan_summary(input: SchemaScanRequest) -> SchemaScanSummary fails { rpcbin.Fault } {
+        let s = scanned(input)?
+        let out = SchemaScanSummary { coderoot: s.coderoot.clone(), files: s.files.len().to_u32(), scanned: s.scanned, truncated: s.truncated }
+        // The files are sorted by path, so those of one domain, and of one repository, are together.
+        for f in s.files {
+            let new_repo = out.repos.len() == 0 || out.repos[out.repos.len() - 1].repo != f.repo
+            if new_repo { out.repos.push(SchemaRepoSummary { repo: f.repo.clone() }) }
+            let r = out.repos.len() - 1
+            if out.domains.len() == 0 || out.domains[out.domains.len() - 1].domain_dir != f.domain_dir {
+                out.domains.push(SchemaDomainSummary { repo: f.repo.clone(), domain: f.domain.clone(), domain_dir: f.domain_dir.clone(), modified: f.modified, status: .Unknown })
+                out.repos[r].domains += 1
+            }
+            let d = out.domains.len() - 1
+            out.repos[r].files += 1
+            out.domains[d].files += 1
+            out.domains[d].size += f.size
+            if f.modified.secs > out.domains[d].modified.secs { out.domains[d].modified = f.modified }
+        }
+        out
+    }
+    fn check(input: SchemaCheckRequest) -> SchemaCheckResult fails { rpcbin.Fault } {
+        let o = outline(input.path, input.content, !input.r#scope)?
+        SchemaCheckResult {
+            ok: o.wrong.len() == 0, types: o.types.to_u32(), services: o.services.to_u32(), methods: o.methods.to_u32(),
+            diagnostics: [SchemaDiagnostic { severity: .Error, line: w.line.to_u32(), column: w.column.to_u32(), message: w.what.clone(), phase: if w.what.starts_with("expected") { .Parse } else { .References }, path: w.file.clone() } for w in o.wrong],
+        }
+    }
+    fn r#scope(input: SchemaScopeRequest) -> SchemaScopeResult fails { rpcbin.Fault } {
+        let o = outline(input.path, input.content, false)?
+        SchemaScopeResult { domain: o.domain.clone(), files: o.files.clone(), symbols: [symbol(s) for s in o.symbols], builtins: [SchemaSymbol { name: b.clone(), kind: .Builtin, path: "", signature: b.clone() } for b in BUILTINS.split(" ")] }
+    }
+    fn definition(input: SchemaDefinitionRequest) -> SchemaLocation fails { rpcbin.Fault } {
+        for s in outline(input.path, input.content, false)?.symbols { if s.name == input.name { return SchemaLocation { path: s.file.clone(), line: s.line.to_u32(), column: 1, found: true } } }
+        SchemaLocation { path: "", found: false }
+    }
+    fn generate(input: SchemaGenerateRequest) -> SchemaGenerateResult fails { rpcbin.Fault } { rpcbin.not_made("generate")? }
+}

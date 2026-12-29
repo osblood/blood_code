@@ -1,0 +1,227 @@
+/// The files of a repository, the editor, and what is not committed.
+namespace code_app
+
+pub fn ide(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let repo = s.picked(.IdeRepo)
+    v.row("bar", ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        pick_repo(s, .IdeRepo, "Repository", 240.0, mut v)
+        if s.status is .Some(g) { icon(mut v, "b", .GitBranch, t.muted); mono(mut v, "branch", g.branch, hue(t, .Open), .Hug, t); if g.ahead > 0 { note(mut v, "ahead", "↑ ${g.ahead}", t) }; if g.behind > 0 { note(mut v, "behind", "↓ ${g.behind}", t) } }
+        gap(mut v)
+        if repo != "" {
+            icon_button(mut v, "file", "New file", .FilePlus, t, ask(.NewFile, ""))
+            icon_button(mut v, "folder", "New folder", .FolderPlus, t, ask(.NewFolder, ""))
+            icon_button(mut v, "hidden", if s.hidden { "Leave out hidden files" } else { "Show hidden files" }, if s.hidden { .Eye } else { .EyeOff }, t, act(.Hidden, ""))
+            icon_button(mut v, "side", "Source control", .PanelRight, t, act(.Side, ""))
+        }
+    }
+    line_under(mut v, "bar-line", t)
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("files", ui.Box { w: .Fixed(250.0), h: .Fill, pad: all(8.0) }) { mut v =>
+            v.row("head", ui.Box { pad: sides(8.0, 6.0) }) { mut v => caps(mut v, "text", "Files", .Fill, t) }
+            if repo == "" { quiet(mut v, "none", "Select a repository above.", t) } else { tree(s, "", 0, mut v) }
+        }
+        edge("e1", t, mut v)
+        v.col("editor", ui.Box { w: .Fill, h: .Fill }) { mut v => editor(s, mut v) }
+        if s.side && repo != "" && v.width() > 1080.0 { edge("e2", t, mut v); v.scroll("control", ui.Box { w: .Fixed(290.0), h: .Fill, pad: all(12.0), gap: 6.0 }) { mut v => control(s, mut v) } }
+    }
+}
+
+pub fn edge(key: str, t: hero.theme.Theme, mut v: ui.View<Msg>) { v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.border)) }) }) }
+
+priv fn tree(s: State, folder: str, deep: u64, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let .Ok(list) = try s.folders.get(folder) else { return }
+    let now = if s.tab < s.tabs.len() { s.tabs[s.tab].path.clone() } else { "" }
+    for e in list {
+        let dir = e.kind is .Dir
+        let open = dir && s.folders.contains(e.path)
+        let mark: Option<workbench.git.GitChangeKind> = .None
+        if s.status is .Some(g) { for c in g.changes { if c.path == e.path || (dir && c.path.starts_with("${e.path}/")) { mark = .Some(c.kind); break } } }
+        let ink = if mark is .Some(k) { kind_ink(k, t) } else { t.foreground }
+        pressed_row(mut v, "f-${e.path}", if dir { "Folder ${e.path}" } else { "File ${e.path}" }, !dir && e.path == now, 26.0, 6.0 + 14.0 * deep.to_f32(), t, act(if dir { .Folder } else { .File }, e.path)) { mut v =>
+            if dir { hero.hero_icon(mut v, "turn", if open { .ChevronDown } else { .ChevronRight }, 12.0, t.muted, "") } else { v.spacer("turn", .Fixed(12.0), .Fixed(1.0)) }
+            hero.hero_icon(mut v, "icon", file_icon(e.name, dir), 15.0, if dir { hue(t, .Folder) } else { t.muted }, "")
+            hero.text(mut v, "name", short(e.name, 40), t, hero.Text { size: 13.0, width: .Fill, color: .Some(ink) })
+            if mark is .Some(k) && !dir { mono(mut v, "kind", kind_sign(k), ink, .Hug, t) }
+        }
+        if open { tree(s, e.path, deep + 1, mut v) }
+    }
+}
+
+pub fn kind_sign(k: workbench.git.GitChangeKind) -> str { match k { .Modified => "M", .Added => "A", .Deleted => "D", .Renamed => "R", .TypeChanged => "T", .Untracked => "U", .Conflict => "!" } }
+
+pub fn kind_ink(k: workbench.git.GitChangeKind, t: hero.theme.Theme) -> hero.core.RgbaColor { match k { .Added | .Untracked => t.success, .Deleted | .Conflict => t.danger, _ => t.warning } }
+
+priv fn editor(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    if s.tabs.len() == 0 { nothing(mut v, .FileCode, "No file is open", "Choose one at the left, or press ⌘K.", t); return }
+    v.row("tabs", ui.Box { h: .Fixed(38.0), gap: 2.0, align: .Center, pad: sides(6.0, 0.0) }) { mut v =>
+        for i in 0..s.tabs.len() {
+            let x = s.tabs[i]
+            let on = i == s.tab
+            v.row("tab$i", ui.Box { w: .Hug, h: .Fixed(30.0), gap: 6.0, align: .Center, pad: sides(10.0, 0.0), style: v.style(ui.Style { bg: .Some(if on { hero.ink(t.default) } else { ui.Color.clear() }), radius: 6.0 }) }) { mut v =>
+                hero.hero_icon(mut v, "icon", file_icon(x.path, false), 14.0, if on { t.accent } else { t.muted }, "")
+                go(mut v, "name", "${if x.unsaved() { "● " } else { "" }}${name_of(x.path)}", 13.0, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, if on { t.foreground } else { t.muted }, act(.Tab, "$i"))
+                hero.button(mut v, "close", "Close ${name_of(x.path)}", t, hero.Button { variant: .Ghost, size: .Sm, icon: .Some(.CircleX), icon_only: true }, act(.CloseTab, "$i"))
+            }
+        }
+    }
+    line_under(mut v, "tabs-line", t)
+    let x = s.tabs[s.tab]
+    file_view(x, if x.name == s.picked(.IdeRepo) { x.path } else { "${x.name} / ${x.path}" }, true, s.theme, mut v)
+}
+
+/// A file with its buttons: to read, or to write.
+pub fn file_view(x: Tab, name: str, moves: bool, t: hero.theme.Theme, mut v: ui.View<Msg>) {
+    v.row("file-head", ui.Box { h: .Fixed(42.0), gap: 6.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        mono(mut v, "path", name, t.muted, .Fill, t)
+        if x.edit is .Some(_) {
+            grey(mut v, "cancel", "Cancel", .None, t, act(.Cancel, ""))
+            blue(mut v, "save", "Save", .Some(.Save), !x.unsaved(), t, act(.Save, ""))
+        } else {
+            if x.paper.len() > 0 { grey(mut v, "raw", if x.raw { "Preview" } else { "Code" }, .Some(if x.raw { .BookOpen } else { .Code }), t, act(.Raw, "")) }
+            if x.text is .Some(text) { icon_button(mut v, "copy", "Copy the text", .Copy, t, act(.CopyText, text)) }
+            if moves {
+                icon_button(mut v, "path-copy", "Copy the path", .Link, t, act(.CopyText, x.path))
+                icon_button(mut v, "move", "Rename or move", .Move, t, ask(.Rename, x.path))
+                icon_button(mut v, "double", "Copy to", .Files, t, ask(.Copy, x.path))
+                icon_button(mut v, "drop", "Delete", .Trash2, t, ask(.DropFile, x.path))
+            }
+            if x.text is .Some(_) { blue(mut v, "edit", "Edit", .Some(.Pencil), false, t, act(.Edit, "")) }
+        }
+    }
+    line_under(mut v, "file-line", t)
+    if x.edit is .Some(e) {
+        // The rest of the window: head, bars and lines are about 190 high.
+        v.col("write", ui.Box { h: .Fill, pad: all(10.0) }) { mut v => code_area(mut v, "text", "Text of ${name_of(x.path)}", e, std.f32.max(200.0, v.height() - 206.0), t) }
+        return
+    }
+    v.scroll("read-${x.name}-${x.path}", ui.Box { h: .Fill, pad: sides(0.0, 8.0) }) { mut v =>
+        if x.text is .None { blank(mut v, "binary", .File, "This cannot be shown", x.why, t) { mut _v => () }; return }
+        if x.paper.len() > 0 && !x.raw { v.col("paper", ui.Box { pad: sides(28.0, 16.0) }) { mut v => let w = hero.available_width(mut v); paper(mut v, "text", x.paper, w, t) }; return }
+        if x.first > 0 { v.row("above", ui.Box { pad: all(8.0), justify: .Center }) { mut v => grey(mut v, "all", "Show the ${x.first} lines above", .None, t, act(.More, "")) } }
+        let cols = columns_in(mut v, hero.available_width(mut v) - 84.0)
+        let last = std.num.min(x.first + x.lines, x.code.len())
+        for i in x.first..last {
+            let look = v.style(ui.Style { bg: .Some(if i + 1 == x.mark { hero.ink(t.soft(.Warning, false)) } else { ui.Color.clear() }) })
+            v.row_ix(i, ui.Box { gap: 16.0, style: look }) { mut v => number(mut v, "n", .Some(i + 1), 52.0, t); v.col("line", ui.Box { w: .Fill }) { mut v => pieces(mut v, wrapped(x.code[i], cols), t) } }
+        }
+        if last < x.code.len() { v.row("below", ui.Box { pad: all(12.0), justify: .Center }) { mut v => grey(mut v, "more", "Show more of ${x.code.len()} lines", .None, t, act(.More, "")) } }
+    }
+}
+
+priv fn control(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let .Some(g) = s.status else { return }
+    v.row("head", ui.Box { gap: 6.0, align: .Center }) { mut v => caps(mut v, "text", "Source control", .Fill, t); counter(mut v, "n", "${g.changes.len()}", t) }
+    hero.input(mut v, "message", "Commit message…", s.field(.Commit), t, hero.Input { size: .Sm }) { move text => .Type { f: .Commit, text: move text } }
+    let off = g.changes.len() == 0 || s.field(.Commit).trim() == ""
+    v.row("do", ui.Box { gap: 6.0 }) { mut v =>
+        blue(mut v, "push", "Commit & push", .Some(.ArrowUp), off, t, act(.Commit, "push"))
+        hero.button(mut v, "commit", "Commit", t, hero.Button { variant: .Outline, size: .Sm, radius: .Md, disabled: off }, act(.Commit, ""))
+        icon_button(mut v, "pull", "Pull", .ArrowDown, t, act(.Pull, repo_dir(s, g.repo)))
+    }
+    for (name, which) in [("Changed", 0u64), ("Untracked", 1u64), ("Deleted", 2u64)] {
+        let list = [c.clone() for c in g.changes if (match c.kind { .Untracked => 1, .Deleted => 2, _ => 0 }) == which]
+        v.row("group-$name", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 2.0 } }) { mut v => caps(mut v, "text", "$name ${if list.len() > 0 { "${list.len()}" } else { "" }}", .Fill, t) }
+        if list.len() == 0 { quiet(mut v, "none-$name", "none", t) }
+        for i in 0..std.num.min(list.len(), 200) {
+            let c = list[i]
+            v.row("c-${c.path}", ui.Box { gap: 2.0, align: .Center }) { mut v =>
+                v.col("w", ui.Box { w: .Fill }) { mut v => pressed_row(mut v, "open", "Open ${c.path}", false, 28.0, 4.0, t, if c.kind is .Deleted { act(.ToDiffs, g.repo) } else { act(.File, c.path) }) { mut v =>
+                    mono(mut v, "kind", kind_sign(c.kind), kind_ink(c.kind, t), .Fixed(14.0), t)
+                    hero.text(mut v, "name", short(name_of(c.path), 30), t, hero.Text { size: 13.0, width: .Fill })
+                } }
+                icon_button(mut v, "undo", "Discard ${c.path}", .Undo2, t, ask(.Discard, c.path))
+            }
+        }
+    }
+    if g.changes.len() > 0 { v.row("diffs", ui.Box { pad: sides(0.0, 6.0) }) { mut v => link(mut v, "go", "See all differences", t, act(.ToDiffs, g.repo)) } }
+    v.row("recent", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 8.0, bottom: 2.0 } }) { mut v => caps(mut v, "text", "Recent commits", .Fill, t) }
+    for c in s.log { pressed_row(mut v, "log-${c.hash}", "Commit ${c.summary}", false, 40.0, 4.0, t, act(.Hit, "${g.repo}\n${c.hash}")) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+        hero.text(mut v, "what", short(c.summary, 36), t, hero.Text { size: 13.0, width: .Fill })
+        quiet(mut v, "who", "${sha(c.hash)} · ${short(c.author, 16)} · ${ago(c.when.secs, s.now)}", t)
+    } } }
+}
+
+pub fn diffs(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let repo = s.picked(.DiffRepo)
+    let rev = s.field(.Rev).trim().clone()
+    v.row("bar", ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        pick_repo(s, .DiffRepo, "Repository", 240.0, mut v)
+        hero.input(mut v, "rev", "Commit: empty for what is not committed", s.field(.Rev), t, hero.Input { size: .Sm, width: .Fixed(300.0), icon: .Some(.GitCommitHorizontal) }) { move text => .Type { f: .Rev, text: move text } }
+        grey(mut v, "show", "Show", .None, t, act(.Rev, ""))
+        if rev != "" { grey(mut v, "local", "Local changes", .Some(.Pencil), t, act(.Local, "")) }
+        gap(mut v)
+        if repo != "" { grey(mut v, "ide", "Open in IDE", .Some(.CodeXml), t, act(.ToIde, repo)) }
+    }
+    line_under(mut v, "bar-line", t)
+    if repo == "" { nothing(mut v, .GitPullRequest, "What changed?", "Select a repository above.", t); return }
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("list", ui.Box { w: .Fixed(310.0), h: .Fill, pad: all(8.0) }) { mut v =>
+            v.row("head", ui.Box { pad: sides(8.0, 6.0) }) { mut v => caps(mut v, "text", "Changed files ${s.changes.len()}", .Fill, t) }
+            if s.changes.len() == 0 { v.row("none", ui.Box { pad: sides(8.0, 2.0) }) { mut v => quiet(mut v, "text", "Nothing changed.", t) } }
+            for c in s.changes { pressed_row(mut v, "change-${c.path}", "Change ${c.path}", c.path == s.change, 28.0, 8.0, t, act(.Change, c.path)) { mut v =>
+                mono(mut v, "kind", kind_sign(c.kind), kind_ink(c.kind, t), .Fixed(14.0), t)
+                hero.text(mut v, "name", name_of(c.path), t, hero.Text { size: 13.0 })
+                quiet(mut v, "where", short(folder_of(c.path), 26), t)
+            } }
+            v.row("log-head", ui.Box { pad: ui.Insets { left: 8.0, right: 8.0, top: 16.0, bottom: 6.0 } }) { mut v => caps(mut v, "text", "Commits", .Fill, t) }
+            for c in s.log { pressed_row(mut v, "log-${c.hash}", "Commit ${c.summary}", rev != "" && c.hash.starts_with(rev), 42.0, 8.0, t, act(.Rev, c.hash)) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+                hero.text(mut v, "what", short(c.summary, 40), t, hero.Text { size: 13.0, width: .Fill })
+                quiet(mut v, "who", "${sha(c.hash)} · ${short(c.author, 18)} · ${ago(c.when.secs, s.now)}", t)
+            } } }
+        }
+        edge("e", t, mut v)
+        v.scroll("diff-${s.change}", ui.Box { w: .Fill, h: .Fill, pad: all(14.0), gap: 12.0 }) { mut v =>
+            for c in s.log { if rev != "" && c.hash.starts_with(rev) { v.col("about", ui.Box { gap: 4.0 }) { mut v => strong(mut v, "what", c.message.trim(), t); quiet(mut v, "who", "${c.author} · ${date_text(c.when.secs)} · ${c.hash}", t) } } }
+            if s.diff is .Some(d) { one_diff(d, rev == "", t, mut v) }
+        }
+    }
+}
+
+const DRAWN: u64 = 1200
+
+priv fn one_diff(d: workbench.git.GitFileDiff, local: bool, t: hero.theme.Theme, mut v: ui.View<Msg>) {
+    framed(mut v, "file", t) { mut v =>
+        head(mut v, "head", t) { mut v =>
+            mono(mut v, "path", d.path, t.foreground, .Fill, t)
+            mono(mut v, "plus", "+${d.added}", t.success, .Hug, t)
+            mono(mut v, "minus", "-${d.removed}", t.danger, .Hug, t)
+            icon_button(mut v, "copy", "Copy the path", .Copy, t, act(.CopyText, d.path))
+            if local { grey(mut v, "undo", "Discard file", .Some(.Undo2), t, ask(.Discard, d.path)) }
+        }
+        if d.hunks.len() == 0 { v.col("nothing", ui.Box { pad: all(16.0) }) { mut v => quiet(mut v, "text", if d.binary { "This is not text." } else { "No line is different." }, t) }; return }
+        let cols = columns_in(mut v, hero.available_width(mut v) - 140.0)
+        let drawn: u64 = 0
+        for h in 0..d.hunks.len() {
+            let hunk = d.hunks[h]
+            if drawn >= DRAWN { v.row("cut", ui.Box { pad: all(12.0) }) { mut v => quiet(mut v, "text", "The rest is not shown: this difference is very long.", t) }; break }
+            v.row("hunk$h", ui.Box { h: .Fixed(32.0), align: .Center, gap: 8.0, pad: ui.Insets { left: 112.0, right: 8.0, top: 0.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(hero.ink(hue(t, .Hunk))) }) }) { mut v =>
+                mono(mut v, "text", "@@ -${hunk.old_from},${hunk.old_count} +${hunk.new_from},${hunk.new_count} @@", t.muted, .Fill, t)
+                if local { quiet_link(mut v, "undo", "Discard this hunk", t, ask(.DropHunk, "$h")) }
+            }
+            let lexer = syntax.start(ending(d.path))
+            let spans: Vec<syntax.Span> = []
+            for l in 0..hunk.lines.len() {
+                if drawn >= DRAWN { break }
+                drawn += 1
+                let x = hunk.lines[l]
+                let text = std.text.replace(std.text.replace(std.text.replace(x.text, "\r", ""), "\n", ""), "\t", "    ")
+                syntax.lex_line(mut lexer, text, mut spans)
+                let toks = [Tok { text: text[p.start..p.end].clone(), tone: p.tone } for p in spans]
+                let (line, side, sign) = match x.side { .New => (hero.ink(hue(t, .AddLine)), hero.ink(hue(t, .AddSide)), "+"), .Old => (hero.ink(hue(t, .CutLine)), hero.ink(hue(t, .CutSide)), "-"), .Same => (ui.Color.clear(), ui.Color.clear(), " ") }
+                v.row("line$h-$l", ui.Box { style: v.style(ui.Style { bg: .Some(line) }) }) { mut v =>
+                    v.row("side", ui.Box { w: .Fixed(96.0), h: .Fill, pad: ui.Insets { left: 0.0, right: 8.0, top: 0.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(side) }) }) { mut v =>
+                        number(mut v, "old", if x.old is .Some(n) { .Some(n.to_u64()) } else { .None }, 44.0, t)
+                        number(mut v, "new", if x.new is .Some(n) { .Some(n.to_u64()) } else { .None }, 44.0, t)
+                    }
+                    hero.text(mut v, "sign", sign, t, hero.Text { size: 12.5, face: ui.FACE_MONO, width: .Fixed(24.0), align: .Center, line_height: PITCH })
+                    v.col("text", ui.Box { w: .Fill }) { mut v => pieces(mut v, wrapped(CodeLine { toks: move toks }, cols), t) }
+                }
+            }
+        }
+    }
+}

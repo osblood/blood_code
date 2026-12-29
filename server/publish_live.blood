@@ -1,0 +1,7 @@
+/// What the domain `publish` does. This file is yours: `oschema` made it once, and never writes it again.
+namespace workbench.publish
+
+pub layer PublishApi.Live: PublishApi {
+    fn publish_inspect(req: PublishInspectReq) -> PublishDraft fails { rpcbin.Fault } { rpcbin.not_made("publish_inspect")? }
+    fn publish_expose_and_announce(req: PublishRunReq) -> PublishRunResult fails { rpcbin.Fault } { rpcbin.not_made("publish_expose_and_announce")? }
+}

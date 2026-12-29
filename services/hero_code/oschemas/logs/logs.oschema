@@ -1,0 +1,55 @@
+# hero_code.logs — shared hero_proc log store
+
+LogEntry = {
+  logid?:    u64
+  src?:      str
+  tags?:     [str]
+  epoch?:    otime
+  loglevel?: u32    # lower=more severe
+  error?:    bool
+  content?:  str
+}
+
+LogsInsertRequest = {
+  src:       str    # unverified caller-supplied source
+  content:   str
+  tags?:     [str]
+  loglevel?: u32    # ?=0 (most severe)
+  error?:    bool   # ?=false
+  epoch?:    otime  # ?=now
+}
+
+LogsGetRequest = {
+  src?:          str
+  limit?:        u32    # ?=1000
+  offset?:       u32    # ?=0
+  epoch_from?:   otime
+  epoch_to?:     otime  # ?/0=unbounded
+  loglevel_max?: u32    # loglevel <= this; ?/0=any
+  error_only?:   bool
+}
+
+LogsCountRequest = {
+  src?:          str
+  epoch_from?:   otime
+  epoch_to?:     otime  # ?/0=unbounded
+  error_only?:   bool
+  loglevel_max?: u32    # loglevel <= this; ?/0=any
+}
+
+# Require at least one of src or epoch_to (empty filter refused).
+LogsDeleteRequest = {
+  src?:      str    # dotted prefix w/ optional trailing *; ?/""=all (requires epoch_to)
+  epoch_to?: otime  # ?/0=any age (requires src)
+}
+
+service LogsService {
+  version:     "0.2.0"
+  description: "Hero Code logs domain — read, count, and append shared log entries"
+
+  insert(input: LogsInsertRequest) -> bool
+  get(input: LogsGetRequest)       -> [LogEntry] # may contain secrets; prefer count/sources
+  count(input: LogsCountRequest)   -> u64
+  sources()                        -> [str]      # may be cached
+  delete(input: LogsDeleteRequest) -> u32        # affects shared store across services
+}

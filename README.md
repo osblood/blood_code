@@ -1,0 +1,66 @@
+# blood_code
+
+The workbench of a Hero, written in the language Blood: repositories, files, changes, jobs, logs, skills, contexts and
+scratchpads, as a service and as a window. It is a port of hero_code, and speaks binary RPC only.
+
+```bash
+make            # shows all it can do
+make check      # what must be good before a push
+make run        # builds the server, installs it as blood_code, and starts it under hero_proc
+make app-run    # the window, on that server
+make app-test   # the main work in the window, off the screen
+```
+
+It needs Blood 0.0.25, and `blood_lib`, `blood_oschema` and `hero_code` beside this repo.
+
+| Folder | What it holds |
+|---|---|
+| `server` | the program: `<domain>_live.blood` are the methods |
+| [desktop](desktop/README.md) | the window, made with BloodHeroUI |
+| `services/hero_code` | the contract, copied from hero_code with `make contract`, without slides. Do not edit it here, except the domain `git` |
+| `integration_test` | the service that runs here, with what it makes taken away again |
+
+## Libraries of our own
+
+What Blood did not have is ported from Rust, as libraries that another program can use too. They are in Git here, and
+`lib.own` names them. The others in `lib/` come from blood_lib with `make libs`.
+
+| Library | What it does |
+|---|---|
+| [code_tree](lib/code_tree/README.md) | finds repositories and collections, and keeps paths inside a folder |
+| [git_work](lib/git_work/README.md) | state, history, differences and hunks of a working copy |
+| [proc](lib/proc/README.md) | jobs and logs of hero_proc |
+| [schema_read](lib/schema_read/README.md) | reads `.oschema` for an editor: outline and errors |
+| [skill_book](lib/skill_book/README.md) | skills on disk, with their tags |
+
+## What is different from hero_code
+
+- **The domain `git` is ours.** hero_code sends git work to hero_system_sal. The window needs status, history and
+  hunks at once, so they are methods here.
+- **There are no slides**, not in the window and not in the contract: `scripts/no_slides.py` takes them out after each copy.
+- **WebDAV and share links are not served.** They need HTTP, and this program has one binary socket.
+- A repository with a `package.lock` of Blood is built with its own `make`, others with `lab build`.
+- Changes inside a git submodule are not seen.
+
+**Not written yet,** 80 methods. They answer *not written yet*:
+
+| Domain | Methods |
+|---|---|
+| `build_flow` | `artifacts_install`, `build`, `run_list`, `run_logs`, `run_status`, `session_sync` |
+| `code` | `bulk ci_fix`, `ci_fix` |
+| `collections` | `find`, `get`, `registered` |
+| `dav` | `list of sid` |
+| `docs_build` | `book_create`, `book_get`, `book_meta_set`, `book_search`, `book_share`, `chapter_add`, `chapter_rename`, `chapter_reorder`, `ensure`, `overview`, `rebuild`, `status` |
+| `git_flow` | `ai_status`, `merge_branch`, `worktree_create`, `worktree_merge` |
+| `job` | `watch` |
+| `mcp` | `endpoints` |
+| `mdedit` | `doc_check`, `doc_close`, `doc_diff`, `doc_edit`, `doc_open`, `doc_resolve`, `doc_save`, `doc_watch`, `tree_unwatch`, `tree_watch`, `tree_watch_start` |
+| `oschema` | `generate` |
+| `publish` | `publish_expose_and_announce`, `publish_inspect` |
+| `repair` | `act`, `close`, `diff`, `get`, `grant`, `job`, `open`, `park`, `renew`, `revoke`, `stop`, `takeover` |
+| `repo` | `branch_push`, `branches`, `clone`, `commit_status`, `commit_status_many`, `create`, `default_branch_set`, `delete`, `info`, `list`, `rename`, `search`, `user`, `web_url` |
+| `scratchpad` | `explorer_url`, `mcp`, `share_create`, `share_list`, `share_revoke` |
+| `skills` | `fix` |
+| `system` | `autoupdate_get`, `autoupdate_run`, `autoupdate_set`, `autoupdate_tick` |
+
+This is research: no Hero runs on it.

@@ -1,0 +1,12 @@
+namespace skill_book
+
+test "the skills of this machine are read" {
+    provide { std.sys.Host } {
+        let root = "${std.sys.Env.var("HOME") ?? ""}/hero/code/hero_skills/skills"
+        if std.sys.Fs.exists(root) ?? false {
+            let all = read(root, "hero_skills")
+            assert all.len() > 50
+            assert all.any({ s => s.name == "code_sync" && s.category == "code" && s.description != "" })
+        }
+    }
+}

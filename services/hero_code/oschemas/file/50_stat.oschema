@@ -1,0 +1,9 @@
+# hero_code.file — file_stat (missing paths return exists=false, zeroed fields)
+
+FileStat = {
+  path:     str
+  exists:   bool
+  is_dir:   bool
+  size:     u64    # bytes; 0 for dirs/missing
+  modified: otime  # 0 if unavailable/missing
+}

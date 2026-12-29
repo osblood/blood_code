@@ -17,7 +17,7 @@ contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ..
 .PHONY: ui ui-run ui-test install-ui
 ui: libs ## The window, in target/hcode_ui
 	@mkdir -p target
-	@$(BLOOD) build code_ui.main -o target/hcode_ui.new && mv -f target/hcode_ui.new target/hcode_ui
+	@$(BLOOD_LIB)/scripts/build_window.py code_ui.main target/hcode_ui.new && mv -f target/hcode_ui.new target/hcode_ui
 
 install-ui: ui ## Build the window and put it in ~/hero/bin, as hcode_ui
 	@mkdir -p $(BIN) && cp target/hcode_ui $(BIN)/hcode_ui.new && mv -f $(BIN)/hcode_ui.new $(BIN)/hcode_ui

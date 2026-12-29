@@ -53,30 +53,30 @@ pub layer Drives.Of(desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64
     fn renew(lock: str, secs: u64, owner: str, now: i64) -> drive.Held fails { drive.Trouble } { let r = desk.with { mut d => try d.renew(lock, secs, owner, now) }; r? }
     fn unlock(lock: str, owner: str) -> bool { desk.with { mut d => d.unlock(lock, owner) } }
     fn put(at: drive.Spot, id: str, path: str, temp: str, check: drive.Check, now: i64) -> drive.Item fails { drive.Trouble } {
-        let r = change.with { mut n =>
+        let r: Result<drive.Item, drive.Trouble> = change.with { mut n =>
             n += 1
             let free = desk.with { mut d => try d.free(id, path, check.lock, now) }
-            try { free?; drive.finish(at, temp, check)? }
+            match free { .Err(e) => .Err(e), .Ok(_) => try drive.finish(at, temp, check) }
         }
         r?
     }
     fn make_dir(at: drive.Spot) -> drive.Item fails { drive.Trouble } { let r = change.with { mut n => n += 1; try drive.make_dir(at) }; r? }
     fn delete(at: drive.Spot, id: str, path: str, check: drive.Check, now: i64) fails { drive.Trouble } {
-        let r = change.with { mut n =>
+        let r: Result<(), drive.Trouble> = change.with { mut n =>
             n += 1
             let free = desk.with { mut d => try d.free(id, path, check.lock, now) }
-            try { free?; drive.delete(at, check)? }
+            match free { .Err(e) => .Err(e), .Ok(_) => try drive.delete(at, check) }
         }
         r?
     }
     fn carry(how: drive.How, a: drive.Spot, b: drive.Spot, id: str, paths: (str, str), replace: bool, check: drive.Check, temp: str, now: i64) -> drive.Item fails { drive.Trouble } {
-        let r = change.with { mut n =>
+        let r: Result<drive.Item, drive.Trouble> = change.with { mut n =>
             n += 1
             let free = desk.with { mut d => try {
                 if how == .Move { d.free(id, paths.0, check.lock, now)? }
                 d.free(id, paths.1, check.lock, now)?
             } }
-            try { free?; drive.carry(how, a, b, replace, check, temp)? }
+            match free { .Err(e) => .Err(e), .Ok(_) => try drive.carry(how, a, b, replace, check, temp) }
         }
         r?
     }

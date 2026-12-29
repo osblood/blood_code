@@ -1,5 +1,6 @@
 # blood_code: the contract is that of hero_code, the service has a name of its own
-NAME     = blood_code
+# The programs are hcode (the window) and hcode_server (the service, which keeps the name blood_code).
+NAME     = hcode_server
 CONTRACT = hero_code
 
 ##@ blood_code
@@ -12,10 +13,16 @@ contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ..
 	@git status --short services
 
 ##@ The workbench in a window (desktop/)
-.PHONY: app app-run app-test
+.PHONY: app app-run app-test install-app
 app: libs ## The window, in target/code_app
 	@mkdir -p target
 	@$(BLOOD) build code_app.main -o target/code_app.new && mv -f target/code_app.new target/code_app
+
+install-app: app ## Build the window and put it in ~/hero/bin, as hcode
+	@mkdir -p $(BIN) && cp target/code_app $(BIN)/hcode.new && mv -f $(BIN)/hcode.new $(BIN)/hcode
+
+# `make install` puts both there: the recipe in the Makefile does hcode_server.
+install: install-app
 
 app-run: app ## Build it and open it. The server must run: make run
 	@target/code_app

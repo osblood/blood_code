@@ -392,7 +392,7 @@ def far(*args):
     """The Foundry that the window has: the first of these two with a socket for binary calls."""
     sockets = os.path.join(os.environ.get("PATH_SOCKETS") or os.path.expanduser("~/hero/var/sockets"), "local")
     service = next(s for s in ("hero_foundry", "blood_foundry") if os.path.exists(f"{sockets}/{s}/rpc_bin.sock"))
-    tool = os.path.expanduser("~/hero/bin/blood_foundry_client")
+    tool = os.path.expanduser("~/hero/bin/hfoundry_client")
     return subprocess.run([tool, service, *args], capture_output=True, text=True, check=True).stdout
 
 

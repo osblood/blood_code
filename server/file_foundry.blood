@@ -1,0 +1,90 @@
+/// The files of a Foundry repository, for the domain `file`: the same calls as for a folder of the disk, answered by
+/// the Foundry of this machine. They are asked for the one who asked us, so Foundry decides what they may see.
+namespace workbench.file
+
+/// The place in Foundry that a root names: `<repo>`, or `<repo>@<branch>`.
+priv fn far(root: Option<FileRoot>) -> Option<foundry.Place> {
+    if root is .Some(r) { if r.kind is .Foundry { return .Some(foundry.place_of(r.name)) } }
+    .None
+}
+
+/// Where the sockets of this machine are.
+pub fn sockets() -> str needs { workbench.Home } {
+    let r = workbench.Home.proc_place().router.path
+    std.path.parent(std.path.parent(r) ?? "") ?? ""
+}
+
+priv fn far_open(p: foundry.Place) -> rpcbin.Peer needs { workbench.Home, rpcbin.Caller, std.sys.Fs, std.sys.Net } fails { rpcbin.Fault } {
+    if p.repo == "" { fail workbench.wrong("name the repository") }
+    let at = sockets()
+    let .Some(service) = foundry.service_in(at) else { fail rpcbin.Fault { status: 1, code: -32603, text: "no Foundry runs on this machine: start hero_foundry or blood_foundry" } }
+    let w = rpcbin.Caller.who()
+    foundry.connect(at, service, foundry.Who { user_key: w.user_key.clone(), router_key: w.router_key.clone(), anonymous: w.anonymous, vid: w.vid })?
+}
+
+/// What Foundry says, in our words.
+priv fn told(e: rpcbin.Fault, path: str) -> rpcbin.Fault {
+    if foundry.is_taken(e) { return rpcbin.Fault { status: 1, code: -32010, text: "$path is there already", data: .Some("{\"code\":\"DST_EXISTS\"}") } }
+    if foundry.is_conflict(e) { return workbench.wrong("$path was changed by somebody else since it was read") }
+    e.clone()
+}
+
+priv fn far_entry(e: foundry.FileEntry) -> FileEntry {
+    FileEntry { name: e.name.clone(), path: e.path.clone(), kind: if e.is_dir { .Dir } else { .File }, size: e.size, modified: rpcbin.Time { secs: (e.modified ?? 0).to_i64() } }
+}
+
+priv fn far_list(p: foundry.Place, path: str, hidden: bool) -> FileListResult needs { foundry.Repo } fails { rpcbin.Fault } {
+    let out = [far_entry(e) for e in foundry.list(p, path)? if hidden || !code_tree.is_hidden(e.name)]
+    in_order(mut out)
+    FileListResult { path: foundry.clean(path)?, entries: out }
+}
+
+priv fn far_find(p: foundry.Place, input: FileFindRequest) -> FileFindResult needs { foundry.Repo } fails { rpcbin.Fault } {
+    let folder = foundry.clean(input.path)?
+    let out: Vec<FileEntry> = []
+    let names: Set<str> = Set.new()
+    let r = foundry.Repo.repo_find_files(foundry.FindFilesInput { repo_name: p.repo.clone(), branch: p.branch.clone(), pattern: "*", max_depth: if input.recursive { input.max_depth } else { 1 }, directory: folder.clone() })?
+    for f in r.files {
+        let name = std.path.file_name(f.path) ?? f.path.clone()
+        if input.ignore.any({ x => code_tree.matches(x, name) }) || (input.patterns.len() > 0 && !input.patterns.any({ x => code_tree.matches(x, name) })) { continue }
+        if !names.insert(f.path.clone()) { continue }
+        out.push(FileEntry { name, path: f.path.clone(), kind: .File, size: f.size, modified: rpcbin.Time { secs: 0 } })
+    }
+    FileFindResult { path: folder, entries: out, truncated: false }
+}
+
+priv fn far_read(p: foundry.Place, path: str) -> FileReadResult needs { foundry.Repo } fails { rpcbin.Fault } {
+    let .Some(e) = foundry.entry(p, path)? else { fail workbench.missing("there is no file '$path'") }
+    if e.is_dir { fail workbench.wrong("'$path' is a folder") }
+    if e.size > MOST_TEXT { fail workbench.wrong("'$path' is too large to show: ${e.size / 1_000_000} MB") }
+    let .Some(text) = foundry.read(p, path)? else { fail workbench.wrong("'$path' is not text") }
+    FileReadResult { path: e.path.clone(), content: text, engine: engine_of(e.path) }
+}
+
+priv fn far_stat(p: foundry.Place, path: str) -> FileStat needs { foundry.Repo } fails { rpcbin.Fault } {
+    let full = foundry.clean(path)?
+    let .Some(e) = foundry.entry(p, path)? else { return FileStat { path: full, modified: rpcbin.Time { secs: 0 } } }
+    FileStat { path: full, exists: true, is_dir: e.is_dir, size: e.size, modified: rpcbin.Time { secs: (e.modified ?? 0).to_i64() } }
+}
+
+/// Each of these is a commit.
+priv fn far_write(p: foundry.Place, input: FileWriteRequest) -> FileWriteResult needs { foundry.Repo } fails { rpcbin.Fault } {
+    let full = foundry.clean(input.path)?
+    if full == "" { fail workbench.wrong("this is the repository itself, not something in it") }
+    let was = foundry.entry(p, full)?
+    if was is .Some(e) { if e.is_dir { fail workbench.wrong("'$full' is a folder") } }
+    let _ = foundry.write(p, full, input.content, was) catch { e => fail told(e, full) }
+    FileWriteResult { ok: true, path: full }
+}
+
+priv fn far_carry(p: foundry.Place, how: foundry.How, src: str, dst: str, over: bool) -> FileWriteResult needs { foundry.Repo } fails { rpcbin.Fault } {
+    let (a, b) = (foundry.clean(src)?, foundry.clean(dst)?)
+    if a == "" || b == "" { fail workbench.wrong("this is the repository itself, not something in it") }
+    if a == b || b.starts_with("$a/") || a.starts_with("$b/") { fail workbench.wrong("$src cannot go onto itself or into itself") }
+    foundry.carry(how, p, a, b, over) catch { e => fail told(e, b) }
+    FileWriteResult { ok: true, path: b }
+}
+
+priv fn far_dir(p: foundry.Place, path: str) -> FileWriteResult needs { foundry.Repo } fails { rpcbin.Fault } { foundry.make_dir(p, path)?; FileWriteResult { ok: true, path: foundry.clean(path)? } }
+
+priv fn far_delete(p: foundry.Place, path: str) -> FileWriteResult needs { foundry.Repo } fails { rpcbin.Fault } { foundry.delete(p, path)?; FileWriteResult { ok: true, path: foundry.clean(path)? } }

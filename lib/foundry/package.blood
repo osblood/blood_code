@@ -1,0 +1,8 @@
+/// `foundry`: the repositories of Foundry from a program: which ones there are, and their files, branches and commits.
+/// `api.blood` is written by `scripts/foundry_api.py`.
+Package {
+    name: "foundry"
+    deps: [
+        Dep { name: "rpcbin" },
+    ]
+}

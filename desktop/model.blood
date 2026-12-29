@@ -17,28 +17,30 @@ pub fn pages() -> Vec<(Page, str, hero.theme.IconName, str)> {
 
 /// The fields of one line.
 @derive(Copy, Eq)
-pub enum F { Repos, Grep, GrepIn, Files, Jobs, Logs, Skills, Pads, Schemas, Dav, Commit, Rev, Branches, Script, Content }
-pub const FIELDS: u64 = 15
-pub fn f_at(f: F) -> u64 { match f { .Repos => 0, .Grep => 1, .GrepIn => 2, .Files => 3, .Jobs => 4, .Logs => 5, .Skills => 6, .Pads => 7, .Schemas => 8, .Dav => 9, .Commit => 10, .Rev => 11, .Branches => 12, .Script => 13, .Content => 14 } }
+pub enum F { Repos, Grep, GrepIn, Files, Jobs, Logs, Skills, Pads, Schemas, Dav, Commit, Rev, Branches, Script, Content, PickName, PickAbout, PickOnly, PickFind }
+pub const FIELDS: u64 = 19
+pub fn f_at(f: F) -> u64 { match f { .Repos => 0, .Grep => 1, .GrepIn => 2, .Files => 3, .Jobs => 4, .Logs => 5, .Skills => 6, .Pads => 7, .Schemas => 8, .Dav => 9, .Commit => 10, .Rev => 11, .Branches => 12, .Script => 13, .Content => 14, .PickName => 15, .PickAbout => 16, .PickOnly => 17, .PickFind => 18 } }
 
 /// The lists of which one is picked.
 @derive(Copy, Eq)
-pub enum Slot { Shown, IdeRepo, DiffRepo, SearchRepo, JobStatus, LogLevel, LogSpan, SkillTag, SkillTech, SkillFrom, DavKind, Engine, ShellIn }
+pub enum Slot { Shown, IdeRepo, DiffRepo, SearchRepo, JobStatus, LogLevel, LogSpan, SkillTag, SkillTech, SkillFrom, Engine, ShellIn, IdeBranch }
 pub const SLOTS: u64 = 13
-pub fn at(s: Slot) -> u64 { match s { .Shown => 0, .IdeRepo => 1, .DiffRepo => 2, .SearchRepo => 3, .JobStatus => 4, .LogLevel => 5, .LogSpan => 6, .SkillTag => 7, .SkillTech => 8, .SkillFrom => 9, .DavKind => 10, .Engine => 11, .ShellIn => 12 } }
+pub fn at(s: Slot) -> u64 { match s { .Shown => 0, .IdeRepo => 1, .DiffRepo => 2, .SearchRepo => 3, .JobStatus => 4, .LogLevel => 5, .LogSpan => 6, .SkillTag => 7, .SkillTech => 8, .SkillFrom => 9, .Engine => 10, .ShellIn => 11, .IdeBranch => 12 } }
 
 /// What a dialog is open for. `key` in Dialog says of what.
 @derive(Copy, Eq)
-pub enum Ask { AddRepo, RepoTags, DropRepo, Push, NewBranch, DropBranch, NewFile, NewFolder, Rename, Copy, DropFile, Discard, DropHunk, NewPad, EditPad, DropPad, Mcp, ImportMcp, DropMcp, Context, DropContext, SkillTags, KeepSkills, ClearJobs, DropJob, DropLogs, Shutdown, LeaveEdit }
+pub enum Ask { AddRepo, RepoTags, DropRepo, Push, NewBranch, DropBranch, NewFile, NewFolder, Rename, Copy, DropFile, Discard, DropHunk, NewPad, EditPad, DropPad, Mcp, ImportMcp, DropMcp, DropContext, SkillTags, KeepSkills, ClearJobs, DropJob, DropLogs, Shutdown, LeaveEdit, NewFoundry, FarBranch, CloseNet }
 
 /// What a button does. `key` in Msg.Do says with what.
 @derive(Copy, Eq)
 pub enum Act {
     Reload, Back, Forward, Shade, Palette, Stats
     // Repositories. Without a key it is for all that are marked.
-    Mark, MarkAll, MarkChanged, ChangedOnly, Forge, Row, Pull, Push, Build, Install, Restart, Check, Info, Hide, FetchAll, Clone, ToIde, ToDiffs, Branches, Switch
+    Mark, MarkAll, MarkChanged, ChangedOnly, Kind, Row, Pull, Push, Build, Install, Restart, Check, Info, Hide, FetchAll, Clone, ToIde, ToDiffs, Branches, Switch
+    // A repository of Foundry, and the network drive of hero_router.
+    FarPull, FarPush, FarFlush, NetOpen, NetShow
     // Files.
-    Folder, File, Tab, CloseTab, Edit, Save, Cancel, Raw, More, Hidden, Side, Commit
+    Folder, File, Tab, CloseTab, Edit, Save, Cancel, Look, Full, PopOut, Slim, Files, More, Hidden, Side, Commit
     // Diffs.
     Change, Rev, Local
     Grep, Case, Regex, Hit
@@ -46,8 +48,11 @@ pub enum Act {
     Source, Errors, FindLogs
     Skill, SkillMark, SkillCheck, SkillSync, SkillSet
     Pad, PadFile, PadUp
+    // The drives: `DriveGo` is a drive and a path in it.
+    DriveGo, DriveUp, DriveFile, DriveMore, DrivePath, Conflicts
     McpTest, McpOn, McpExport
-    Context, Render
+    // Choosing what is in a context.
+    Context, Render, PickNew, PickFold, PickTick, PickOnly, PickFind, PickShut, PickSave, PickCancel, PickNone
     Collection, Schema
     Script, Doc
     CopyText, Close, Confirm
@@ -64,7 +69,7 @@ pub enum Msg {
     B { text: str }
     C { text: str }
     Notes { change: ui.FieldChange }
-    Text { change: ui.FieldChange }
+    Text { stroke: Stroke, lie: Lie }
     Dismiss { key: str }
     Url { url: str }
     Tick
@@ -76,6 +81,9 @@ pub struct Tab {
     /// Of the repository or of the scratchpad; empty for the code folder.
     pub name: str
     pub path: str
+    /// In which drive it is, and which version of it this is. Empty: it is no file of a drive.
+    pub drive: str = ""
+    pub etag: str = ""
     /// .None: it is not text, and `why` says so.
     pub text: Option<str> = .None
     pub why: str = ""
@@ -83,6 +91,8 @@ pub struct Tab {
     pub paper: Vec<Block> = []
     pub edit: Option<CodeState> = .None
     pub raw: bool = false
+    /// Markdown is written at the left and shown at the right.
+    pub both: bool = false
     pub lines: u64 = LINES
     /// The first line that is shown: a hit of a search is not on top of a long file.
     pub first: u64 = 0
@@ -92,7 +102,7 @@ pub struct Tab {
 
 pub const LINES: u64 = 600
 
-pub fn Tab.unsaved(x: Tab) -> bool { if x.edit is .Some(e) { x.text is .Some(t) && e.value() != t } else { false } }
+pub fn Tab.unsaved(x: Tab) -> bool { if x.edit is .Some(e) { x.text is .Some(t) && !e.is(t) } else { false } }
 
 pub struct Dialog {
     pub ask: Ask
@@ -106,6 +116,26 @@ pub struct Dialog {
 
 /// Work on several repositories that hero_proc does now.
 pub struct Batch { pub word: str, pub sids: Vec<str>, pub done: u64 = 0, pub failed: u64 = 0, pub skipped: u64 = 0 }
+
+/// A file and how it is shown, as one argument for another window.
+@derive(std.Json)
+pub struct Popped { pub kind: workbench.file.FileRootKind, pub name: str, pub path: str, pub look: str, pub drive: str = "" }
+
+/// What is being chosen for a context.
+pub struct Choosing {
+    /// Empty: it is a new one.
+    pub sid: str = ""
+    /// Files and folders below the code folder. A folder stands for all in it.
+    pub paths: Vec<str> = []
+    /// The folders that are open in the tree, with what is in them.
+    pub open: Map<str, Vec<workbench.file.FileEntry>> = Map.new()
+    /// The files with a name like this.
+    pub asked: str = ""
+    pub found: Vec<workbench.file.FileEntry> = []
+    pub more: bool = false
+    pub sum: Option<workbench.context.ContextEstimateResult> = .None
+    pub changed: bool = false
+}
 
 pub struct State {
     pub theme: hero.theme.Theme
@@ -136,9 +166,17 @@ pub struct State {
     pub activity: Option<workbench.git.GitActivity> = .None
     pub root: str = ""
     pub repos: Vec<workbench.code.RepoStatus> = []
-    /// How many repositories the lists to choose from have.
-    pub known: u64 = 0
-    pub forge: bool = false
+    /// Of what the lists to choose from were made.
+    pub known: str = ""
+    /// Which kinds of repositories are shown: see `KINDS`.
+    pub shown: Set<str> = Set.new()
+    /// The repositories of Foundry, which service has them, and why there are none.
+    pub foundry: Vec<foundry.RepositoryInfo> = []
+    pub foundry_name: str = ""
+    pub foundry_why: str = ""
+    /// The branch and the last commits, when the IDE has a repository of Foundry.
+    pub branch: str = "trunk"
+    pub far_log: Vec<foundry.CommitSummary> = []
     pub remote: Vec<workbench.code.RepoStatus> = []
     pub marked: Set<str> = Set.new()
     pub changed_only: bool = false
@@ -150,6 +188,14 @@ pub struct State {
 
     pub folders: Map<str, Vec<workbench.file.FileEntry>> = Map.new()
     pub hidden: bool = false
+    /// The open file has the whole window.
+    pub full: bool = false
+    /// This window is only for one file: what `file_words` made of it. Empty: it is the workbench.
+    pub alone: str = ""
+    /// The bar at the left shows only its pictures.
+    pub slim: bool = false
+    /// The files of the repository are beside the editor.
+    pub files: bool = true
     pub side: bool = true
     pub tabs: Vec<Tab> = []
     pub tab: u64 = 0
@@ -182,8 +228,7 @@ pub struct State {
     pub mcps: Vec<workbench.mcp.McpEntry> = []
     pub tested: Map<str, workbench.mcp.McpTestResult> = Map.new()
     pub contexts: Vec<workbench.context.Context> = []
-    pub context: str = ""
-    pub estimate: Option<workbench.context.ContextEstimateResult> = .None
+    pub choosing: Option<Choosing> = .None
     pub rendered: str = ""
     pub collections: Vec<workbench.collections.CollectionInfo> = []
     pub collection: str = ""
@@ -192,7 +237,17 @@ pub struct State {
     pub pad: str = ""
     pub pad_at: str = ""
     pub pad_files: Vec<workbench.scratchpad.ScratchpadTreeEntry> = []
-    pub dav: Vec<workbench.dav.DavResource> = []
+    pub drives: Vec<workbench.vfs.VfsInfo> = []
+    /// The drive that is shown, the folder in it, and what is in that folder.
+    pub drive: str = "repos"
+    pub drive_at: str = ""
+    pub entries: Vec<workbench.vfs.VfsEntry> = []
+    /// There is more in this folder, after this name.
+    pub entries_next: Option<str> = .None
+    pub conflicts_open: bool = false
+    /// The network drive of hero_router, and why there is none.
+    pub net: Option<DriveState> = .None
+    pub net_why: str = ""
     pub conflicts: Vec<workbench.collections.CollectionConflict> = []
     pub schemas: Option<workbench.oschema.SchemaScanSummary> = .None
     pub domain: str = ""
@@ -235,22 +290,30 @@ pub fn State.new(service: str, dark: bool) -> State {
     let s = State { theme: github(dark), service: service.clone(), palette: hero.PickerState.new([]), picks: move picks }
     for _ in 0..FIELDS { s.fields.push("") }
     s.picks[at(.Shown)] = choose([choice("visible", "Visible"), choice("hidden", "Hidden"), choice("all", "All")], "visible")
+    s.show("local,foundry")
     s.picks[at(.JobStatus)] = choose([choice(NOBODY, "All statuses"), choice("running", "Running"), choice("pending", "Pending"), choice("failed", "Failed"), choice("succeeded", "Succeeded"), choice("cancelled", "Cancelled")], "")
     s.picks[at(.LogLevel)] = choose([choice(NOBODY, "Any level"), choice("1", "Up to info"), choice("2", "Up to notice"), choice("3", "Up to warning"), choice("5", "Up to error")], "")
     s.picks[at(.LogSpan)] = choose([choice("today", "Today"), choice("day", "Last 24 hours"), choice("week", "Last 7 days"), choice(NOBODY, "All time")], "day")
-    s.picks[at(.DavKind)] = choose([choice("scratch", "Scratchpads"), choice("repos", "Repositories"), choice("collections", "Collections")], "repos")
     s.picks[at(.Engine)] = choose([choice("bash", "bash"), choice("python3", "python3"), choice("node", "node"), choice("bun", "bun"), choice("nu", "nushell")], "bash")
     move s
 }
 
-/// The repositories that the filters let through.
-pub fn State.shown_repos(s: State) -> Vec<workbench.code.RepoStatus> {
+/// What the kept choice says. Without one: what is on this machine.
+pub fn State.show(mut s: State, words: str) {
+    s.shown = Set.new()
+    for k in KINDS { if words.split(",").contains(k.0) { let _ = s.shown.insert(k.0.clone()) } }
+}
+
+/// The repositories in git that the filters let through: those here, or those on the forge.
+pub fn State.shown_repos(s: State, kind: str) -> Vec<workbench.code.RepoStatus> {
     let q = s.field(.Repos).trim().lower()
     let which = s.picked(.Shown)
     let out: Vec<workbench.code.RepoStatus> = []
-    for r in (if s.forge { s.remote } else { s.repos }) {
-        if !s.forge && ((which == "visible" && r.hidden) || (which == "hidden" && !r.hidden)) { continue }
-        if !s.forge && s.changed_only && r.dirty == 0 && r.ahead == 0 { continue }
+    if !s.shows(kind) { return out }
+    let near = kind == "local"
+    for r in (if near { s.repos } else { s.remote }) {
+        if near && ((which == "visible" && r.hidden) || (which == "hidden" && !r.hidden)) { continue }
+        if near && s.changed_only && r.dirty == 0 && r.ahead == 0 { continue }
         if q != "" && !r.name.lower().contains(q) && !r.full_name.lower().contains(q) && !r.branch.lower().contains(q) && !r.tags.any({ x => x.lower().contains(q) }) { continue }
         out.push(r.clone())
     }

@@ -47,6 +47,10 @@ pub fn tone_ink(t: hero.theme.Theme, tone: syntax.Tone) -> hero.core.RgbaColor {
         .Constant => hero.core.rgba32(if dark { 0x79c0ffff } else { 0x0550aeff })
         .Property => hero.core.rgba32(if dark { 0x79c0ffff } else { 0x0550aeff })
         .Type => hero.core.rgba32(if dark { 0xffa657ff } else { 0x953800ff })
+        .Variable | .Parameter => hero.core.rgba32(if dark { 0xffa657ff } else { 0x953800ff })
+        .Info => hero.core.rgba32(if dark { 0x58a6ffff } else { 0x0969daff })
+        .Addition => t.success
+        .Deletion => t.danger
         .Function => hero.core.rgba32(if dark { 0xd2a8ffff } else { 0x6639baff })
         _ => t.foreground
     }

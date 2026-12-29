@@ -1,0 +1,25 @@
+namespace foundry
+
+test "foundry: each call has the id that the server knows it by" {
+    let all = Server.Rpc.methods("hero_foundry")
+    for m in Repo.Rpc.methods("hero_foundry") { all.push(m.clone()) }
+    assert all.len() == IDS.len()
+    for x in IDS {
+        let hex = ""
+        for m in all { if m.full == "hero_foundry/${x.0}/${x.1}" { std.enc.push_hex(mut hex, m.id.view_of(), m.id.len()) } }
+        assert hex == x.2
+    }
+}
+
+test "foundry: a place is a repository, with a branch when it is not trunk" {
+    assert place_of("docs").branch == "trunk"
+    assert place_of("docs@").branch == "trunk"
+    assert place_of("docs@draft/one").branch == "draft/one"
+    for n in ["docs", "docs@draft/one"] { assert place_of(n).name() == n }
+}
+
+test "foundry: a path stays in the repository" {
+    assert clean("/a//b/./c/")? == "a/b/c"
+    assert clean("")? == ""
+    for bad in ["..", "a/../../b", "/.."] { assert (try clean(bad)).is_err() }
+}

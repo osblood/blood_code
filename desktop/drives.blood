@@ -1,0 +1,191 @@
+/// The drives: the folders of the interface `vfs`, from which hero_router makes WebDAV. One goes in them,
+/// deeper and deeper, and opens what is there.
+namespace code_app
+
+/// What is larger is not for an editor.
+priv const MOST_TEXT: u64 = 8_000_000
+priv const PIECE: u64 = 1_000_000
+
+/// Each part of a path with the path up to there.
+pub fn crumbs(path: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    let so_far = ""
+    if path == "" { return out }
+    for p in path.split("/") { so_far = joined(so_far, p); out.push((p.clone(), so_far.clone())) }
+    out
+}
+
+/// Folders first, then by name.
+priv fn sorted(mut all: Vec<workbench.vfs.VfsEntry>) {
+    all.sort_by { a, b => if (a.kind is .Dir) == (b.kind is .Dir) { std.Ord.cmp(a.name.lower(), b.name.lower()) } else if a.kind is .Dir { .Less } else { .Greater } }
+}
+
+pub fn drives(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("drives", ui.Box { w: .Fixed(210.0), h: .Fill, pad: all(10.0), gap: 4.0 }) { mut v =>
+            v.row("head", ui.Box { pad: sides(8.0, 6.0) }) { mut v => caps(mut v, "text", "Drives", .Fill, t) }
+            for d in s.drives { pressed_row(mut v, "drive-${d.id}", "Drive ${d.name}", s.drive == d.id, 34.0, 10.0, t, act(.DriveGo, "${d.id}\n")) { mut v =>
+                icon(mut v, "icon", match d.id { "repos" => .GitBranch, "scratchpads" => .Clipboard, "collections" => .BookOpen, _ => .HardDrive }, hue(t, .Folder))
+                hero.text(mut v, "name", d.name, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fill })
+            } }
+            if s.conflicts.len() > 0 { v.col("under", ui.Box { pad: ui.Insets { left: 0.0, right: 0.0, top: 14.0, bottom: 0.0 } }) { mut v => pressed_row(mut v, "conflicts", "Conflicts", s.conflicts_open, 34.0, 10.0, t, act(.Conflicts, "")) { mut v =>
+                icon(mut v, "icon", .TriangleAlert, t.warning)
+                hero.text(mut v, "name", count_of(s.conflicts.len(), "conflict", "conflicts"), t, hero.Text { size: 13.0, width: .Fill })
+            } } }
+            net(s, mut v)
+        }
+        edge("e1", t, mut v)
+        if s.conflicts_open { conflicts(s, mut v); return }
+        let wide = hero.available_width(mut v)
+        // With an open file the list is a column beside it.
+        let beside_ = s.view is .Some(_)
+        v.col("folder", ui.Box { w: if beside_ { .Fixed(330.0) } else { .Fill }, h: .Fill }) { mut v => folder(s, beside_, mut v) }
+        if s.view is .Some(x) { edge("e2", t, mut v); v.col("file", ui.Box { w: .Fill, h: .Fill }) { mut v => file_view(x, x.path, .Page, wide - 331.0, t, mut v) } }
+    }
+}
+
+priv fn folder(s: State, small: bool, mut v: ui.View<Msg>) {
+    let t = s.theme
+    let name = drive_name(s)
+    v.row("way", ui.Box { h: .Fixed(46.0), gap: 2.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        if s.drive_at != "" { icon_button(mut v, "up", "Up", .ArrowUp, t, act(.DriveUp, "")) }
+        let way = crumbs(s.drive_at)
+        // Beside a file there is room for the folder itself only; elsewhere for the last few.
+        let shown: u64 = if small { 1 } else { 5 }
+        let first = if way.len() > shown { way.len() - shown } else { 0 }
+        if !small || way.len() == 0 { quiet_link(mut v, "top", name, t, act(.DriveGo, "${s.drive}\n")) }
+        if first > 0 && !small { hero.text(mut v, "dots", "/ …", t, hero.Text { size: 12.0, muted: true }) }
+        for i in first..way.len() {
+            if !small { hero.text(mut v, "slash$i", "/", t, hero.Text { size: 12.0, muted: true }) }
+            if i + 1 == way.len() { hero.text(mut v, "here", short(way[i].0, 34), t, hero.Text { size: 13.0, face: ui.FACE_SEMIBOLD }) } else { quiet_link(mut v, "crumb$i", way[i].0, t, act(.DriveGo, "${s.drive}\n${way[i].1}")) }
+        }
+        v.row("space", ui.Box { w: .Fill }) { mut _v => () }
+        if s.drive == "repos" && way.len() > 0 && !small { icon_button(mut v, "ide", "Open ${way[0].0} in the IDE", .CodeXml, t, act(.ToIde, way[0].0)) }
+        if way.len() > 0 { icon_button(mut v, "copy", "Copy the path of this folder", .Copy, t, act(.DrivePath, s.drive_at)) }
+        icon_button(mut v, "hidden", if s.hidden { "Hide hidden files" } else { "Show hidden files" }, if s.hidden { .EyeOff } else { .Eye }, t, act(.Hidden, ""))
+    }
+    line_under(mut v, "line", t)
+    let q = s.field(.Dav).trim().lower()
+    let list = [e.clone() for e in s.entries if (s.hidden || !e.name.starts_with(".")) && (q == "" || e.name.lower().contains(q))]
+    v.row("sum", ui.Box { h: .Fixed(44.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v => find(s, .Dav, "Filter…", .Fixed(200.0), mut v); quiet(mut v, "n", if list.len() == s.entries.len() { count_of(list.len(), "item", "items") } else { "${list.len()} of ${s.entries.len()}" }, t) }
+    // Another folder starts at its top.
+    v.scroll("list-${s.drive}-${s.drive_at}", ui.Box { h: .Fill, pad: sides(8.0, 4.0), gap: 1.0 }) { mut v =>
+        if list.len() == 0 { blank(mut v, "none", .Folder, if s.entries.len() == 0 { "This folder is empty" } else { "Nothing to show" }, if s.entries.len() == 0 { "" } else { "What is here is hidden or does not fit the filter." }, t) { mut _v => () } }
+        for e in list {
+            let path = joined(s.drive_at, e.name)
+            let dir = e.kind is .Dir
+            pressed_row(mut v, "e-${e.name}", if dir { "Folder ${e.name}" } else { "File ${e.name}" }, s.view is .Some(x) && x.path == path, 34.0, 10.0, t, if dir { act(.DriveGo, "${s.drive}\n$path") } else { act(.DriveFile, path) }) { mut v =>
+                hero.hero_icon(mut v, "icon", file_icon(e.name, dir), 16.0, if dir { hue(t, .Folder) } else { t.muted }, "")
+                hero.text(mut v, "name", if small { short(e.name, 34) } else { e.name.clone() }, t, hero.Text { size: 13.5, face: if dir { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }, width: .Fill })
+                if !small {
+                    hero.text(mut v, "size", if dir { "" } else { size_text(e.size) }, t, hero.Text { size: 12.0, muted: true, width: .Fixed(80.0) })
+                    hero.text(mut v, "when", ago(e.modified.secs, s.now), t, hero.Text { size: 12.0, muted: true, width: .Fixed(130.0) })
+                }
+                if dir { icon(mut v, "in", .ChevronRight, t.muted) } else if !small { v.row("no-in", ui.Box { w: .Fixed(16.0) }) { mut _v => () } }
+            }
+        }
+        if s.entries_next is .Some(_) { v.row("more", ui.Box { pad: all(10.0), justify: .Center }) { mut v => grey(mut v, "button", "Show more", .None, t, act(.DriveMore, "")) } }
+    }
+}
+
+priv fn conflicts(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.scroll("conflicts", ui.Box { w: .Fill, h: .Fill, pad: all(16.0), gap: 12.0 }) { mut v =>
+        hero.text(mut v, "about", "Collections with the same name. In the drive, each has its repository behind its name.", t, hero.Text { size: 13.5, muted: true })
+        framed(mut v, "list", t) { mut v => for i in 0..s.conflicts.len() { let c = s.conflicts[i]; if i > 0 { line_under(mut v, "line$i", t) }; v.col("c$i", ui.Box { pad: sides(16.0, 8.0), gap: 2.0 }) { mut v =>
+            plain(mut v, "name", "${c.name} (${c.r#type})", t)
+            quiet(mut v, "what", if c.message == "" { std.text.join(c.paths, ", ") } else { c.message }, t)
+        } } }
+    }
+}
+
+pub fn drive_name(s: State) -> str { for d in s.drives { if d.id == s.drive { return d.name.clone() } }; s.drive.clone() }
+
+/// What is in the folder. One that is gone since: the nearest above it that is there.
+pub fn read_drive(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
+    loop {
+        match try drive_page(s, .None) {
+            .Ok(p) => { s.entries = p.items.clone(); s.entries_next = p.next.clone(); break }
+            .Err(e) => { if e.code != -32000 || s.drive_at == "" { fail e }; s.drive_at = folder_of(s.drive_at) }
+        }
+    }
+    sorted(mut s.entries)
+}
+
+priv fn drive_page(s: State, after: Option<str>) -> workbench.vfs.VfsEntries needs { std.sys.Net } fails { rpcbin.Fault } {
+    provide { workbench.vfs.VfsApi.Remote(s.at.clone()) } { workbench.vfs.VfsApi.dir_list(workbench.vfs.DirListReq { vfs: s.drive.clone(), path: s.drive_at.clone(), after: after.clone() })? }
+}
+
+pub fn read_drive_file(at_: rpcbin.Peer, id: str, path: str) -> Tab needs { std.sys.Net } fails { rpcbin.Fault } {
+    let x = Tab { kind: .Code, name: "", path: path.clone(), drive: id.clone() }
+    provide { workbench.vfs.VfsApi.Remote(at_) } {
+        let e = workbench.vfs.VfsApi.entry_get(workbench.vfs.VfsPath { vfs: id.clone(), path: path.clone() })?
+        x.etag = e.etag.clone()
+        if e.size > MOST_TEXT { x.why = "It is too large to show: ${size_text(e.size)}."; return x }
+        let data: Vec<u8> = []
+        while data.len() < e.size {
+            let part = workbench.vfs.VfsApi.file_read(workbench.vfs.FileReadReq { vfs: id.clone(), path: path.clone(), etag: e.etag.clone(), offset: data.len(), size: PIECE.to_u32() })?.bytes
+            if part.len() == 0 { break }
+            // A picture need not be fetched as a whole to see that it is no text.
+            if data.len() == 0 && workbench.file.is_binary(part) { x.why = "It is not text: ${size_text(e.size)}."; return x }
+            data.append_cloned(part)
+        }
+        match try std.bytes.to_str(data.view_of()) { .Ok(text) => shown(mut x, text), .Err(_) => x.why = "It is not text: ${size_text(e.size)}." }
+    }
+    x
+}
+
+/// Writes only over the version that was opened, and gives the new one.
+pub fn write_drive_file(at_: rpcbin.Peer, x: Tab, text: str) -> str needs { std.sys.Net } fails { rpcbin.Fault } {
+    let data = std.bytes.of_str(text)
+    let check = workbench.vfs.VfsCheck { etag: .Some(x.etag.clone()) }
+    let r = provide { workbench.vfs.VfsApi.Remote(at_) } { try {
+        if data.len() <= PIECE { workbench.vfs.VfsApi.file_put(workbench.vfs.FilePutReq { vfs: x.drive.clone(), path: x.path.clone(), data: rpcbin.Bin { bytes: data.clone() }, check: check.clone() })?.etag.clone() } else {
+            let up = workbench.vfs.VfsApi.upload_open(workbench.vfs.VfsChangeReq { vfs: x.drive.clone(), path: x.path.clone(), check: check.clone() })?
+            let sent: u64 = 0
+            while sent < data.len() {
+                let end = std.num.min(sent + PIECE, data.len())
+                let _ = workbench.vfs.VfsApi.upload_write(workbench.vfs.UploadWriteReq { upload: up.id.clone(), offset: sent, data: rpcbin.Bin { bytes: data[sent..end].to_vec() } })?
+                sent = end
+            }
+            workbench.vfs.VfsApi.upload_commit(workbench.vfs.UploadCommitReq { upload: up.id.clone(), size: data.len() })?.etag.clone()
+        }
+    } }
+    match r { .Ok(etag) => etag.clone(), .Err(e) => if e.code == -32002 { fail strange("${name_of(x.path)} was changed by another program since you opened it. Copy your text, cancel, and open it again.") } else { fail e } }
+}
+
+/// Where a folder or file of a drive is on this disk.
+priv fn on_disk(s: State, path: str) -> str needs { std.sys.Net } fails { rpcbin.Fault } {
+    let parts = path.split("/")
+    let top: u64 = if s.drive == "collections" { 2 } else { 1 }
+    if parts.len() < top { fail strange("This is a list of folders: it has no path of its own.") }
+    let category = if s.drive == "scratchpads" { "scratch" } else { s.drive.clone() }
+    let base = provide { workbench.dav.DavApi.Remote(s.at.clone()) } { workbench.dav.DavApi.resolve(workbench.dav.DavResolveRequest { category, names: [parts[i].clone() for i in 0..top] })?.path }
+    let rest = [parts[i].clone() for i in top..parts.len()]
+    if rest.len() == 0 { base } else { "$base/${std.text.join(rest, "/")}" }
+}
+
+pub fn driving(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Process } fails { rpcbin.Fault } {
+    match act {
+        .DriveGo | .DriveUp => {
+            let (id, path) = if act == .DriveUp { (s.drive.clone(), folder_of(s.drive_at)) } else { let p = key.split("\n"); (p[0].clone(), if p.len() > 1 { p[1].clone() } else { "" }) }
+            let was = (s.drive.clone(), s.drive_at.clone())
+            s.conflicts_open = false
+            s.drive = id
+            s.drive_at = path
+            // One stays where one was when the other folder cannot be shown.
+            if (try read_drive(mut s)) is .Err(e) { s.drive = was.0.clone(); s.drive_at = was.1.clone(); fail e }
+            s.fields[f_at(.Dav)] = ""
+            // What is being written stays open.
+            if !(s.view is .Some(x) && x.unsaved()) { s.view = .None; s.full = false }
+        }
+        .DriveFile => {
+            if s.view is .Some(x) && x.unsaved() { if x.path != key { notify(mut s, "There is unsaved work", "Save or cancel ${name_of(x.path)} first.", .Warning, mut cmds) }; return }
+            s.view = .Some(opened(read_drive_file(s.at, s.drive, key)?))
+        }
+        .DriveMore => { let p = drive_page(s, s.entries_next)?; for e in p.items { s.entries.push(e.clone()) }; s.entries_next = p.next.clone(); sorted(mut s.entries) }
+        .DrivePath => { let full = on_disk(s, key)?; copy_out(full) catch { _ => fail strange("the clipboard cannot be reached") }; tell(mut s, "Copied", full, mut cmds) }
+        _ => s.conflicts_open = !s.conflicts_open
+    }
+}

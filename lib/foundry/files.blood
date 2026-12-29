@@ -1,0 +1,136 @@
+/// Which Foundry there is on this machine, and the files of a repository in it.
+namespace foundry
+
+/// The two servers with this contract, the first of them that runs.
+pub const SERVICES: [str; 2] = ["hero_foundry", "blood_foundry"]
+/// The branch that every repository has.
+pub const TRUNK: str = "trunk"
+/// What keeps an empty folder there. It is not shown.
+priv const KEEPS: str = ".gitkeep"
+
+/// A branch of a repository. It is written as `repo`, or as `repo@branch`.
+@derive(Eq)
+pub struct Place { pub repo: str, pub branch: str = "trunk" }
+
+pub fn place_of(name: str) -> Place {
+    let .Ok(i) = try name.find("@") else { return Place { repo: name.clone() } }
+    Place { repo: name[0..i].clone(), branch: if i + 1 == name.len() { TRUNK.clone() } else { name[i + 1..].clone() } }
+}
+
+pub fn Place.name(p: Place) -> str { if p.branch == TRUNK { p.repo.clone() } else { "${p.repo}@${p.branch}" } }
+
+/// `sockets` is the folder with a folder for each service of this machine. `.None`: none of them runs.
+pub fn service_in(sockets: str) -> Option<str> needs { std.sys.Fs } {
+    for s in SERVICES { if std.sys.Fs.exists("$sockets/$s/rpc_bin.sock") ?? false { return .Some(s.clone()) } }
+    .None
+}
+
+/// For whom the calls are. Nobody: for this machine itself.
+pub struct Who { pub user_key: Option<str> = .None, pub router_key: Option<str> = .None, pub anonymous: bool = false, pub vid: u64 = 0 }
+
+/// Opens a session at the router. The peer goes in the layers `Repo.Remote` and `Server.Remote`.
+pub fn connect(sockets: str, service: str, who: Who) -> rpcbin.Peer needs { std.sys.Net } fails { rpcbin.Fault } {
+    let opened = provide { rpcbin.Sessions.Remote(router_in(sockets)) } {
+        rpcbin.Sessions.session_open_local(rpcbin.LocalSession { service: service.clone(), user_key: who.user_key.clone(), router_key: who.router_key.clone(), anonymous: who.anonymous, vid: who.vid })?
+    }
+    rpcbin.Peer { service: service.clone(), path: "$sockets/$service/rpc_bin.sock", session: opened.rpc_session.bytes }
+}
+
+pub fn disconnect(sockets: str, peer: rpcbin.Peer) needs { std.sys.Net } {
+    let _ = provide { rpcbin.Sessions.Remote(router_in(sockets)) } { try rpcbin.Sessions.session_close(rpcbin.Bin { bytes: peer.session.clone() }) }
+}
+
+priv fn router_in(sockets: str) -> rpcbin.Peer { rpcbin.Peer { service: "hero_router", path: "$sockets/hero_router/rpc_bin.sock", session: rpcbin.no_session() } }
+
+/// `error` of Foundry begins with a word that says which rule refused it.
+pub fn is_taken(f: rpcbin.Fault) -> bool { f.text.contains("path_exists:") }
+
+pub fn is_conflict(f: rpcbin.Fault) -> bool { f.text.contains("write_conflict:") || f.text.contains("write_staged:") }
+
+pub fn is_missing(f: rpcbin.Fault) -> bool { f.code == -32002 }
+
+/// A path from the root of the repository. A `..` in it goes nowhere.
+pub fn clean(path: str) -> str fails { rpcbin.Fault } {
+    let parts = [p.clone() for p in path.split("/") if p != "" && p != "."]
+    if parts.any({ p => p == ".." }) { fail rpcbin.Fault { status: 1, code: -32602, text: "'$path' leads out of the repository" } }
+    std.text.join(parts, "/")
+}
+
+priv fn last_of(path: str) -> str { let i = (try std.text.rfind(path, "/")).ok(); if i is .Some(n) { path[n + 1..].clone() } else { path.clone() } }
+
+priv fn folder_of(path: str) -> str { let i = (try std.text.rfind(path, "/")).ok(); if i is .Some(n) { path[0..n].clone() } else { "" } }
+
+/// What is in one folder.
+pub fn list(p: Place, folder: str) -> Vec<FileEntry> needs { Repo } fails { rpcbin.Fault } {
+    [e.clone() for e in Repo.repo_list_files(ListFilesInput { repo_name: p.repo.clone(), branch: p.branch.clone(), directory: clean(folder)? })? if e.name != KEEPS]
+}
+
+/// A file or folder, or nothing when it is not there.
+pub fn entry(p: Place, path: str) -> Option<FileEntry> needs { Repo } fails { rpcbin.Fault } {
+    let full = clean(path)?
+    if full == "" { return .Some(FileEntry { path: "", is_dir: true }) }
+    let all = try list(p, folder_of(full))
+    match all {
+        .Ok(l) => { for e in l { if e.name == last_of(full) { return .Some(e.clone()) } }; .None }
+        .Err(e) => if is_missing(e) { .None } else { fail e }
+    }
+}
+
+/// `.None`: it is not text.
+pub fn read(p: Place, path: str) -> Option<str> needs { Repo } fails { rpcbin.Fault } {
+    let f = Repo.repo_read_file(ReadFileInput { repo_name: p.repo.clone(), branch: p.branch.clone(), path: clean(path)? })?
+    if f.encoding is .Binary { .None } else { .Some((f.content ?? "").clone()) }
+}
+
+/// Writes a file, which is a commit. `was` is the version it replaces: Foundry refuses when it is another one by now.
+pub fn write(p: Place, path: str, text: str, was: Option<FileEntry>) -> WriteResult needs { Repo } fails { rpcbin.Fault } {
+    let expected = if was is .Some(e) { e.hash.clone() } else { "" }
+    Repo.repo_write_file(WriteFileInput { repo_name: p.repo.clone(), branch: p.branch.clone(), path: clean(path)?, content: text.clone(), encoding: .Utf8, expected_hash: .Some(expected), allow_empty: .Some(true) })?
+}
+
+pub fn make_dir(p: Place, path: str) needs { Repo } fails { rpcbin.Fault } {
+    let _ = Repo.repo_create_directory(RepoPathOpInput { repo_name: p.repo.clone(), branch: p.branch.clone(), path: clean(path)? })?
+}
+
+/// A folder goes with all that is in it.
+pub fn delete(p: Place, path: str) needs { Repo } fails { rpcbin.Fault } {
+    let .Some(e) = entry(p, path)? else { fail rpcbin.Fault { status: 1, code: -32002, text: "'$path' is not there" } }
+    if e.path == "" { fail rpcbin.Fault { status: 1, code: -32602, text: "this is the repository itself, not something in it" } }
+    if e.is_dir { let _ = Repo.repo_delete_directory(RepoDeleteDirInput { repo_name: p.repo.clone(), branch: p.branch.clone(), path: e.path.clone() })? }
+    else { let _ = Repo.repo_delete_file(RepoPathOpInput { repo_name: p.repo.clone(), branch: p.branch.clone(), path: e.path.clone() })? }
+}
+
+@derive(Copy, Eq)
+pub enum How { Move, Copy }
+
+/// The most files of a folder that go at once: each of them is a commit.
+pub const MOST_AT_ONCE: u64 = 200
+
+/// Every file below a folder, also what keeps an empty one there.
+priv fn below(p: Place, folder: str) -> Vec<str> needs { Repo } fails { rpcbin.Fault } {
+    let out: Vec<str> = []
+    let todo: Vec<str> = [folder.clone()]
+    while todo.len() > 0 {
+        let d = todo.pop() ?? ""
+        for e in Repo.repo_list_files(ListFilesInput { repo_name: p.repo.clone(), branch: p.branch.clone(), directory: d })? { if e.is_dir { todo.push(e.path.clone()) } else { out.push(e.path.clone()) } }
+        if out.len() > MOST_AT_ONCE { fail rpcbin.Fault { status: 1, code: -32602, text: "'$folder' has more than $MOST_AT_ONCE files, and each would be a commit: do this in a copy of the repository on the disk" } }
+    }
+    out
+}
+
+/// Moves or copies a file or a folder. What is there already stays, unless `over`: then it is taken away first, and
+/// the history has it. Foundry knows this of a file only, so a folder goes file by file.
+pub fn carry(how: How, p: Place, from_: str, to: str, over: bool) needs { Repo } fails { rpcbin.Fault } {
+    let (source, target) = (clean(from_)?, clean(to)?)
+    let .Some(e) = entry(p, source)? else { fail rpcbin.Fault { status: 1, code: -32002, text: "'$source' is not there" } }
+    let files: Vec<str> = [source.clone()]
+    if e.is_dir { files = below(p, source)? }
+    if entry(p, target)? is .Some(_) {
+        if !over { fail rpcbin.Fault { status: 1, code: -32000, text: "path_exists: $target" } }
+        delete(p, target)?
+    }
+    for f in files {
+        let req = RepoPathPairOpInput { repo_name: p.repo.clone(), branch: p.branch.clone(), source: f.clone(), destination: "$target${f[source.len()..]}", if_absent: .Some(true) }
+        let _ = if how == .Move { Repo.repo_move_file(req)? } else { Repo.repo_copy_file(req)? }
+    }
+}

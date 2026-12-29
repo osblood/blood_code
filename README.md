@@ -27,7 +27,10 @@ What Blood did not have is ported from Rust, as libraries that another program c
 
 | Library | What it does |
 |---|---|
+| [code_color](lib/code_color/README.md) | colors for code: Markdown, HTML, CSS, oschema, otoml, hflow, hview, YAML and more, on top of `syntax` |
 | [code_tree](lib/code_tree/README.md) | finds repositories and collections, and keeps paths inside a folder |
+| [drive](lib/drive/README.md) | folders of this disk as a drive: pages, versions, uploads in parts, locks, and nothing that leads out |
+| [foundry](lib/foundry/README.md) | the repositories of Foundry: files, branches, commits |
 | [git_work](lib/git_work/README.md) | state, history, differences and hunks of a working copy |
 | [proc](lib/proc/README.md) | jobs and logs of hero_proc |
 | [schema_read](lib/schema_read/README.md) | reads `.oschema` for an editor: outline and errors |
@@ -38,7 +41,15 @@ What Blood did not have is ported from Rust, as libraries that another program c
 - **The domain `git` is ours.** hero_code sends git work to hero_system_sal. The window needs status, history and
   hunks at once, so they are methods here.
 - **There are no slides**, not in the window and not in the contract: `scripts/no_slides.py` takes them out after each copy.
-- **WebDAV and share links are not served.** They need HTTP, and this program has one binary socket.
+- **Files go over `vfs`, not over HTTP.** `vfs` is the interface that all services of a Hero share (hero_lib_osis,
+  `services/vfs`). This program offers three drives with it: `repos`, `scratchpads` and `collections`. hero_router
+  makes WebDAV of that interface: the page WebDAV opens its network drive, which is at an address with a key on this
+  computer only (`router.drive_open` of hero_router). The features `blocks` and `changes` are not offered. The first level of a drive, a repository or a scratchpad itself, is not made, moved or
+  deleted through it, and `.git` is only read.
+- **Repositories of Foundry are a root like any other.** The calls of `file` take `{kind: "foundry", name: "docs@draft"}`
+  and ask the Foundry of this machine, for the one who called. Each change is a commit there. `file_grep` and
+  `dir_archive` are not there for them.
+- **Share links are not served.** They need HTTP, and this program has one binary socket.
 - A repository with a `package.lock` of Blood is built with its own `make`, others with `lab build`.
 - Changes inside a git submodule are not seen.
 

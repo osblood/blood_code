@@ -14,6 +14,8 @@ Package {
         Dep { name: "command_line" }
         Dep { name: "ui_debug" }
         Dep { name: "code_tree" }
+        Dep { name: "code_color" }
+        Dep { name: "foundry", caps: [.Fs, .Net] }
         Dep { name: "workbench", caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio] }
     ]
 }

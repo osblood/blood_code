@@ -52,8 +52,15 @@ pub fn main() -> u8 {
         s.zone = zone()
         if std.sys.Env.var("CODE_POLL") is .Some(text) { s.every = (std.num.parse_u64(text) ?? 3000).to_i64() }
         let first: ui.Cmds<Msg> = ui.Cmds.new()
+        let args = std.os.args()
+        // A window for one file: another one of these programs started it.
+        if args.len() > 1 && args[0] == "--file" { s.alone = args[1].clone(); s.full = true; s.page = .Ide; s.every = 0 }
+        s.show((std.sys.Fs.read_text("${s.prefs}.show") ?? "local,foundry").trim())
+        s.slim = (std.sys.Fs.read_text("${s.prefs}.bar") ?? "") == "slim"
         step(mut s, .Do { act: .Reload, key: "" }, mut first)
         s.ticking = false
-        ui_debug.run("Code", 1440.0, 900.0, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds })
+        let title = if s.tabs.len() > 0 && s.alone != "" { name_of(s.tabs[0].path) } else { "Code" }
+        let (wide, high): (f32, f32) = if s.alone != "" { (1100.0, 800.0) } else { (1440.0, 900.0) }
+        ui_debug.run(title, wide, high, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds })
     }
 }

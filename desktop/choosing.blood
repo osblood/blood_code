@@ -1,0 +1,297 @@
+/// Contexts: files and folders that go to an agent as one text, and the tree in which one ticks them.
+namespace code_app
+
+/// A name, and the extensions that go with it.
+priv fn kinds() -> Vec<(str, Vec<str>)> {
+    [("Rust", ["rs", "toml"]), ("Blood", ["blood"]), ("Docs", ["md", "txt"]), ("Contracts", ["oschema", "otoml"]), ("Flows and views", ["hflow", "hview"]), ("Web", ["html", "css", "ts", "js"]), ("Python", ["py"]), ("Settings", ["toml", "yaml", "json"])]
+}
+
+// ---- what is ticked
+
+@derive(Copy, Eq)
+pub enum Tick { No, Some, All }
+
+pub fn tick_of(paths: Vec<str>, path: str) -> Tick {
+    let below = "$path/"
+    let out: Tick = .No
+    for p in paths {
+        if p == path || path.starts_with("$p/") { return .All }
+        if p.starts_with(below) { out = .Some }
+    }
+    out
+}
+
+/// The folder that stands for this path, when it is not ticked by itself.
+pub fn stands_for(paths: Vec<str>, path: str) -> str { for p in paths { if path.starts_with("$p/") { return p.clone() } }; "" }
+
+/// Ticks what is not wholly in it, and takes out what is. Taking one out of a folder leaves the others in it: `inside` says what is in a folder.
+pub fn ticked(paths: Vec<str>, path: str, inside: Map<str, Vec<str>>) -> Vec<str> {
+    let below = "$path/"
+    if tick_of(paths, path) != .All {
+        let out: Vec<str> = [p.clone() for p in paths if !p.starts_with(below)]
+        out.push(path.clone())
+        return out
+    }
+    let whole = stands_for(paths, path)
+    if whole == "" { return [p.clone() for p in paths if p != path] }
+    let out: Vec<str> = [p.clone() for p in paths if p != whole]
+    let at_ = whole.clone()
+    while at_ != path {
+        let next = at_.clone()
+        let .Some(list) = inside.get_view_str(at_) else { break }
+        for x in list { if x == path || path.starts_with("$x/") { next = x.clone() } else { out.push(x.clone()) } }
+        if next == at_ { break }
+        at_ = next
+    }
+    out
+}
+
+// ---- doing
+
+priv fn inside_of(s: State, path: str) -> Vec<workbench.file.FileEntry> needs { std.sys.Net } fails { rpcbin.Fault } {
+    let l = provide { workbench.file.FileApi.Remote(s.at.clone()) } { workbench.file.FileApi.dir_list(workbench.file.FileListRequest { path: path.clone() })?.entries }
+    // What never goes into a context is not in the tree either.
+    [e.clone() for e in l if !code_tree.is_hidden(e.name) && !code_tree.is_skipped(e.name)]
+}
+
+priv fn weigh(s: State, mut c: Choosing) needs { std.sys.Net } fails { rpcbin.Fault } {
+    c.sum = if c.paths.len() == 0 { .None } else { .Some(provide { workbench.context.ContextApi.Remote(s.at.clone()) } { workbench.context.ContextApi.context_estimate(workbench.context.ContextEstimateRequest { selected_paths: c.paths.clone(), allowed_extensions: .Some(listed_words(s.field(.PickOnly))) })? }) }
+}
+
+/// Is there something that was not saved?
+pub fn State.unsaved_choice(s: State) -> bool {
+    let .Some(c) = s.choosing else { return false }
+    if c.changed { return true }
+    for o in s.contexts { if (o.sid ?? "") == c.sid && c.sid != "" { return s.field(.PickName) != o.name || s.field(.PickAbout) != (o.description ?? "") || s.field(.PickOnly) != std.text.join(o.allowed_extensions, ", ") } }
+    false
+}
+
+priv fn begin(mut s: State, sid: str) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let c = Choosing { sid: sid.clone() }
+    for f in [F.PickName, F.PickAbout, F.PickOnly, F.PickFind] { s.fields[f_at(f)] = "" }
+    for o in s.contexts { if sid != "" && (o.sid ?? "") == sid {
+        c.paths = o.selected_paths.clone()
+        s.fields[f_at(.PickName)] = o.name.clone()
+        s.fields[f_at(.PickAbout)] = (o.description ?? "").clone()
+        s.fields[f_at(.PickOnly)] = std.text.join(o.allowed_extensions, ", ")
+    } }
+    c.open.insert("", inside_of(s, "")?)
+    // A path that is gone must not keep one from repairing the context.
+    if (try weigh(s, mut c)).is_err() { c.sum = .None }
+    s.rendered = ""
+    s.choosing = .Some(move c)
+}
+
+priv fn save_choice(mut s: State, mut c: Choosing) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let name = s.field(.PickName).trim().clone()
+    if c.paths.len() == 0 { fail strange("Tick at least one file or folder.") }
+    if name == "" { name = name_of(c.paths[0]); s.fields[f_at(.PickName)] = name.clone() }
+    let x = workbench.context.Context { name, description: .Some(s.field(.PickAbout)), selected_paths: c.paths.clone(), allowed_extensions: listed_words(s.field(.PickOnly)), sid: if c.sid == "" { .None } else { .Some(c.sid.clone()) } }
+    for o in s.contexts { if c.sid != "" && (o.sid ?? "") == c.sid { x.collection_filters = o.collection_filters.clone(); x.created_at = o.created_at.clone() } }
+    c.sid = provide { workbench.context.ContextRows.Remote(s.at.clone()) } { workbench.context.ContextRows.context_set(x)? }
+    c.changed = false
+    s.fields[f_at(.PickOnly)] = std.text.join(listed_words(s.field(.PickOnly)), ", ")
+    load(mut s)?
+}
+
+pub fn choosing(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Process } fails { rpcbin.Fault } {
+    if act == .PickNew || act == .Context {
+        if s.choosing is .Some(c) && act == .Context && c.sid == key { return }
+        if s.unsaved_choice() { notify(mut s, "This context is not saved", "Save or cancel it first.", .Warning, mut cmds); return }
+        begin(mut s, if act == .PickNew { "" } else { key })?
+        return
+    }
+    let .Some(c) = s.choosing.take() else { return }
+    // What was ticked stays, also when the service cannot be asked.
+    let r = try chosen(mut s, mut c, act, key, mut cmds)
+    if act == .PickCancel { if c.sid != "" { begin(mut s, c.sid)? }; return }
+    s.choosing = .Some(move c)
+    r?
+}
+
+priv fn chosen(mut s: State, mut c: Choosing, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Process } fails { rpcbin.Fault } {
+    match act {
+        .PickFold => if c.open.contains(key) { let _ = c.open.remove(key) } else { let l = inside_of(s, key)?; c.open.insert(key.clone(), l) }
+        .PickShut => { let top = inside_of(s, "")?; c.open = Map.new(); c.open.insert("", top) }
+        .PickTick => {
+            let inside: Map<str, Vec<str>> = Map.new()
+            let whole = stands_for(c.paths, key)
+            if whole != "" {
+                let at_ = whole
+                let rest = key[at_.len() + 1..].clone()
+                for part in rest.split("/") {
+                    let l = inside_of(s, at_)?
+                    inside.insert(at_.clone(), [e.path.clone() for e in l])
+                    at_ = "$at_/$part"
+                }
+            }
+            c.paths = ticked(c.paths, key, inside)
+            c.changed = true
+            s.rendered = ""
+            weigh(s, mut c)?
+        }
+        .PickNone => { c.paths = []; c.changed = true; c.sum = .None; s.rendered = "" }
+        .PickOnly => {
+            let now = listed_words(s.field(.PickOnly))
+            for k in kinds() { if k.0 == key {
+                let on = k.1.all({ e => now.contains(e) })
+                let next: Vec<str> = [e.clone() for e in now if !k.1.contains(e)]
+                if !on { for e in k.1 { next.push(e.clone()) } }
+                now = next
+            } }
+            s.fields[f_at(.PickOnly)] = if key == "" { "" } else { std.text.join(now, ", ") }
+            s.rendered = ""
+            weigh(s, mut c)?
+        }
+        .PickFind => {
+            let q = s.field(.PickFind).trim().clone()
+            c.asked = q.clone()
+            c.found = []
+            if q.len() > 1 {
+                let r = provide { workbench.file.FileApi.Remote(s.at.clone()) } { workbench.file.FileApi.file_find(workbench.file.FileFindRequest { path: "", patterns: [if q.contains("*") { q } else { "*$q*" }], ignore: [], recursive: true, max_depth: 0, skip_default_ignore: false })? }
+                c.more = r.truncated || r.entries.len() > 300
+                for i in 0..std.num.min(300, r.entries.len()) { c.found.push(r.entries[i].clone()) }
+            }
+            weigh(s, mut c)?
+        }
+        .PickSave => { save_choice(mut s, mut c)?; weigh(s, mut c)?; tell(mut s, "${s.field(.PickName)} is saved", "", mut cmds) }
+        .Render => {
+            if key == "hide" { s.rendered = ""; return }
+            // What is shown or copied is what is ticked now.
+            if c.sid == "" || c.changed || s.field(.PickOnly) != saved_only(s, c.sid) { save_choice(mut s, mut c)? }
+            let r = provide { workbench.context.ContextApi.Remote(s.at.clone()) } { workbench.context.ContextApi.context_render(c.sid)? }
+            if key == "copy" { copy_out(r.text) catch { _ => fail strange("the clipboard cannot be reached") }; tell(mut s, "Copied ${count_of(r.file_count.to_u64(), "file", "files")}", size_text(r.byte_count), mut cmds) } else { s.rendered = r.text.clone() }
+        }
+        _ => ()
+    }
+}
+
+priv fn saved_only(s: State, sid: str) -> str { for o in s.contexts { if (o.sid ?? "") == sid { return std.text.join(o.allowed_extensions, ", ") } }; "" }
+
+// ---- looking
+
+pub fn contexts(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("panes", ui.Box { h: .Fill }) { mut v =>
+        v.scroll("list", ui.Box { w: .Fixed(230.0), h: .Fill, pad: all(10.0), gap: 2.0 }) { mut v =>
+            v.row("head", ui.Box { gap: 6.0, align: .Center, pad: sides(4.0, 4.0) }) { mut v => caps(mut v, "text", "Contexts", .Fill, t); blue(mut v, "new", "New context", .Some(.Plus), false, t, act(.PickNew, "")) }
+            if s.contexts.len() == 0 { quiet(mut v, "none", "None yet.", t) }
+            for c in s.contexts {
+                let sid = (c.sid ?? "").clone()
+                pressed_row(mut v, "c-$sid", "Context ${c.name}", s.choosing is .Some(x) && x.sid == sid, 44.0, 8.0, t, act(.Context, sid)) { mut v => v.col("in", ui.Box { w: .Fill }) { mut v =>
+                    hero.text(mut v, "name", short(c.name, 26), t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fill })
+                    quiet(mut v, "n", if (c.description ?? "") != "" { short(c.description ?? "", 30) } else { count_of(c.selected_paths.len(), "path", "paths") }, t)
+                } }
+            }
+        }
+        edge("e1", t, mut v)
+        let .Some(c) = s.choosing else { nothing(mut v, .Layers, "Files that belong together, as one text for an agent", "Make a context and tick what a question is about.", t); return }
+        v.col("middle", ui.Box { w: .Fill, h: .Fill }) { mut v => if s.rendered != "" { shown_text(s, mut v) } else { picker(s, c, mut v) } }
+        edge("e2", t, mut v)
+        v.scroll("side", ui.Box { w: .Fixed(if v.width() < 1240.0 { 290.0 } else { 350.0 }), h: .Fill, pad: all(14.0), gap: 10.0 }) { mut v => basket(s, c, mut v) }
+    }
+}
+
+priv fn shown_text(s: State, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("bar", ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v => strong(mut v, "text", "What the agent gets", t); gap(mut v); grey(mut v, "back", "Back to the files", .Some(.ArrowLeft), t, act(.Render, "hide")) }
+    line_under(mut v, "bar-line", t)
+    v.scroll("text", ui.Box { h: .Fill, pad: all(16.0) }) { mut v => hero.text(mut v, "text", cut_at(s.rendered, 20000), t, hero.Text { size: 12.0, face: ui.FACE_MONO, width: .Fill }) }
+}
+
+priv fn picker(s: State, c: Choosing, mut v: ui.View<Msg>) {
+    let t = s.theme
+    v.row("bar", ui.Box { h: .Fixed(46.0), gap: 8.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+        find(s, .PickFind, "Filter; Enter finds files everywhere", .Fill, mut v)
+        icon_button(mut v, "shut", "Close all folders", .Minus, t, act(.PickShut, ""))
+    }
+    line_under(mut v, "bar-line", t)
+    let q = s.field(.PickFind).trim().lower()
+    let only = listed_words(s.field(.PickOnly))
+    v.scroll("tree", ui.Box { h: .Fill, pad: all(8.0) }) { mut v =>
+        if q != "" && c.asked.lower() == q {
+            v.row("found", ui.Box { pad: sides(6.0, 6.0) }) { mut v => caps(mut v, "text", if c.found.len() == 0 { "No file or folder is called so" } else { "${if c.more { "The first " } else { "" }}${c.found.len()} found" }, .Fill, t) }
+            for e in c.found { leaf(c, e, "found", 0, false, only, e.path, t, mut v) }
+            v.row("all", ui.Box { pad: sides(6.0, 6.0) }) { mut v => caps(mut v, "text", "Folders", .Fill, t) }
+        }
+        branch(c, "", 0, q, only, t, mut v)
+    }
+}
+
+/// What is in a folder, and in the folders of it that are open. The filter is for the first ones only.
+priv fn branch(c: Choosing, folder: str, deep: u64, q: str, only: Vec<str>, t: hero.theme.Theme, mut v: ui.View<Msg>) {
+    let .Some(list) = c.open.get_view_str(folder) else { return }
+    for e in list {
+        if deep == 0 && q != "" && !e.name.lower().contains(q) && tick_of(c.paths, e.path) == .No { continue }
+        let open = c.open.contains(e.path)
+        leaf(c, e, "tree", deep, open, only, e.name, t, mut v)
+        if open { branch(c, e.path, deep + 1, q, only, t, mut v) }
+    }
+}
+
+priv fn leaf(c: Choosing, e: workbench.file.FileEntry, where_: str, deep: u64, open: bool, only: Vec<str>, name: str, t: hero.theme.Theme, mut v: ui.View<Msg>) {
+    let dir = e.kind is .Dir
+    let now = tick_of(c.paths, e.path)
+    let ext = code_tree.split_ext(e.name).1
+    // A file that the extensions leave out can be ticked, and does not go along.
+    let out = !dir && only.len() > 0 && !only.contains(ext) && !only.contains(".$ext")
+    v.row("$where_-${e.path}", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center, pad: ui.Insets { left: 6.0 + 18.0 * deep.to_f32(), right: 0.0, top: 0.0, bottom: 0.0 } }) { mut v =>
+        hero.checkbox(mut v, "tick", "Tick ${e.path}", now == .All, t, hero.Choice { size: .Sm, compact: true, mixed: now == .Some }, act(.PickTick, e.path))
+        v.col("w", ui.Box { w: .Fill }) { mut v => pressed_row(mut v, "open", if dir { "Open folder ${e.path}" } else { "Take ${e.path}" }, false, 26.0, 4.0, t, act(if dir && where_ == "tree" { .PickFold } else { .PickTick }, e.path)) { mut v =>
+            if dir && where_ == "tree" { hero.hero_icon(mut v, "turn", if open { .ChevronDown } else { .ChevronRight }, 12.0, t.muted, "") } else { v.spacer("turn", .Fixed(12.0), .Fixed(1.0)) }
+            hero.hero_icon(mut v, "icon", file_icon(e.name, dir), 15.0, if dir { hue(t, .Folder) } else { t.muted }, "")
+            hero.text(mut v, "name", short(name, 70), t, hero.Text { size: 13.0, width: .Fill, color: .Some(if out { t.muted } else { t.foreground }) })
+            if !dir { note(mut v, "size", if out { "left out" } else { size_text(e.size) }, t) }
+        } }
+    }
+}
+
+/// What is ticked, how much it is, and what one does with it.
+priv fn basket(s: State, c: Choosing, mut v: ui.View<Msg>) {
+    let t = s.theme
+    hero.input(mut v, "name", "Name", s.field(.PickName), t, hero.Input { size: .Sm }) { move text => .Type { f: .PickName, text: move text } }
+    hero.input(mut v, "about", "Description", s.field(.PickAbout), t, hero.Input { size: .Sm }) { move text => .Type { f: .PickAbout, text: move text } }
+    let tokens = if c.sum is .Some(e) { e.token_count } else { 0 }
+    v.col("sum", ui.Box { gap: 2.0, pad: all(12.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.surface_secondary)), radius: 8.0 }) }) { mut v =>
+        hero.text(mut v, "tokens", if c.sum is .None { "Nothing is ticked" } else { "About ${in_groups(tokens)} tokens" }, t, hero.Text { size: 17.0, face: ui.FACE_SEMIBOLD, width: .Fill, color: .Some(if tokens > 200_000 { t.danger } else if tokens > 100_000 { t.warning } else { t.foreground }) })
+        if c.sum is .Some(e) { quiet(mut v, "files", "${count_of(e.file_count.to_u64(), "file", "files")} · ${size_text(e.byte_count)}${if tokens > 200_000 { " · too much for most models" } else if tokens > 100_000 { " · a lot for one question" } else { "" }}", t) }
+    }
+    v.row("do", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        blue(mut v, "copy", "Copy as text", .Some(.Copy), c.paths.len() == 0, t, act(.Render, "copy"))
+        grey(mut v, "show", "Preview", .Some(.Eye), t, act(.Render, "show"))
+    }
+    v.row("keep", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+        blue(mut v, "save", "Save", .Some(.Save), c.paths.len() == 0 || (c.sid != "" && !s.unsaved_choice()), t, act(.PickSave, ""))
+        if c.sid == "" || s.unsaved_choice() { grey(mut v, "cancel", "Cancel", .None, t, act(.PickCancel, "")) }
+        gap(mut v)
+        if c.sid != "" { icon_button(mut v, "drop", "Delete ${s.field(.PickName)}", .Trash2, t, ask(.DropContext, c.sid)) }
+    }
+    caps(mut v, "kinds", "Only these kinds of files", .Fill, t)
+    let now = listed_words(s.field(.PickOnly))
+    let rows: Vec<Vec<(str, bool)>> = [[("Every text file", now.len() == 0)], []]
+    let used: u64 = 0
+    for k in kinds() {
+        // As many beside each other as there is room for.
+        if used + k.0.len() + 5 > 34 { rows.push([]); used = 0 }
+        let n = rows.len() - 1
+        rows[n].push((k.0.clone(), k.1.all({ e => now.contains(e) })))
+        used += k.0.len() + 5
+    }
+    for i in 0..rows.len() { v.row("kinds$i", ui.Box { gap: 6.0 }) { mut v =>
+        for k in rows[i] { hero.button(mut v, k.0, k.0, t, hero.Button { size: .Sm, radius: .Md, variant: if k.1 { .Secondary } else { .Outline }, icon: if k.1 { .Some(.Check) } else { .None } }, act(.PickOnly, if k.0 == "Every text file" { "" } else { k.0 })) }
+    } }
+    hero.input(mut v, "only", "Extensions, such as rs, md", s.field(.PickOnly), t, hero.Input { size: .Sm }) { move text => .Type { f: .PickOnly, text: move text } }
+    v.row("head", ui.Box { gap: 6.0, align: .Center }) { mut v => caps(mut v, "text", "Ticked ${c.paths.len()}", .Fill, t); if c.paths.len() > 1 { link(mut v, "none", "Take all out", t, act(.PickNone, "")) } }
+    for p in c.paths { v.row("p-$p", ui.Box { gap: 4.0, align: .Center }) { mut v =>
+        mono(mut v, "path", p, t.foreground, .Fill, t)
+        icon_button(mut v, "out", "Take out $p", .X, t, act(.PickTick, p))
+    } }
+}
+
+/// 1234567 as 1 234 567.
+pub fn in_groups(n: u64) -> str {
+    let text = "$n"
+    let out = ""
+    for i in 0..text.len() { if i > 0 && (text.len() - i) % 3 == 0 { out.push(" ") }; out.push(text[i..i + 1]) }
+    out
+}

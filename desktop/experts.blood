@@ -47,7 +47,7 @@ pub fn skills(s: State, mut v: ui.View<Msg>) {
                     }
                 }
                 line_under(mut v, "about-line", t)
-                file_view(f, f.path, false, t, mut v)
+                file_view(f, f.path, .Page, hero.available_width(mut v), t, mut v)
             } else { nothing(mut v, .GraduationCap, "What an agent can learn here", "Choose a skill to read or change it.", t) }
         }
     }
@@ -76,33 +76,4 @@ pub fn mcps(s: State, mut v: ui.View<Msg>) {
         mono(mut v, "what", if (m.url ?? "") != "" { (m.url ?? "").clone() } else { "${m.command ?? ""} ${std.text.join(m.args ?? [], " ")}" }, t.muted, .Fill, t)
         if (try s.tested.get(m.name)).ok() is .Some(r) { hero.alert(mut v, "result", t, hero.Alert { title: if m.url is .Some(_) { if r.ok { "It answers" } else { "It does not answer" } } else { if r.ok { "The program is here" } else { "The program is not here" } }, description: short(r.detail, 240), color: if r.ok { .Success } else { .Danger } }, .None) }
     } }
-}
-
-pub fn contexts(s: State, mut v: ui.View<Msg>) {
-    let t = s.theme
-    title(mut v, "Files that belong together, as one text for an agent", t) { mut v => blue(mut v, "new", "New context", .Some(.Plus), false, t, ask(.Context, "")) }
-    if s.contexts.len() == 0 { blank(mut v, "none", .Layers, "No context yet", "Choose the files and folders that a question is about, and copy them as one text.", t) { mut _v => () }; return }
-    for c in s.contexts {
-        let sid = (c.sid ?? "").clone()
-        framed(mut v, "c-$sid", t) { mut v =>
-            head(mut v, "head", t) { mut v =>
-                icon(mut v, "icon", .Layers, t.muted)
-                go(mut v, "open", c.name, 14.0, ui.FACE_SEMIBOLD, t.foreground, act(.Context, sid))
-                quiet(mut v, "about", c.description ?? "", t)
-                note(mut v, "n", count_of(c.selected_paths.len(), "path", "paths"), t)
-                icon_button(mut v, "edit", "Edit ${c.name}", .Pencil, t, ask(.Context, sid))
-                icon_button(mut v, "drop", "Delete ${c.name}", .Trash2, t, ask(.DropContext, sid))
-            }
-            if s.context == sid { v.col("in", ui.Box { gap: 10.0, pad: all(16.0) }) { mut v =>
-                for i in 0..c.selected_paths.len() { mono(mut v, "path$i", c.selected_paths[i], t.foreground, .Fill, t) }
-                if c.allowed_extensions.len() > 0 { quiet(mut v, "only", "Only ${std.text.join(c.allowed_extensions, ", ")}", t) }
-                v.row("do", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                    if s.estimate is .Some(e) { strong(mut v, "sum", "${count_of(e.file_count.to_u64(), "file", "files")} · ${size_text(e.byte_count)} · about ${e.token_count} tokens", t) } else { gap(mut v) }
-                    grey(mut v, "show", "Preview", .Some(.Eye), t, act(.Render, "show"))
-                    blue(mut v, "copy", "Copy as text", .Some(.Copy), false, t, act(.Render, "copy"))
-                }
-                if s.rendered != "" { v.col("text", ui.Box { pad: all(12.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.surface_secondary)), radius: 8.0 }) }) { mut v => hero.text(mut v, "text", cut_at(s.rendered, 12000), t, hero.Text { size: 12.0, face: ui.FACE_MONO, width: .Fill }) } }
-            } }
-        }
-    }
 }

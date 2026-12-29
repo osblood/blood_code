@@ -4,9 +4,11 @@ CONTRACT = hero_code
 
 ##@ blood_code
 .PHONY: contract
-contract: ## Copy the contract again from ../hero_code. `git` is ours and stays, slides go out. Commit it by itself
-	@rsync -a --delete --exclude=/oschemas/git ../hero_code/services/hero_code/ services/hero_code/
+contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ../hero_lib_osis, and the calls of Foundry from ../blood_foundry. `git` is ours and stays, slides go out. Commit it by itself
+	@rsync -a --delete --exclude=/oschemas/git --exclude=/oschemas/vfs ../hero_code/services/hero_code/ services/hero_code/
+	@rsync -a --delete ../hero_lib_osis/services/vfs/oschemas/vfs/ services/hero_code/oschemas/vfs/
 	@scripts/no_slides.py
+	@scripts/foundry_api.py
 	@git status --short services
 
 ##@ The workbench in a window (desktop/)

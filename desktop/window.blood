@@ -11,15 +11,15 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     v.stack("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.background)) }) }) { mut v =>
         if s.offline != "" { offline(s, mut v) } else {
-            let narrow = v.width() < NARROW
+            let narrow = v.width() < NARROW || s.slim
+            let full = s.full && s.can_fill()
             v.row("layout", ui.Box { h: .Fill }) { mut v =>
-                rail(s, narrow, mut v)
-                v.rect("edge", ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.border)) }) })
+                if !full { rail(s, narrow, mut v); edge("edge", t, mut v) }
                 v.col("right", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                    top(s, mut v)
-                    if s.batch is .Some(b) { working(b, t, mut v) }
+                    if !full { top(s, mut v) }
+                    if !full && s.batch is .Some(b) { working(b, t, mut v) }
                     // These pages have panes that scroll by themselves.
-                    if s.page == .Ide || s.page == .Diffs || s.page == .Skills || s.page == .Pads || s.page == .Schemas || s.page == .Logs { v.col("page-${status_word(s.page)}", ui.Box { h: .Fill }) { mut v => page(s, mut v) } }
+                    if s.page == .Ide || s.page == .Diffs || s.page == .Skills || s.page == .Pads || s.page == .Dav || s.page == .Schemas || s.page == .Contexts || s.page == .Logs { v.col("page-${status_word(s.page)}", ui.Box { h: .Fill }) { mut v => if full && s.page != .Ide && s.view is .Some(x) { file_view(x, x.path, .Full, v.width(), t, mut v) } else { page(s, mut v) } } }
                     else { v.scroll("page-${status_word(s.page)}", ui.Box { h: .Fill, pad: all(20.0), gap: 16.0 }) { mut v => page(s, mut v) } }
                 }
             }
@@ -32,17 +32,32 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     }
 }
 
+/// Is there a file that can have the whole window?
+pub fn State.can_fill(s: State) -> bool { if s.page == .Ide { s.tab < s.tabs.len() } else { (s.page == .Pads || s.page == .Dav || s.page == .Schemas || s.page == .Skills) && s.view is .Some(_) } }
+
 priv fn keys(s: State, mut v: ui.View<Msg>) {
     for i in 0..2 {
         let mods = ui.Mods { cmd: i == 0, ctrl: i == 1 }
+        let shift = ui.Mods { shift: true, ..mods }
+        v.key(.Char(115), mods, act(.Save, ""))
+        if s.can_fill() {
+            v.key(.Char(101), mods, act(.Edit, ""))
+            // With shift a letter comes as a large one or as a small one.
+            for x in [(102u32, Act.Full), (111u32, Act.PopOut), (118u32, Act.Look)] { v.key(.Char(x.0), shift, act(x.1, "next")); v.key(.Char(x.0 - 32), shift, act(x.1, "next")) }
+        }
+        if s.alone != "" { continue }
         v.key(.Char(107), mods, act(.Palette, ""))
         v.key(.Char(114), mods, act(.Reload, ""))
         v.key(.Char(91), mods, act(.Back, ""))
         v.key(.Char(93), mods, act(.Forward, ""))
-        v.key(.Char(115), mods, act(.Save, ""))
+        v.key(.Char(98), mods, act(.Slim, ""))
+        if s.page == .Ide { v.key(.Char(98), shift, act(.Files, "")); v.key(.Char(66), shift, act(.Files, "")) }
         if s.page == .Terminal { v.key(.Enter, mods, act(.Script, "")) }
+        if s.page == .Dav && s.drive_at != "" { v.key(.Up, mods, act(.DriveUp, "")) }
     }
+    if s.full && s.alone == "" { v.key(.Escape, ui.Mods {}, act(.Full, "")) }
     if s.page == .Search { v.key(.Enter, ui.Mods {}, act(.Grep, "")) }
+    if s.page == .Contexts { v.key(.Enter, ui.Mods {}, act(.PickFind, "")) }
     if s.page == .Diffs { v.key(.Enter, ui.Mods {}, act(.Rev, "")) }
 }
 
@@ -58,7 +73,7 @@ priv fn page(s: State, mut v: ui.View<Msg>) {
         .Contexts => contexts(s, mut v)
         .Books => collections(s, "Books", "Folders of documents that hero_doc_generator makes books of", mut v)
         .Pads => pads(s, mut v)
-        .Dav => dav(s, mut v)
+        .Dav => drives(s, mut v)
         .Schemas => schemas(s, mut v)
         .Terminal => terminal(s, mut v)
         .Jobs => jobs(s, mut v)
@@ -86,10 +101,14 @@ priv fn badge_of(s: State, p: Page) -> str {
     if n == 0 { "" } else { "$n" }
 }
 
+/// The buttons of a Mac window lie over the corner at the top left.
+pub fn lights() -> bool { std.os.target() is .MacOs }
+
 priv fn rail(s: State, narrow: bool, mut v: ui.View<Msg>) {
     let t = s.theme
     v.col("rail", ui.Box { w: .Fixed(if narrow { 60.0 } else { 214.0 }), h: .Fill, style: v.style(ui.Style { bg: .Some(hero.ink(t.surface_secondary)) }) }) { mut v =>
-        v.row("logo", ui.Box { h: .Fixed(54.0), gap: 10.0, align: .Center, pad: sides(14.0, 0.0) }) { mut v =>
+        if lights() { v.spacer("lights", .Fill, .Fixed(28.0)) }
+        v.row("logo", ui.Box { h: .Fixed(if lights() { 44.0 } else { 54.0 }), gap: 10.0, align: .Center, pad: sides(14.0, 0.0) }) { mut v =>
             v.row("mark", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0), align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(hero.ink(t.accent)), radius: 8.0 }) }) { mut v => hero.hero_icon(mut v, "icon", .CodeXml, 18.0, t.accent_foreground, "") }
             if !narrow { hero.text(mut v, "name", "Hero Code", t, hero.Text { size: 15.0, face: ui.FACE_SEMIBOLD, width: .Fill }) }
         }
@@ -117,6 +136,7 @@ priv fn rail(s: State, narrow: bool, mut v: ui.View<Msg>) {
 priv fn top(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
     v.row("top", ui.Box { h: .Fixed(54.0), gap: 6.0, align: .Center, pad: sides(16.0, 0.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.surface_secondary)) }) }) { mut v =>
+        icon_button(mut v, "slim", if s.slim { "Wide bar" } else { "Slim bar" }, .PanelLeft, t, act(.Slim, ""))
         icon_button(mut v, "back", "Back", .ArrowLeft, t, act(.Back, ""))
         icon_button(mut v, "forward", "Forward", .ArrowRight, t, act(.Forward, ""))
         hero.text(mut v, "page", status_word(s.page), t, hero.Text { size: 16.0, face: ui.FACE_SEMIBOLD })

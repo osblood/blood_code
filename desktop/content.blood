@@ -1,4 +1,4 @@
-/// Books, scratchpads, what WebDAV serves, and the schemas.
+/// Books, scratchpads, and the schemas.
 namespace code_app
 
 pub fn collections(s: State, name: str, about: str, mut v: ui.View<Msg>) {
@@ -63,29 +63,7 @@ pub fn pads(s: State, mut v: ui.View<Msg>) {
             } }
         }
         edge("e2", t, mut v)
-        v.col("file", ui.Box { w: .Fill, h: .Fill }) { mut v => if s.view is .Some(x) { file_view(x, x.path, false, t, mut v) } else { nothing(mut v, .FileText, "No file is open", "Choose one at the left.", t) } }
-    }
-}
-
-pub fn dav(s: State, mut v: ui.View<Msg>) {
-    let t = s.theme
-    title(mut v, "What other programs can open as a folder", t) { mut v => pick(s, .DavKind, "What", 170.0, mut v); find(s, .Dav, "Filter…", .Fixed(200.0), mut v) }
-    hero.alert(mut v, "from", t, hero.Alert { title: "hero_code serves these folders", description: "This program lists them. The WebDAV server itself still runs in hero_code.", color: .Accent }, .None)
-    if s.conflicts.len() > 0 { framed(mut v, "conflicts", t) { mut v =>
-        head(mut v, "head", t) { mut v => icon(mut v, "icon", .TriangleAlert, t.warning); strong(mut v, "text", count_of(s.conflicts.len(), "conflict", "conflicts"), t) }
-        for i in 0..std.num.min(s.conflicts.len(), 30) { let c = s.conflicts[i]; line_under(mut v, "line$i", t); v.col("c$i", ui.Box { pad: sides(16.0, 8.0), gap: 2.0 }) { mut v => plain(mut v, "name", "${c.name} (${c.r#type})", t); quiet(mut v, "what", if c.message == "" { std.text.join(c.paths, ", ") } else { c.message }, t) } }
-        if s.conflicts.len() > 30 { v.row("more", ui.Box { pad: sides(16.0, 8.0) }) { mut v => quiet(mut v, "text", "And ${s.conflicts.len() - 30} more.", t) } }
-    } }
-    let q = s.field(.Dav).trim().lower()
-    let list = [x.clone() for x in s.dav if q == "" || x.name.lower().contains(q)]
-    framed(mut v, "list", t) { mut v =>
-        head(mut v, "head", t) { mut v => strong(mut v, "n", count_of(list.len(), "folder", "folders"), t) }
-        for i in 0..list.len() { let x = list[i]; line_under(mut v, "line$i", t); v.row("d$i", ui.Box { h: .Fixed(38.0), gap: 10.0, align: .Center, pad: sides(16.0, 0.0) }) { mut v =>
-            icon(mut v, "icon", .Folder, hue(t, .Folder))
-            hero.text(mut v, "name", x.name, t, hero.Text { size: 13.5, face: ui.FACE_MEDIUM, width: .Fixed(260.0) })
-            mono(mut v, "path", x.path, t.muted, .Fill, t)
-            icon_button(mut v, "copy", "Copy the path of ${x.name}", .Copy, t, act(.CopyText, x.path))
-        } }
+        v.col("file", ui.Box { w: .Fill, h: .Fill }) { mut v => if s.view is .Some(x) { file_view(x, x.path, .Page, hero.available_width(mut v), t, mut v) } else { nothing(mut v, .FileText, "No file is open", "Choose one at the left.", t) } }
     }
 }
 
@@ -118,7 +96,7 @@ pub fn schemas(s: State, mut v: ui.View<Msg>) {
             line_under(mut v, "files-line", t)
             if s.view is .Some(x) {
                 if x.wrong.len() > 0 { v.col("wrong", ui.Box { gap: 6.0, pad: all(12.0) }) { mut v => for i in 0..std.num.min(x.wrong.len(), 6) { let w = x.wrong[i]; hero.alert(mut v, "w$i", t, hero.Alert { title: "Line ${w.line}: ${w.message}", color: if w.severity is .Error { .Danger } else { .Warning } }, .None) } } }
-                file_view(x, x.path, false, t, mut v)
+                file_view(x, x.path, .Page, hero.available_width(mut v), t, mut v)
                 return
             }
             v.scroll("symbols", ui.Box { h: .Fill, pad: all(16.0), gap: 8.0 }) { mut v =>

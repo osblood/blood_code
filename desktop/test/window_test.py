@@ -6,7 +6,7 @@
 It makes a repository in the code folder, a job, a server, a context and a scratchpad whose names start with test_, and
 takes them away again.
 """
-import os, re, shutil, subprocess, sys, time, traceback
+import json, os, re, shutil, subprocess, sys, time, traceback
 from concurrent.futures import ThreadPoolExecutor
 
 LIB = os.environ.get("BLOOD_LIB") or os.path.expanduser("~/hero/code/blood_lib")
@@ -67,7 +67,10 @@ class Window:
 
 CODE = os.environ.get("PATH_CODE") or os.path.expanduser("~/hero/code")
 REPO = f"test_window_{os.getpid()}"
+DRIVE = f"test_drive_{os.getpid()}"
+FAR = f"test_far_{os.getpid()}"
 FOLDER = f"{CODE}/{REPO}"
+PADS = os.path.join(os.environ.get("PATH_VAR") or os.path.expanduser("~/hero/var"), "scratchpads")
 
 
 def git(*args): return subprocess.run(["git", "-C", FOLDER, *args], check=True, capture_output=True, text=True).stdout.strip()
@@ -117,7 +120,7 @@ def files(w):
     w.click("New file")
     w.write("Path in the repository", "src/hello.py")
     w.key("Enter")
-    w.click("Text of hello.py", "text field")
+    w.click("Text of hello.py", "group")
     w.ui("ui_type", text='print("hello test")')
     w.picture("write")
     w.key("cmd+s")
@@ -125,13 +128,14 @@ def files(w):
     assert open(f"{FOLDER}/src/hello.py").read() == 'print("hello test")'
     # What another program wrote is not written over.
     w.click("Edit", last=True)
-    w.click("Text of hello.py", "text field")
+    w.click("Text of hello.py", "group")
     w.ui("ui_type", text="# mine")
     open(f"{FOLDER}/src/hello.py", "w").write("theirs\n")
     w.key("cmd+s")
     w.sees("was changed by another program")
     assert open(f"{FOLDER}/src/hello.py").read() == "theirs\n"
     w.click("Cancel")
+    markdown(w)
     # Committed: with nothing of others, and without a push.
     w.write("Commit message…", "test: a file")
     w.click('Commit"')
@@ -139,6 +143,58 @@ def files(w):
     assert git("log", "-1", "--format=%s") == "test: a file" and git("status", "--porcelain") == ""
     w.click("File README.md")
     w.picture("paper")
+
+
+def markdown(w):
+    """Written at the left, read at the right, in the whole window."""
+    before = open(f"{FOLDER}/README.md").read()
+    w.click("File README.md")
+    # It opens side by side: the text, and its page.
+    w.find("group", "Text of README.md")
+    w.sees("Of the window of blood_code")
+    w.key("cmd+b")
+    w.lacks('text "Repositories"')
+    w.key("cmd+shift+b")
+    w.lacks("File README.md")
+    w.picture("slim")
+    w.key("cmd+shift+b")
+    w.key("cmd+b")
+    w.sees('text "Repositories"', "File README.md")
+    w.key("cmd+shift+f")
+    w.lacks("Commit message")
+    w.click("Text of README.md", "group")
+    w.key("cmd+Down")
+    w.ui("ui_type", text="\n## Written now\n\nWith a **bold** word.\n\n```rust\nfn main() {}\n")
+    w.sees("Written now", "bold")
+    w.picture("both_full")
+    w.key("cmd+s")
+    w.sees("README.md is saved")
+    assert open(f"{FOLDER}/README.md").read() == before + "\n## Written now\n\nWith a **bold** word.\n\n```rust\nfn main() {}\n"
+    w.key("Escape")
+    w.sees("Commit message")
+    w.key("cmd+shift+v")
+    w.lacks("Text of README.md")
+    w.picture("page")
+    alone(w)
+
+
+def alone(w):
+    """The same file in a window of its own, as `Open in its own window` starts it."""
+    window = f"{WINDOW}_alone"
+    file = json.dumps({"kind": "repo", "name": REPO, "path": "README.md", "look": "both"})
+    with Ui() as ui:
+        ui("ui_start", window=window, command=[*command(sys.argv[1]), "--file", file])
+        try:
+            one = Window(ui, w.pictures, "alone")
+            one.sees("Written now", "Text of README.md")
+            one.lacks("Repositories")
+            # The key goes to the field, without the mouse.
+            one.key("cmd+e")
+            ui("ui_type", text="Alone. ")
+            one.key("cmd+s")
+            one.picture("alone")
+            assert open(f"{FOLDER}/README.md").read().startswith("Alone. # A test")
+        finally: ui("ui_stop", window=window)
 
 
 def differences(w):
@@ -213,16 +269,27 @@ def experts(w):
     w.lacks("/bin/echo hello")
     w.click("Contexts")
     w.click("New context")
+    w.write("Filter; Enter finds", REPO)
+    w.click(f"Open folder {REPO}")
+    # The whole folder, and one file of it out again: the others stay.
+    w.click(f"Tick {REPO}", "switch")
+    w.sees("tokens", "TICKED 1")
+    w.click(f"Tick {REPO}/lines.txt", "switch")
+    w.sees(f"Take out {REPO}/README.md")
+    w.lacks(f"Take out {REPO}/lines.txt")
+    w.picture("context_tree")
     w.write("Name", REPO)
-    w.write("Files and folders", REPO)
+    w.click("Docs", last=True)
+    w.sees("1 file ")
     w.click("Save")
-    w.sees("tokens")
+    w.sees(f"Context {REPO}", f"{REPO} is saved")
     w.click("Preview")
     w.sees("Of the window of blood_code")
+    w.lacks("line 12")
     w.picture("context")
     w.click(f"Delete {REPO}")
     w.click("Delete", last=True)
-    w.lacks(REPO)
+    w.lacks(f"Context {REPO}")
 
 
 def content(w):
@@ -244,6 +311,126 @@ def content(w):
     w.write("Filter…", "/hero_code/docs")
     w.click("Collection ")
     w.picture("book")
+
+
+def drives(w):
+    """The page WebDAV: into a folder, deeper, back, and a file that is read and written there."""
+    pad = os.path.join(PADS, f"{DRIVE}")
+    os.makedirs(os.path.join(pad, "one/two/three"))
+    note = os.path.join(pad, "one/two/three/note.txt")
+    with open(note, "w") as f: f.write("deep down\n")
+    with open(os.path.join(pad, "one/.quiet"), "w") as f: f.write("x")
+    try:
+        w.click("WebDAV")
+        w.sees("Drive Repositories", "Drive Scratchpads", "Drive Collections", "Folder blood_code")
+        # Closing it ends its address, so a drive that somebody has open is left alone.
+        if "Open the network drive" in w.all():
+            w.click("Open the network drive")
+            w.sees("Copy the address", "Close the drive")
+            w.picture("open")
+            w.click("Close the drive")
+            w.click("Close it")
+            w.sees("Open the network drive")
+        w.click("Drive Collections")
+        w.click("Folder docs")
+        w.picture("collections")
+        w.click("Drive Repositories")
+        w.write("Filter…", "blood_code")
+        w.click("Folder blood_code")
+        w.sees("Folder server", "File Makefile")
+        w.lacks("File .gitignore")
+        w.picture("repository")
+        w.click("Folder server")
+        w.click("Folder gen")
+        w.sees("File vfs_api.blood")
+        w.click("server")
+        w.sees("File vfs_live.blood")
+        w.click("Up")
+        w.sees("Folder server")
+        w.click("File README.md")
+        w.sees("Side by side")
+        w.picture("beside")
+        w.click("Drive Scratchpads")
+        w.write("Filter…", f"{DRIVE}")
+        for name in (f"{DRIVE}", "one"): w.click(f"Folder {name}")
+        w.lacks("File .quiet")
+        w.click("Show hidden files")
+        w.sees("File .quiet")
+        for name in ("two", "three"): w.click(f"Folder {name}")
+        w.click("File note.txt")
+        w.sees("deep down")
+        w.click("Edit")
+        w.click("Text of note.txt", "group")
+        w.ui("ui_type", text="new ")
+        w.click("Up")
+        w.sees("Text of note.txt")
+        w.click("Save")
+        w.sees("note.txt is saved")
+        assert "new " in open(note).read()
+        w.picture("deep")
+        # What another program wrote meanwhile is not written over.
+        w.click("Edit")
+        w.click("Text of note.txt", "group")
+        w.ui("ui_type", text="mine ")
+        with open(note, "w") as f: f.write("theirs\n")
+        w.click("Save")
+        w.sees("was changed by another program")
+        assert open(note).read() == "theirs\n"
+        w.click("Cancel")
+        # A folder that is gone: the nearest one that is there.
+        shutil.rmtree(os.path.join(pad, "one/two"))
+        w.click("Read again")
+        w.sees("File .quiet")
+        if "conflicts" in w.all() or "Conflicts" in w.all():
+            w.click("Conflicts")
+            w.sees("Collections with the same name")
+            w.picture("conflicts")
+    finally: shutil.rmtree(pad)
+
+
+def far(*args):
+    """The Foundry that the window has: the first of these two with a socket for binary calls."""
+    sockets = os.path.join(os.environ.get("PATH_SOCKETS") or os.path.expanduser("~/hero/var/sockets"), "local")
+    service = next(s for s in ("hero_foundry", "blood_foundry") if os.path.exists(f"{sockets}/{s}/rpc_bin.sock"))
+    tool = os.path.expanduser("~/hero/bin/blood_foundry_client")
+    return subprocess.run([tool, service, *args], capture_output=True, text=True, check=True).stdout
+
+
+def foundry(w):
+    """A repository of Foundry: made, worked on in the IDE, on a branch, and shown or not."""
+    try:
+        w.click("Repositories")
+        w.click("New in Foundry")
+        w.write("Name", FAR)
+        w.key("Enter")
+        w.sees("Each save is a commit on trunk", "RECENT COMMITS")
+        w.click("New file")
+        w.write("Path", "notes/one.md")
+        w.key("Enter")
+        w.click("Text of one.md", "group")
+        w.ui("ui_type", text="far away")
+        w.key("cmd+s")
+        assert far("cat", FAR, "notes/one.md").strip() == "far away"
+        w.sees("notes")
+        w.picture("ide")
+        w.click("New branch")
+        w.write("Name", "test_side")
+        w.key("Enter")
+        w.sees("Each save is a commit on test_side")
+        assert "far away" in far("cat", FAR, "notes/one.md")
+        w.picture("branch")
+        # Each kind is shown or not by itself.
+        w.click("Repositories")
+        w.write("Filter repos…", FAR)
+        w.sees(f"Pull {FAR}")
+        w.picture("repos")
+        w.click("Foundry")
+        w.lacks(f"Pull {FAR}")
+        w.click("Foundry")
+        w.sees(f"Pull {FAR}")
+    finally:
+        # Only this test made it, and its name has the number of this process.
+        if FAR in far("list"): far("delete", FAR)
 
 
 def the_end(w):
@@ -285,8 +472,8 @@ def main():
     if len(sys.argv) == 3: os.makedirs(sys.argv[2], exist_ok=True)
     make_repo()
     try:
-        # Three windows at once: what they do does not touch.
-        groups = [("a", [repository, files, differences, finding]), ("b", [experts, content]), ("clock", [running])]
+        # Five windows at once: what they do does not touch.
+        groups = [("a", [repository, files, differences, finding]), ("b", [experts, content]), ("d", [drives]), ("f", [foundry]), ("clock", [running])]
         with ThreadPoolExecutor() as pool: wrong = [r for r in pool.map(lambda g: work(*g), groups) if r]
         wrong = wrong or [r for r in [work("c", [the_end])] if r]
         if wrong: sys.exit("\n".join(wrong))

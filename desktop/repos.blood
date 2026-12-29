@@ -99,25 +99,27 @@ const TO: f32 = 52.0
 
 pub fn repos(s: State, mut v: ui.View<Msg>) {
     let t = s.theme
-    let list = s.shown_repos()
+    let (near, far_, away) = (s.shown_repos("local"), s.shown_foundry(), s.shown_repos("forge"))
     let some = s.marked.len() > 0
+    let most = near.len() + away.len()
     v.row("filters", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        hero.checkbox(mut v, "all", "Select all", some && s.marked.len() == list.len(), t, hero.Choice { size: .Sm, compact: true, mixed: some && s.marked.len() < list.len() }, act(.MarkAll, ""))
-        if !s.forge { grey(mut v, "changed", "Select changed", .Some(.ListChecks), t, act(.MarkChanged, "")) }
+        hero.checkbox(mut v, "all", "Select all", some && s.marked.len() == most, t, hero.Choice { size: .Sm, compact: true, mixed: some && s.marked.len() < most }, act(.MarkAll, ""))
+        if s.shows("local") { grey(mut v, "changed", "Select changed", .Some(.ListChecks), t, act(.MarkChanged, "")) }
         find(s, .Repos, "Filter repos…", .Fixed(210.0), mut v)
-        if !s.forge {
+        if s.shows("local") {
             pick(s, .Shown, "Shown", 116.0, mut v)
             hero.toggle_button(mut v, "only", "Changed only", s.changed_only, t, hero.Button { size: .Sm, radius: .Md }, act(.ChangedOnly, ""))
         }
         gap(mut v)
-        hero.toggle_button(mut v, "local", "Local", !s.forge, t, hero.Button { size: .Sm, radius: .Md }, act(.Forge, "local"))
-        hero.toggle_button(mut v, "forge", "Forge", s.forge, t, hero.Button { size: .Sm, radius: .Md }, act(.Forge, "forge"))
+        repo_kinds(s, true, mut v)
         icon_button(mut v, "fetch", "Fetch all", .CloudDownload, t, act(.FetchAll, ""))
         blue(mut v, "add", "Add repo", .Some(.Plus), false, t, ask(.AddRepo, ""))
+        if s.shows("foundry") { grey(mut v, "add-foundry", "New in Foundry", .Some(.Archive), t, ask(.NewFoundry, "")) }
     }
     if some { v.row("bulk", ui.Box { gap: 6.0, align: .Center, pad: sides(12.0, 8.0), style: v.style(ui.Style { bg: .Some(hero.ink(t.soft(.Accent, false))), radius: 8.0 }) }) { mut v =>
         strong(mut v, "n", "${s.marked.len()} selected", t)
-        if s.forge { blue(mut v, "clone", "Clone", .Some(.Download), false, t, act(.Clone, "")) } else {
+        if s.marked.items().any({ k => !k.starts_with("/") }) { blue(mut v, "clone", "Clone", .Some(.Download), false, t, act(.Clone, "")) }
+        if s.marked.items().any({ k => k.starts_with("/") }) {
             grey(mut v, "pull", "Pull", .Some(.ArrowDown), t, act(.Pull, ""))
             grey(mut v, "push", "Push", .Some(.ArrowUp), t, ask(.Push, ""))
             grey(mut v, "build", "Build", .Some(.Wrench), t, act(.Build, ""))
@@ -126,23 +128,38 @@ pub fn repos(s: State, mut v: ui.View<Msg>) {
             grey(mut v, "check", "Check", .Some(.ShieldCheck), t, act(.Check, ""))
         }
     } }
-    if list.len() == 0 { blank(mut v, "none", .GitBranch, "No repository is shown", "Change the filter, or add a repository.", t) { mut _v => () }; return }
+    if most + far_.len() == 0 && (!s.shows("foundry") || s.foundry_why == "") { blank(mut v, "none", .GitBranch, "No repository is shown", "Change the filter, show another kind at the right, or add a repository.", t) { mut _v => () }; return }
     let wide = v.width() > 1240.0
-    framed(mut v, "list", t) { mut v =>
+    if s.shows("local") { framed(mut v, "list", t) { mut v =>
         v.row("head", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
             v.spacer("box", .Fixed(14.0), .Fixed(1.0))
-            caps(mut v, "name", "Name", .Fixed(230.0), t)
-            caps(mut v, "branch", if s.forge { "Repository" } else { "Branch" }, .Fill, t)
-            if !s.forge {
-                caps(mut v, "up", "To push", .Fixed(TO), t)
-                caps(mut v, "down", "To pull", .Fixed(TO), t)
-                caps(mut v, "dirty", "Changes", .Fixed(62.0), t)
-                if wide { caps(mut v, "tags", "Tags", .Fixed(130.0), t) }
-                v.spacer("acts", .Fixed(242.0), .Fixed(1.0))
-            }
+            caps(mut v, "name", "Local ${near.len()}", .Fixed(230.0), t)
+            caps(mut v, "branch", "Branch", .Fill, t)
+            caps(mut v, "up", "To push", .Fixed(TO), t)
+            caps(mut v, "down", "To pull", .Fixed(TO), t)
+            caps(mut v, "dirty", "Changes", .Fixed(62.0), t)
+            if wide { caps(mut v, "tags", "Tags", .Fixed(130.0), t) }
+            v.spacer("acts", .Fixed(242.0), .Fixed(1.0))
         }
-        for r in list { line_under(mut v, "line-${r.full_name}${r.path}", t); if s.forge { far_row(s, r, mut v) } else { repo_row(s, r, wide, mut v) } }
-    }
+        for r in near { line_under(mut v, "line-${r.path}", t); repo_row(s, r, wide, mut v) }
+    } }
+    if s.shows("foundry") { framed(mut v, "foundry", t) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+            v.spacer("box", .Fixed(14.0), .Fixed(1.0))
+            caps(mut v, "name", "Foundry ${far_.len()}", .Fill, t)
+            quiet(mut v, "of", s.foundry_name, t)
+        }
+        if s.foundry_why != "" { v.row("why", ui.Box { pad: all(12.0) }) { mut v => quiet(mut v, "text", s.foundry_why, t) } }
+        for r in far_ { line_under(mut v, "line-${r.name}", t); foundry_row(s, r, mut v) }
+    } }
+    if s.shows("forge") { framed(mut v, "forge", t) { mut v =>
+        v.row("head", ui.Box { h: .Fixed(34.0), gap: 10.0, align: .Center, pad: sides(12.0, 0.0) }) { mut v =>
+            v.spacer("box", .Fixed(14.0), .Fixed(1.0))
+            caps(mut v, "name", "Forge ${away.len()}", .Fixed(230.0), t)
+            caps(mut v, "full", "Repository", .Fill, t)
+        }
+        for r in away { line_under(mut v, "line-${r.full_name}", t); far_row(s, r, mut v) }
+    } }
 }
 
 priv fn far_row(s: State, r: workbench.code.RepoStatus, mut v: ui.View<Msg>) {

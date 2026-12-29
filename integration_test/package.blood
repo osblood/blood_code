@@ -5,6 +5,7 @@ Package {
     deps: [
         Dep { name: "rpcbin" },
         Dep { name: "command_line" },
+        Dep { name: "foundry", caps: [.Fs, .Net] },
         Dep { name: "workbench", caps: [.Clock, .Env, .Fs, .Net, .Process, .Stdio] },
     ]
 }

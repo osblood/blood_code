@@ -111,11 +111,116 @@ priv fn pages(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio } fails { Wron
         must(!workbench.collections.CollectionsApi.list_types(.None)?.types.contains("slides"), "collections: no slides")?
         must((try workbench.dav.DavApi.list(workbench.dav.DavListRequest { category: "slides" })).is_err(), "dav: no slides")?
         let o = workbench.oschema.OschemaApi.scan_summary(workbench.oschema.SchemaScanRequest { repo: "blood_code" })?
-        must(o.domains.count({ d => d.domain_dir.contains("services/hero_code/") }) == 20, "oschema: the 20 domains of blood_code")?
+        must(o.domains.count({ d => d.domain_dir.contains("services/hero_code/") }) == 21, "oschema: the 21 domains of blood_code")?
         let bad = workbench.oschema.OschemaApi.check(workbench.oschema.SchemaCheckRequest { path: "blood_code/services/hero_code/oschemas/git/git.oschema", content: "A = {\n  b: Nothing\n}\n", r#scope: true })?
         must(!bad.ok && bad.diagnostics.len() == 1, "oschema: says what is wrong")?
         must(workbench.dav.DavApi.list(workbench.dav.DavListRequest { category: "repos" })?.resources.len() > 0, "dav: the repositories")?
     }
+}
+
+priv fn none() -> workbench.vfs.VfsCheck { workbench.vfs.VfsCheck {} }
+
+priv fn dir(id: str, path: str) -> Vec<workbench.vfs.VfsEntry> needs { workbench.vfs.VfsApi } fails { rpcbin.Fault } { workbench.vfs.VfsApi.dir_list(workbench.vfs.DirListReq { vfs: id.clone(), path: path.clone() })?.items }
+
+/// The shared interface for files, the way hero_router uses it for WebDAV.
+priv fn drives(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio, std.sys.Clock } fails { Wrong, rpcbin.Fault } {
+    let (id, pad) = ("scratchpads", "test_check_drive")
+    provide { workbench.vfs.VfsApi.Remote(at), workbench.scratchpad.ScratchpadApi.Remote(at) } {
+        let _ = workbench.scratchpad.ScratchpadApi.delete(pad) ?? ""
+        must([d.id.clone() for d in workbench.vfs.VfsApi.vfs_list(.None)?.items] == ["collections", "repos", "scratchpads"], "vfs: three drives")?
+        must(refused(try workbench.vfs.VfsApi.vfs_get("none"), -32000), "vfs: another drive is not there")?
+        let from_ = std.sys.Clock.now()
+        must(dir("repos", "")?.any({ e => e.name == "blood_code" && e.kind is .Dir }), "vfs: the repositories in ${(std.sys.Clock.now() - from_) / 1_000_000} ms")?
+        must(dir("repos", "blood_code/server/gen")?.any({ e => e.name == "vfs_api.blood" }), "vfs: a folder in a folder in a repository")?
+        let kinds = dir("collections", "")?
+        must(kinds.len() > 0, "vfs: ${kinds.len()} kinds of collections")?
+        let some = dir("collections", kinds[0].name)?
+        let inside = dir("collections", "${kinds[0].name}/${some[0].name}")?
+        must(inside.any({ e => e.name.starts_with(".collection") }), "vfs: ${kinds[0].name}, ${some[0].name}, and what is in it")?
+
+        // A new pad is seen at once, although the list is kept for a while.
+        let _ = workbench.scratchpad.ScratchpadApi.create(workbench.scratchpad.ScratchpadCreateRequest { name: pad.clone() })?
+        let _ = workbench.vfs.VfsApi.dir_create(workbench.vfs.VfsPath { vfs: id.clone(), path: "$pad/a" })?
+        let _ = workbench.vfs.VfsApi.dir_create(workbench.vfs.VfsPath { vfs: id.clone(), path: "$pad/a/b" })?
+        let one = workbench.vfs.VfsApi.file_put(workbench.vfs.FilePutReq { vfs: id.clone(), path: "$pad/a/b/one.txt", data: rpcbin.Bin { bytes: std.bytes.of_str("hello") }, check: workbench.vfs.VfsCheck { absent: true } })?
+        must(workbench.vfs.VfsApi.file_read(workbench.vfs.FileReadReq { vfs: id.clone(), path: "$pad/a/b/one.txt", etag: one.etag.clone(), offset: 1, size: 3 })?.bytes == std.bytes.of_str("ell"), "vfs: written three folders deep, and a part read")?
+        must(refused(try workbench.vfs.VfsApi.file_put(workbench.vfs.FilePutReq { vfs: id.clone(), path: "$pad/a/b/one.txt", data: rpcbin.Bin { bytes: [] }, check: workbench.vfs.VfsCheck { etag: .Some("old") } }), -32002), "vfs: another version is not written over")?
+
+        // Larger than one call can carry, and its parts in any order.
+        let part: Vec<u8> = [(i % 251).to_u8() for i in 0..900_000]
+        let up = workbench.vfs.VfsApi.upload_open(workbench.vfs.VfsChangeReq { vfs: id.clone(), path: "$pad/large.bin", check: none() })?
+        for n in [2u64, 0, 1] { let _ = workbench.vfs.VfsApi.upload_write(workbench.vfs.UploadWriteReq { upload: up.id.clone(), offset: n * 900_000, data: rpcbin.Bin { bytes: part.clone() } })? }
+        must(!dir(id, pad)?.any({ e => e.name != "a" }), "vfs: half a file is not shown")?
+        let large = workbench.vfs.VfsApi.upload_commit(workbench.vfs.UploadCommitReq { upload: up.id.clone(), size: 2_700_000 })?
+        let tail = workbench.vfs.VfsApi.file_read(workbench.vfs.FileReadReq { vfs: id.clone(), path: "$pad/large.bin", etag: large.etag.clone(), offset: 1_800_000, size: 1_000_000 })?
+        must(large.size == 2_700_000 && tail.bytes == part, "vfs: a file of 2.7 MB in three parts")?
+        must(refused(try workbench.vfs.VfsApi.upload_commit(workbench.vfs.UploadCommitReq { upload: up.id.clone(), size: 2_700_000 }), -32000), "vfs: an upload is over once")?
+
+        let lock = workbench.vfs.VfsApi.lock_take(workbench.vfs.LockTakeReq { vfs: id.clone(), path: "$pad/a/b/one.txt", seconds: 60 })?
+        must(refused(try workbench.vfs.VfsApi.path_delete(workbench.vfs.VfsChangeReq { vfs: id.clone(), path: "$pad/a", check: none() }), -32003), "vfs: a lock keeps the folder around it too")?
+        must(workbench.vfs.VfsApi.lock_release(lock.id)?, "vfs: the lock is given back")?
+        let move_ = workbench.vfs.VfsMoveReq { vfs: id.clone(), r#from: "$pad/a", to: "$pad/c", check: none() }
+        let _ = workbench.vfs.VfsApi.path_copy(move_)?
+        must(refused(try workbench.vfs.VfsApi.path_move(move_), -32002), "vfs: copied, and not written over unasked")?
+        let _ = workbench.vfs.VfsApi.path_move(workbench.vfs.VfsMoveReq { replace: true, ..move_.clone() })?
+        must(dir(id, "$pad/c/b")?.len() == 1 && refused(try dir(id, "$pad/a"), -32000), "vfs: moved over it")?
+
+        must((try dir(id, "$pad/../..")).is_err() && (try dir(id, "/etc")).is_err(), "vfs: nothing leads out")?
+        must(refused(try workbench.vfs.VfsApi.path_delete(workbench.vfs.VfsChangeReq { vfs: "repos", path: "test_no_such_repo", check: none() }), -32001), "vfs: a repository is not deleted from here")?
+        must(refused(try workbench.vfs.VfsApi.dir_create(workbench.vfs.VfsPath { vfs: "repos", path: "blood_code/.git/test_x" }), -32001), "vfs: .git is not changed")?
+        must(workbench.vfs.VfsApi.path_delete(workbench.vfs.VfsChangeReq { vfs: id.clone(), path: "$pad/c", check: none() })?, "vfs: a folder deleted with all in it")?
+        let _ = workbench.scratchpad.ScratchpadApi.delete(pad)?
+    }
+}
+
+priv const FAR: str = "test_blood_code"
+
+/// A repository of Foundry is worked on with the same calls as a folder of the disk.
+priv fn far_files(at: rpcbin.Peer) needs { std.sys.Net, std.sys.Stdio } fails { Wrong, rpcbin.Fault } {
+    let root: Option<workbench.file.FileRoot> = .Some(workbench.file.FileRoot { kind: .Foundry, name: FAR })
+    let side: Option<workbench.file.FileRoot> = .Some(workbench.file.FileRoot { kind: .Foundry, name: "$FAR@test_side" })
+    provide { workbench.file.FileApi.Remote(at) } {
+        let _ = workbench.file.FileApi.file_write(workbench.file.FileWriteRequest { root: root.clone(), path: "a/one.txt", content: "first\n" })?
+        let _ = workbench.file.FileApi.file_write(workbench.file.FileWriteRequest { root: root.clone(), path: "a/one.txt", content: "second\n" })?
+        must(workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root: root.clone(), path: "a/one.txt" })?.content == "second\n", "foundry: a file is written, written again and read")?
+        let _ = workbench.file.FileApi.dir_create(workbench.file.FilePathRequest { root: root.clone(), path: "a/empty" })?
+        let l = workbench.file.FileApi.dir_list(workbench.file.FileListRequest { root: root.clone(), path: "a" })?
+        must(l.entries.len() == 2 && l.entries[0].kind is .Dir && l.entries[1].size == 7, "foundry: a folder and a file in the list")?
+        let copy = workbench.file.FileCopyRequest { root: root.clone(), src: "a", dst: "b" }
+        let _ = workbench.file.FileApi.file_copy(copy)?
+        must(refused(try workbench.file.FileApi.file_copy(copy), -32010), "foundry: nothing is written over unasked")?
+        let _ = workbench.file.FileApi.file_rename(workbench.file.FileMoveRequest { root: root.clone(), src: "b/one.txt", dst: "b/two.txt" })?
+        let _ = workbench.file.FileApi.file_move(workbench.file.FileMoveRequest { root: root.clone(), src: "b", dst: "c/b" })?
+        must(workbench.file.FileApi.dir_list(workbench.file.FileListRequest { root: root.clone(), path: "c/b" })?.entries.len() == 2 && !workbench.file.FileApi.file_stat(workbench.file.FilePathRequest { root: root.clone(), path: "b" })?.exists, "foundry: a folder is moved with an empty one in it")?
+        let _ = workbench.file.FileApi.file_move(workbench.file.FileMoveRequest { root: root.clone(), src: "c/b", dst: "b" })?
+        let found = workbench.file.FileApi.file_find(workbench.file.FileFindRequest { root: root.clone(), path: "", patterns: ["*.txt"], recursive: true })?
+        must(found.entries.len() == 2, "foundry: both files are found by name")?
+        must(!workbench.file.FileApi.file_stat(workbench.file.FilePathRequest { root: root.clone(), path: "b/one.txt" })?.exists, "foundry: what was renamed is not there")?
+        must((try workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root: root.clone(), path: "../x" })).is_err(), "foundry: nothing leads out")?
+        let _ = workbench.file.FileApi.file_delete(workbench.file.FilePathRequest { root: root.clone(), path: "b" })?
+        must(!workbench.file.FileApi.file_stat(workbench.file.FilePathRequest { root: root.clone(), path: "b" })?.exists, "foundry: a folder is deleted with all in it")?
+        let _ = workbench.file.FileApi.file_write(workbench.file.FileWriteRequest { root: side.clone(), path: "a/one.txt", content: "aside\n" })?
+        let (x, y) = (workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root, path: "a/one.txt" })?, workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root: side, path: "a/one.txt" })?)
+        must(x.content == "second\n" && y.content == "aside\n", "foundry: a branch has its own files")?
+    }
+}
+
+/// Makes the repository in the Foundry that runs here, and takes it away again.
+priv fn far(at: rpcbin.Peer) needs { std.sys.Env, std.sys.Net, std.sys.Stdio, std.sys.Fs } fails { Wrong, rpcbin.Fault } {
+    let sockets = std.path.parent(std.path.parent(rpcbin.router().path) ?? "") ?? ""
+    let .Some(service) = foundry.service_in(sockets) else { return say("  --  foundry: none runs here") }
+    let to = foundry.connect(sockets, service, foundry.Who {})?
+    defer { foundry.disconnect(sockets, to) }
+    provide { foundry.Server.Remote(to), foundry.Repo.Remote(to) } {
+        if foundry.Server.server_list_repositories()?.any({ r => r.name == FAR }) { let _ = foundry.Server.server_delete_repository(FAR)? }
+        let _ = foundry.Server.server_create_repository(foundry.CreateRepositoryInput { name: FAR.clone(), description: "A test of blood_code" })?
+        defer { let _ = try foundry.Server.server_delete_repository(FAR) }
+        let _ = foundry.write(foundry.place_of(FAR), "README.md", "# A test\n", foundry.entry(foundry.place_of(FAR), "README.md")?)?
+        let _ = foundry.Repo.repo_create_branch(foundry.CreateBranchInput { repo_name: FAR.clone(), name: "test_side", from_branch: foundry.TRUNK.clone() })?
+        far_files(at)?
+        must(foundry.Repo.repo_list_commits(foundry.ListCommitsInput { repo_name: FAR.clone(), branch: foundry.TRUNK.clone(), limit: 50 })?.len() > 5, "foundry: $service has a commit for each of these")?
+    }
+    provide { foundry.Server.Remote(to) } { must(!foundry.Server.server_list_repositories()?.any({ r => r.name == FAR }), "foundry: the test repository is gone")? }
 }
 
 pub fn main() -> u8 {
@@ -127,6 +232,8 @@ pub fn main() -> u8 {
             files(at)?
             jobs(at)?
             pages(at)?
+            drives(at)?
+            far(at)?
             say("ok: the service does what it says")
             0
         } catch {

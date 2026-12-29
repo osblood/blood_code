@@ -1,0 +1,170 @@
+/// The drives of this program: `repos`, `scratchpads` and `collections`. The first level of each, and of
+/// `collections` the first two, is a list that we make; below that are real folders.
+namespace workbench.vfs
+
+/// A folder of this disk and where it is in the drive.
+pub struct Mount { pub path: str, pub dir: str }
+
+/// The folders of a drive, and when they were looked for.
+pub struct Seen { pub at: u64, pub mounts: Vec<Mount> }
+
+/// Finding all collections takes the better part of a second, and a program that shows a drive asks for each folder.
+priv const KEEP_NS: u64 = 20_000_000_000
+/// A name that is not there is looked for again, but not more often than this.
+priv const AGAIN_NS: u64 = 1_000_000_000
+
+pub const DRIVES: [(str, str, str); 3] = [
+    ("collections", "Collections", "The collections in the repositories, by their kind")
+    ("repos", "Repositories", "Every repository in the code folder")
+    ("scratchpads", "Scratchpads", "The scratchpads")
+]
+
+/// What all calls share. A layer can hold a lock, but not a struct of them.
+pub shareable service Drives {
+    fn recall(id: str) -> Option<Seen>
+    fn remember(id: str, seen: Seen)
+    fn open(id: str, u: drive.Upload, now: i64)
+    fn upload(id: str, owner: str, now: i64) -> drive.Upload fails { drive.Trouble }
+    fn wrote(id: str, from_: u64, to: u64, now: i64) -> drive.Upload fails { drive.Trouble }
+    fn close(id: str)
+    /// The files of uploads that are over.
+    fn tidy(now: i64) -> Vec<str>
+    fn free(id: str, path: str, mine: Option<str>, now: i64) fails { drive.Trouble }
+    fn lock(lock: str, id: str, path: str, secs: u64, owner: str, now: i64) -> drive.Held fails { drive.Trouble }
+    fn renew(lock: str, secs: u64, owner: str, now: i64) -> drive.Held fails { drive.Trouble }
+    fn unlock(lock: str, owner: str) -> bool
+    /// One change at a time, so that a check and the change after it are one step.
+    fn put(at: drive.Spot, id: str, path: str, temp: str, check: drive.Check, now: i64) -> drive.Item fails { drive.Trouble }
+    fn make_dir(at: drive.Spot) -> drive.Item fails { drive.Trouble }
+    fn delete(at: drive.Spot, id: str, path: str, check: drive.Check, now: i64) fails { drive.Trouble }
+    fn carry(how: drive.How, a: drive.Spot, b: drive.Spot, id: str, paths: (str, str), replace: bool, check: drive.Check, temp: str, now: i64) -> drive.Item fails { drive.Trouble }
+}
+
+pub layer Drives.Of(desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, Seen>>): Drives needs { std.sys.Fs } {
+    fn recall(id: str) -> Option<Seen> { seen.with { mut m => m.get_cloned(id) } }
+    fn remember(id: str, seen_: Seen) { seen.with { mut m => let _ = m.insert(id.clone(), seen_.clone()) } }
+    fn open(id: str, u: drive.Upload, now: i64) { desk.with { mut d => d.open(id, u.clone(), now) } }
+    fn upload(id: str, owner: str, now: i64) -> drive.Upload fails { drive.Trouble } { let r = desk.with { mut d => try d.upload(id, owner, now) }; r? }
+    fn wrote(id: str, from_: u64, to: u64, now: i64) -> drive.Upload fails { drive.Trouble } { let r = desk.with { mut d => try d.wrote(id, from_, to, now) }; r? }
+    fn close(id: str) { desk.with { mut d => d.close(id) } }
+    fn tidy(now: i64) -> Vec<str> { desk.with { mut d => d.tidy(now) } }
+    fn free(id: str, path: str, mine: Option<str>, now: i64) fails { drive.Trouble } { let r = desk.with { mut d => try d.free(id, path, mine, now) }; r? }
+    fn lock(lock: str, id: str, path: str, secs: u64, owner: str, now: i64) -> drive.Held fails { drive.Trouble } { let r = desk.with { mut d => try d.lock(lock, id, path, secs, owner, now) }; r? }
+    fn renew(lock: str, secs: u64, owner: str, now: i64) -> drive.Held fails { drive.Trouble } { let r = desk.with { mut d => try d.renew(lock, secs, owner, now) }; r? }
+    fn unlock(lock: str, owner: str) -> bool { desk.with { mut d => d.unlock(lock, owner) } }
+    fn put(at: drive.Spot, id: str, path: str, temp: str, check: drive.Check, now: i64) -> drive.Item fails { drive.Trouble } {
+        let r = change.with { mut n =>
+            n += 1
+            let free = desk.with { mut d => try d.free(id, path, check.lock, now) }
+            try { free?; drive.finish(at, temp, check)? }
+        }
+        r?
+    }
+    fn make_dir(at: drive.Spot) -> drive.Item fails { drive.Trouble } { let r = change.with { mut n => n += 1; try drive.make_dir(at) }; r? }
+    fn delete(at: drive.Spot, id: str, path: str, check: drive.Check, now: i64) fails { drive.Trouble } {
+        let r = change.with { mut n =>
+            n += 1
+            let free = desk.with { mut d => try d.free(id, path, check.lock, now) }
+            try { free?; drive.delete(at, check)? }
+        }
+        r?
+    }
+    fn carry(how: drive.How, a: drive.Spot, b: drive.Spot, id: str, paths: (str, str), replace: bool, check: drive.Check, temp: str, now: i64) -> drive.Item fails { drive.Trouble } {
+        let r = change.with { mut n =>
+            n += 1
+            let free = desk.with { mut d => try {
+                if how == .Move { d.free(id, paths.0, check.lock, now)? }
+                d.free(id, paths.1, check.lock, now)?
+            } }
+            try { free?; drive.carry(how, a, b, replace, check, temp)? }
+        }
+        r?
+    }
+}
+
+/// Every name once, also for a disk that does not look at capitals. Of two with the same name both say in which
+/// folder they are: `docs@hero_code`.
+pub fn named(all: Vec<(str, str, str)>) -> Vec<Mount> {
+    let many: Map<str, u64> = Map.new()
+    for x in all { let k = "${x.0}/${x.1}".lower(); let n = many.get_cloned(k) ?? 0; let _ = many.insert(k, n + 1) }
+    let used: Set<str> = Set.new()
+    let out: Vec<Mount> = []
+    for x in all {
+        let name = if (many.get_cloned("${x.0}/${x.1}".lower()) ?? 0) > 1 { "${x.1}@${x.2}" } else { x.1.clone() }
+        let path = if x.0 == "" { name } else { "${x.0}/$name" }
+        let free = path.clone()
+        let n: u64 = 1
+        while used.contains(free.lower()) { n += 1; free = "$path-$n" }
+        let _ = used.insert(free.lower())
+        out.push(Mount { path: free, dir: "" })
+    }
+    out
+}
+
+priv fn above(path: str) -> str { drive.name_of(std.path.parent(path) ?? "") }
+
+/// In which repository a folder below `code` is.
+priv fn repo_of(code: str, dir: str) -> str {
+    if !dir.starts_with("$code/") { return above(dir) }
+    let below = dir[code.len() + 1..].clone()
+    below.split("/")[0].clone()
+}
+
+priv fn look_for(id: str) -> Vec<Mount> needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } fails { drive.Trouble } {
+    let f = workbench.Home.facts()
+    // Its folder in the drive, its name, what tells it from another one, and where it is.
+    let all: Vec<(str, str, str, str)> = []
+    match id {
+        "repos" => for p in code_tree.repos(f.code) { all.push(("", drive.name_of(p), above(p), p.clone())) },
+        "scratchpads" => for e in std.sys.Fs.list(f.pads) ?? [] { if e.kind is .Dir && !code_tree.is_hidden(e.name) { all.push(("", e.name.clone(), "", "${f.pads}/${e.name}")) } },
+        "collections" => for c in workbench.collections_here() { all.push((c.kind.clone(), if c.name == "" { drive.name_of(c.path) } else { c.name.clone() }, repo_of(f.code, c.path), c.path.clone())) },
+        _ => fail drive.trouble(.NotFound, "there is no drive '$id'"),
+    }
+    all.sort_by { a, b => std.Ord.cmp(a.3, b.3) }
+    let out = named([(x.0.clone(), x.1.replace("/", "_"), x.2.clone()) for x in all])
+    // Where it really is, so that nothing below it goes over a link.
+    for i in 0..out.len() { out[i].dir = std.sys.Fs.resolve(all[i].3) ?? all[i].3.clone() }
+    out
+}
+
+priv fn mounts(id: str, oldest: u64) -> Vec<Mount> needs { Drives, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { drive.Trouble } {
+    let now = std.sys.Clock.now()
+    if Drives.recall(id) is .Some(s) { if now < s.at + oldest { return s.mounts.clone() } }
+    let found = look_for(id)?
+    Drives.remember(id, Seen { at: std.sys.Clock.now(), mounts: found.clone() })
+    found
+}
+
+/// What a path of a drive is.
+pub enum Found {
+    /// A folder that we make, with what is in it.
+    Shelf { names: Vec<str> }
+    /// On the disk. `top`: it is the first folder that is real, and it stays where it is.
+    Disk { at: drive.Spot, top: bool }
+}
+
+pub fn find_in(all: Vec<Mount>, path: str) -> Option<Found> {
+    let names: Set<str> = Set.new()
+    for m in all {
+        if drive.is_in(path, m.path) { return .Some(.Disk { at: drive.Spot { root: m.dir.clone(), path: if path == m.path { "" } else { path[m.path.len() + 1..].clone() } }, top: path == m.path }) }
+        if drive.is_in(m.path, path) { let _ = names.insert((if path == "" { m.path.clone() } else { m.path[path.len() + 1..].clone() }).split("/")[0].clone()) }
+    }
+    if names.len() == 0 && path != "" { return .None }
+    .Some(.Shelf { names: [n.clone() for n in names.items()] })
+}
+
+pub fn find(id: str, path: str) -> Found needs { Drives, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { drive.Trouble } {
+    drive.check_path(path)?
+    if find_in(mounts(id, KEEP_NS)?, path) is .Some(f) { return f }
+    // It can be new.
+    if find_in(mounts(id, AGAIN_NS)?, path) is .Some(f) { return f }
+    fail drive.trouble(.NotFound, "'$path' is not there")
+}
+
+/// The same for a change: what we make ourselves stays as it is.
+pub fn find_to_change(id: str, path: str) -> drive.Spot needs { Drives, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.tasks.Tasks } fails { drive.Trouble } {
+    let up = std.text.rfind(path, "/") ?? 0
+    // A new name in a list of ours is not missing, it cannot be made.
+    if find(id, path[0..up].clone())? is .Shelf { .. } { fail drive.trouble(.Forbidden, "'$path' is not made, moved or deleted here: this is a list of folders") }
+    match find(id, path)? { .Disk { at, .. } => at.clone(), .Shelf { .. } => fail drive.trouble(.Forbidden, "'$path' stays as it is") }
+}

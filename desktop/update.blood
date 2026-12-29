@@ -17,19 +17,20 @@ pub fn update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Ne
         }
         .Open { ask, key } => open_dialog(mut s, ask, key, mut cmds)
         .Dismiss { key } => s.notices.retain { it => it.key != key }
+        .Text { stroke, lie } => clip(mut s, stroke, lie)?
         .Url { url } => show_in_browser(url) catch { _ => fail strange("the browser cannot be opened") }
         other => write(mut s, other)
     }
 }
 
 /// What is only typed: it asks nothing of the service.
-pub fn is_local(msg: Msg) -> bool { match msg { .Type { .. } | .A { .. } | .B { .. } | .C { .. } | .Notes { .. } | .Text { .. } | .Dismiss { .. } => true, _ => false } }
+pub fn is_local(msg: Msg) -> bool { match msg { .Type { .. } | .A { .. } | .B { .. } | .C { .. } | .Notes { .. } | .Dismiss { .. } => true, .Text { stroke, .. } => !(stroke is .CopyIt || stroke is .CutIt || stroke is .PasteIt), _ => false } }
 
 pub fn write(mut s: State, msg: Msg) {
     match msg {
         .Type { f, text } => s.fields[f_at(f)] = text.clone()
         .Dismiss { key } => s.notices.retain { it => it.key != key }
-        .Text { change } => if s.page == .Ide { if s.tab < s.tabs.len() { typed(mut s.tabs[s.tab], change) } } else if s.view.take() is .Some(x) { typed(mut x, change); s.view = .Some(move x) }
+        .Text { stroke, lie } => if s.page == .Ide { if s.tab < s.tabs.len() { typed(mut s.tabs[s.tab], stroke, lie) } } else if s.view.take() is .Some(x) { typed(mut x, stroke, lie); s.view = .Some(move x) }
         other => if s.dialog.take() is .Some(d) {
             d.error = ""
             match other {
@@ -44,7 +45,40 @@ pub fn write(mut s: State, msg: Msg) {
     }
 }
 
-priv fn typed(mut x: Tab, change: ui.FieldChange) { if x.edit.take() is .Some(e) { e.apply(change); x.edit = .Some(move e) } }
+priv fn typed(mut x: Tab, stroke: Stroke, lie: Lie) {
+    let .Some(e) = x.edit.take() else { return }
+    let was = e.rev()
+    e.stroke(stroke, lie)
+    if x.both && e.rev() != was { x.paper = paper_of(e.value()) }
+    x.edit = .Some(move e)
+}
+
+/// The field that has the hand.
+priv fn State.field_now(s: State) -> Option<CodeState> {
+    if s.page == .Ide { return if s.tab < s.tabs.len() { s.tabs[s.tab].edit.clone() } else { .None } }
+    if s.view is .Some(x) { x.edit.clone() } else { .None }
+}
+
+/// Copy, cut and paste: these need the clipboard, which is another program.
+priv fn clip(mut s: State, stroke: Stroke, lie: Lie) needs { std.sys.Process } fails { rpcbin.Fault } {
+    let .Some(e) = s.field_now() else { return }
+    if stroke is .PasteIt {
+        let text = paste_in() catch { _ => fail strange("the clipboard cannot be reached") }
+        if text != "" { write(mut s, .Text { stroke: .Put { text }, lie }) }
+        return
+    }
+    let text = e.selected()
+    if text == "" { return }
+    copy_out(text) catch { _ => fail strange("the clipboard cannot be reached") }
+    if stroke is .CutIt { write(mut s, .Text { stroke: .CutIt, lie }) }
+}
+
+priv fn paste_in() -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let mac = std.os.target() is .MacOs
+    // Without this word pbpaste answers in the letters of an old Mac.
+    let args: Vec<str> = if mac { ["LC_CTYPE=UTF-8", "pbpaste"] } else { ["wl-paste", "--no-newline"] }
+    std.text.from_utf8_lossy(std.bytes.of_str(std.sys.Process.run(std.sys.Command { args, timeout_ns: 5_000_000_000, ..std.sys.command("/usr/bin/env") })?.stdout))
+}
 
 pub fn strange(text: str) -> rpcbin.Fault { rpcbin.Fault { status: 6, code: -32602, text: text.clone() } }
 
@@ -66,7 +100,7 @@ priv fn show_in_browser(url: str) needs { std.sys.Process } fails { std.sys.IoEr
 }
 
 /// To the clipboard. The text is an argument of its own, so nothing in it is read as a command.
-priv fn copy_out(text: str) needs { std.sys.Process } fails { std.sys.IoError } {
+pub fn copy_out(text: str) needs { std.sys.Process } fails { std.sys.IoError } {
     let mac = std.os.target() is .MacOs
     let args: Vec<str> = if mac { ["-e", "on run argv", "-e", "set the clipboard to item 1 of argv", "-e", "end run", "--", text.clone()] } else { ["--", text.clone()] }
     let _ = std.sys.Process.run_status(std.sys.Command { args, timeout_ns: 5_000_000_000, ..std.sys.command(if mac { "osascript" } else { "wl-copy" }) })?
@@ -76,6 +110,7 @@ priv fn copy_out(text: str) needs { std.sys.Process } fails { std.sys.IoError } 
 
 priv fn travel(mut s: State, page: Page, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
     if s.view is .Some(x) && x.unsaved() && page != s.page { notify(mut s, "There is unsaved work", "Save or cancel ${name_of(x.path)} first.", .Warning, mut cmds); return }
+    s.full = false
     if page != s.page { s.back.push(s.page); s.forward = []; s.view = .None }
     s.page = page
     s.stats_open = false
@@ -89,7 +124,7 @@ pub fn load(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
     if s.repos.len() == 0 || s.page == .Today || s.page == .Repos { read_repos(mut s)? }
     match s.page {
         .Today => { read_jobs(mut s)?; s.activity = .Some(provide { workbench.git.GitApi.Remote(to) } { workbench.git.GitApi.activity(workbench.git.GitActivityRequest { days: 182 })? }) }
-        .Repos => if s.forge && s.remote.len() == 0 { read_forge(mut s)? }
+        .Repos => if s.shows("forge") && s.remote.len() == 0 { read_forge(mut s)? }
         .Ide => read_ide(mut s)?
         .Diffs => read_diffs(mut s)?
         .Jobs => { read_jobs(mut s)?; read_job(mut s)? }
@@ -113,8 +148,9 @@ pub fn load(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
             read_pad(mut s)?
         }
         .Dav => {
-            let category = s.picked(.DavKind)
-            s.dav = provide { workbench.dav.DavApi.Remote(to.clone()) } { workbench.dav.DavApi.list(workbench.dav.DavListRequest { category })?.resources }
+            s.drives = provide { workbench.vfs.VfsApi.Remote(to.clone()) } { workbench.vfs.VfsApi.vfs_list(.None)?.items }
+            read_drive(mut s)?
+            read_net(mut s)
             s.conflicts = provide { workbench.collections.CollectionsApi.Remote(to) } { workbench.collections.CollectionsApi.conflicts()? }
         }
         .Schemas => { s.schemas = .Some(provide { workbench.oschema.OschemaApi.Remote(to) } { workbench.oschema.OschemaApi.scan_summary(workbench.oschema.SchemaScanRequest {})? }) }
@@ -139,17 +175,25 @@ pub fn read_repos(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
     s.repos = move l.repos
     s.repos.sort_by { a, b => std.Ord.cmp(a.name, b.name) }
     if s.root == "" { s.root = provide { workbench.code.CodeApi.Remote(s.at.clone()) } { workbench.code.CodeApi.coderoot_get()? } }
+    if s.shows("foundry") { read_foundry(mut s) }
+    fill_choices(mut s)
+}
+
+/// The lists to choose a repository from, when there are others than before.
+pub fn fill_choices(mut s: State) {
     let names = [r.name.clone() for r in s.repos]
-    if s.known != names.len() {
-        s.known = names.len()
-        keep_choice(mut s, .IdeRepo, "Select a repository", names)
+    let now = "${std.text.join(names, "\n")}\n\n${std.text.join([r.name.clone() for r in s.foundry], "\n")}\n${s.shows("local")} ${s.shows("foundry")}"
+    if s.known != now {
+        s.known = now
+        let picked_ = s.picked(.IdeRepo)
+        s.picks[at(.IdeRepo)] = ide_choice(s, picked_)
         keep_choice(mut s, .DiffRepo, "Select a repository", names)
         keep_choice(mut s, .SearchRepo, "All repositories", names)
         keep_choice(mut s, .ShellIn, "The code folder", names)
     }
 }
 
-priv fn read_forge(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } { s.remote = provide { workbench.code.CodeApi.Remote(s.at.clone()) } { workbench.code.CodeApi.remote_list(workbench.code.CodeRemoteListRequest {})? } }
+pub fn read_forge(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } { s.remote = provide { workbench.code.CodeApi.Remote(s.at.clone()) } { workbench.code.CodeApi.remote_list(workbench.code.CodeRemoteListRequest {})? } }
 
 priv fn read_jobs(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } { s.jobs = provide { workbench.job.JobApi.Remote(s.at.clone()) } { workbench.job.JobApi.list(workbench.job.JobListRequest { limit: .Some(500) })? } }
 
@@ -199,7 +243,7 @@ priv fn read_pad(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
 pub fn repo_root(name: str) -> workbench.file.FileRoot { workbench.file.FileRoot { kind: .Repo, name: name.clone() } }
 
 priv fn listed(s: State, path: str) -> Vec<workbench.file.FileEntry> needs { std.sys.Net } fails { rpcbin.Fault } {
-    provide { workbench.file.FileApi.Remote(s.at.clone()) } { workbench.file.FileApi.dir_list(workbench.file.FileListRequest { root: .Some(repo_root(s.picked(.IdeRepo))), path: path.clone(), show_hidden: .Some(s.hidden) })?.entries }
+    provide { workbench.file.FileApi.Remote(s.at.clone()) } { workbench.file.FileApi.dir_list(workbench.file.FileListRequest { root: .Some(s.here()), path: path.clone(), show_hidden: .Some(s.hidden) })?.entries }
 }
 
 pub fn read_ide(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
@@ -211,6 +255,7 @@ pub fn read_ide(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
     // A folder that was open and is gone is no reason to show nothing.
     for path in open { if (try listed(s, path)).ok() is .Some(l) { now.insert(path.clone(), l.clone()) } }
     s.folders = move now
+    if s.far_repo() != "" { s.status = .None; s.log = []; return read_far(mut s)? }
     provide { workbench.git.GitApi.Remote(s.at.clone()) } {
         s.status = .Some(workbench.git.GitApi.status(repo)?)
         s.log = workbench.git.GitApi.log(workbench.git.GitLogRequest { repo, limit: .Some(12) }) ?? []
@@ -229,20 +274,65 @@ pub fn read_file(at: rpcbin.Peer, kind: workbench.file.FileRootKind, name: str, 
 }
 
 priv fn shown(mut x: Tab, text: str) {
-    x.code = colored(text, match ending(x.path) { "otoml" => "toml", "oschema" => "rs", e => e })
+    x.code = colored(text, code_color.of_path(x.path))
     x.paper = if is_paper(x.path) { paper_of(text) } else { [] }
     x.text = .Some(text.clone())
 }
 
+/// Markdown is written and read side by side. Everything else shows as it is.
+priv fn opened(move x: Tab) -> Tab {
+    if is_paper(x.path) && x.text is .Some(t) { x.both = true; x.edit = .Some(CodeState.new(t.clone(), code_color.of_path(x.path))) }
+    x
+}
+
+/// The one file of a window of its own.
+priv fn open_alone(mut s: State) needs { std.sys.Net } fails { rpcbin.Fault } {
+    let p = std.json.decode<Popped>(s.alone) catch { _ => fail strange("this is no file: ${s.alone}") }
+    let x = if p.drive != "" { read_drive_file(s.at, p.drive, p.path)? } else { read_file(s.at, p.kind, p.name, p.path)? }
+    if x.text is .Some(t) && p.look != "page" { x.both = p.look == "both"; x.raw = !x.both; x.edit = .Some(CodeState.new(t.clone(), code_color.of_path(x.path))) }
+    s.tabs = [move x]
+}
+
+/// Gives the open file a window of its own, and lets go of it here: one place to write in is enough.
+priv fn pop_out(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Process } fails { rpcbin.Fault } {
+    if s.alone != "" || !s.can_fill() { return }
+    let ide = s.page == .Ide
+    let (words, unsaved) = if ide { popped(s.tabs[s.tab]) } else if s.view is .Some(x) { popped(x) } else { return }
+    if unsaved { notify(mut s, "This file is not saved", "Save it first, then it can go to its own window.", .Warning, mut cmds); return }
+    let me = std.sys.Process.self_path() catch { _ => fail strange("this program cannot find itself") }
+    // The shell lets go of it, so it stays when this window closes. The file is an argument, not a part of the command.
+    let args: Vec<str> = ["-c", "\"$$0\" --file \"$$1\" </dev/null >/dev/null 2>&1 &", me, words]
+    let _ = std.sys.Process.run_status(std.sys.Command { args, timeout_ns: 5_000_000_000, ..std.sys.command("/bin/sh") }) catch { _ => fail strange("the window cannot be opened") }
+    s.full = false
+    if ide { let i = s.tab; close_tab(mut s, i) } else if s.view.take() is .Some(x) { x.edit = .None; x.both = false; x.raw = false; s.view = .Some(move x) }
+}
+
+priv fn popped(x: Tab) -> (str, bool) { (std.json.encode(Popped { kind: x.kind, name: x.name.clone(), path: x.path.clone(), look: if x.both { "both" } else if x.edit is .Some(_) || x.raw { "code" } else { "page" }, drive: x.drive.clone() }), x.unsaved()) }
+
+/// The field of the open file, for the keys to go to.
+priv fn field_id(s: State) -> ui.Id {
+    let x = if s.page == .Ide { s.tabs[s.tab].both } else if s.view is .Some(o) { o.both } else { false }
+    let at_ = ui.key("root").child("layout").child("right").child("page-${status_word(s.page)}")
+    if !s.full && s.page == .Ide { at_ = at_.child("panes").child("editor") }
+    if x { at_.child("both").child("text") } else { at_.child("text") }
+}
+
 /// Opens a file in the IDE, or goes to its tab.
-pub fn open_file(mut s: State, repo: str, path: str, line: u64) needs { std.sys.Net } fails { rpcbin.Fault } {
+pub fn open_file(mut s: State, root: workbench.file.FileRoot, path: str, line: u64) needs { std.sys.Net } fails { rpcbin.Fault } {
     let found = s.tabs.len()
-    for i in 0..s.tabs.len() { if s.tabs[i].name == repo && s.tabs[i].path == path { found = i; break } }
-    if found == s.tabs.len() { s.tabs.push(read_file(s.at, .Repo, repo, path)?) }
+    for i in 0..s.tabs.len() { if s.tabs[i].kind == root.kind && s.tabs[i].name == root.name && s.tabs[i].path == path { found = i; break } }
+    if found == s.tabs.len() { s.tabs.push(opened(read_file(s.at, root.kind, root.name, path)?)) }
     // Another program may have written it since. What is being written here stays.
-    else if s.tabs[found].edit is .None { let raw = s.tabs[found].raw; s.tabs[found] = read_file(s.at, .Repo, repo, path)?; s.tabs[found].raw = raw }
+    else if !s.tabs[found].unsaved() {
+        let x = read_file(s.at, root.kind, root.name, path)?
+        if x.text != s.tabs[found].text { s.tabs[found] = opened(move x) }
+    }
     s.tab = found
-    if line > 0 { s.tabs[found].raw = true; s.tabs[found].mark = line; s.tabs[found].first = if line > 12 { line - 12 } else { 0 } }
+    if line > 0 {
+        // A line that was found is shown in the text, to read.
+        if !s.tabs[found].unsaved() { s.tabs[found].edit = .None; s.tabs[found].both = false }
+        s.tabs[found].raw = true; s.tabs[found].mark = line; s.tabs[found].first = if line > 12 { line - 12 } else { 0 }
+    }
 }
 
 /// Opens the folders that this path is in.
@@ -257,20 +347,36 @@ pub fn reveal(mut s: State, path: str) needs { std.sys.Net } fails { rpcbin.Faul
 }
 
 /// What the buttons of a file do, wherever it is shown. True: the file was written.
-priv fn on_tab(mut x: Tab, act: Act, at: rpcbin.Peer) -> bool needs { std.sys.Net } fails { rpcbin.Fault } {
+priv fn on_tab(mut x: Tab, act: Act, key: str, at: rpcbin.Peer) -> bool needs { std.sys.Net } fails { rpcbin.Fault } {
     match act {
-        .Edit => if x.text is .Some(t) { x.edit = .Some(CodeState.new(t.clone())) }
-        .Cancel => { x.edit = .None; x.wrong = [] }
-        .Raw => x.raw = !x.raw
+        .Edit => {
+            if x.edit is .None && x.text is .Some(t) { x.edit = .Some(CodeState.new(t.clone(), code_color.of_path(x.path))) }
+            // From its page, Markdown is written beside it.
+            if !x.raw && is_paper(x.path) { x.both = true } else { x.raw = !x.both }
+        }
+        .Cancel => { x.edit = .None; x.both = false; x.raw = false; x.wrong = []; if x.text is .Some(t) { let was = t.clone(); shown(mut x, was) } }
+        .Look => {
+            if !is_paper(x.path) { return false }
+            let way = if key != "next" { key.clone() } else if x.both { "page" } else if x.raw { "both" } else { "code" }
+            x.both = way == "both"
+            x.raw = way == "code"
+            if x.both && x.edit is .None && x.text is .Some(t) { x.edit = .Some(CodeState.new(t.clone(), code_color.of_path(x.path))) }
+            // What is written shows in the page. When nothing was written yet, the field goes.
+            if x.edit is .Some(e) { if x.both || !x.raw { x.paper = paper_of(e.value()) } }
+            if !x.both && !x.unsaved() { x.edit = .None }
+        }
         .More => if x.first > 0 { x.first = 0; x.lines += LINES } else { x.lines += LINES * 3 }
         _ => if x.edit is .Some(e) {
             let text = e.value()
+            if x.drive != "" { x.etag = write_drive_file(at, x, text)? } else {
             // What another wrote meanwhile is not written over.
             let now = provide { workbench.file.FileApi.Remote(at.clone()) } { workbench.file.FileApi.file_read(workbench.file.FilePathRequest { root: .Some(workbench.file.FileRoot { kind: x.kind, name: x.name.clone() }), path: x.path.clone() })?.content }
             if x.text is .Some(was) && was != now { fail strange("${name_of(x.path)} was changed by another program since you opened it. Copy your text, cancel, and edit again.") }
             let _ = provide { workbench.file.FileApi.Remote(at) } { workbench.file.FileApi.file_write(workbench.file.FileWriteRequest { root: .Some(workbench.file.FileRoot { kind: x.kind, name: x.name.clone() }), path: x.path.clone(), content: text.clone() })? }
+            }
             shown(mut x, text)
-            x.edit = .None
+            // Beside its page one goes on writing.
+            if !x.both { x.edit = .None; x.raw = false }
             return true
         }
     }
@@ -334,21 +440,22 @@ priv fn tick(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails {
 
 priv fn picked(mut s: State, slot: Slot) needs { std.sys.Net } fails { rpcbin.Fault } {
     match slot {
-        .IdeRepo => { s.folders = Map.new(); read_ide(mut s)? }
+        .IdeRepo => { s.folders = Map.new(); s.branch = foundry.TRUNK.clone(); read_ide(mut s)? }
+        .IdeBranch => { s.folders = Map.new(); s.branch = s.picked(.IdeBranch); read_ide(mut s)? }
         .DiffRepo => { s.fields[f_at(.Rev)] = ""; s.change = ""; read_diffs(mut s)? }
         .LogLevel | .LogSpan => read_logs(mut s, false)?
-        .DavKind => load(mut s)?
         _ => ()
     }
 }
 
 // ---- what a button does
 
-/// The repositories that a button is for: the one with this path, or all that are marked.
-priv fn targets(s: State, key: str) -> Vec<str> { if key != "" { [key.clone()] } else { [k.clone() for k in s.marked.items()] } }
+/// The repositories that a button is for: the one with this path, or all that are marked and here. To clone: those that
+/// are not here.
+priv fn targets(s: State, key: str, here: bool) -> Vec<str> { if key != "" { [key.clone()] } else { [k.clone() for k in s.marked.items() if k.starts_with("/") == here] } }
 
 priv fn many(mut s: State, op: workbench.code.CodeBulkOp, word: str, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
-    let list = targets(s, key)
+    let list = targets(s, key, op != .Clone)
     if list.len() == 0 { return }
     let r = provide { workbench.code.CodeApi.Remote(s.at.clone()) } { workbench.code.CodeApi.bulk(workbench.code.CodeBulkRequest { op, targets: list })? }
     if r.job_ids.len() > 0 {
@@ -377,7 +484,7 @@ pub fn repo_dir(s: State, name: str) -> str { for r in s.repos { if r.name == na
 pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net, std.sys.Fs, std.sys.Process, std.sys.Clock } fails { rpcbin.Fault } {
     let to = s.at.clone()
     match act {
-        .Reload => load(mut s)?
+        .Reload => if s.alone == "" { load(mut s)? } else if s.tabs.len() == 0 { open_alone(mut s)? }
         .Back => if (try s.back.pop()) is .Ok(p) { s.forward.push(s.page); s.page = p; s.view = .None; load(mut s)? }
         .Forward => if (try s.forward.pop()) is .Ok(p) { s.back.push(s.page); s.page = p; s.view = .None; load(mut s)? }
         .Shade => {
@@ -387,10 +494,16 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
         .Palette => palette(mut s, mut cmds)
         .Stats => { s.stats_open = !s.stats_open; if s.stats_open { read_stats(mut s)? } }
         .Mark => flip(mut s.marked, key)
-        .MarkAll => { let all = s.shown_repos(); let on = s.marked.len() < all.len(); s.marked = Set.new(); if on { for r in all { let _ = s.marked.insert(if s.forge { r.full_name.clone() } else { r.path.clone() }) } } }
-        .MarkChanged => { s.marked = Set.new(); for r in s.shown_repos() { if r.dirty > 0 || r.ahead > 0 { let _ = s.marked.insert(r.path.clone()) } } }
+        .MarkAll => {
+            let all = [r.path.clone() for r in s.shown_repos("local")]
+            for r in s.shown_repos("forge") { all.push(r.full_name.clone()) }
+            let on = s.marked.len() < all.len()
+            s.marked = Set.new()
+            if on { for k in all { let _ = s.marked.insert(k.clone()) } }
+        }
+        .MarkChanged => { s.marked = Set.new(); for r in s.shown_repos("local") { if r.dirty > 0 || r.ahead > 0 { let _ = s.marked.insert(r.path.clone()) } } }
         .ChangedOnly => s.changed_only = !s.changed_only
-        .Forge => { s.forge = key == "forge"; s.marked = Set.new(); if s.forge { read_forge(mut s)? } }
+        .Kind | .FarPull | .FarPush | .FarFlush | .NetOpen | .NetShow => far_does(mut s, act, key, mut cmds)?
         .Row => s.row = if s.row == key { "" } else { key.clone() }
         .Pull => many(mut s, .Pull, "Pulling", key, mut cmds)?
         .Push => many(mut s, .Push, "Pushing", key, mut cmds)?
@@ -407,11 +520,11 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
         }
         .Hide => {
             let on = !s.repos.any({ r => r.path == key && r.hidden })
-            for k in targets(s, key) { let _ = provide { workbench.code.CodeApi.Remote(s.at.clone()) } { if on { workbench.code.CodeApi.hide(k)? } else { workbench.code.CodeApi.unhide(k)? } } }
+            for k in targets(s, key, true) { let _ = provide { workbench.code.CodeApi.Remote(s.at.clone()) } { if on { workbench.code.CodeApi.hide(k)? } else { workbench.code.CodeApi.unhide(k)? } } }
             s.marked = Set.new()
             read_repos(mut s)?
         }
-        .ToIde => { s.picks[at(.IdeRepo)] = repo_choice(s, key); s.folders = Map.new(); travel(mut s, .Ide, mut cmds)? }
+        .ToIde => { s.picks[at(.IdeRepo)] = ide_choice(s, key); s.branch = foundry.TRUNK.clone(); s.folders = Map.new(); travel(mut s, .Ide, mut cmds)? }
         .ToDiffs => { s.picks[at(.DiffRepo)] = repo_choice(s, key); s.fields[f_at(.Rev)] = ""; s.change = ""; travel(mut s, .Diffs, mut cmds)? }
         .Branches => { s.branches_of = if s.branches_of == key { "" } else { key.clone() }; if s.branches_of != "" { s.branches = provide { workbench.git.GitApi.Remote(to) } { workbench.git.GitApi.branches(key)? } } }
         .Switch => {
@@ -421,7 +534,7 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
             tell(mut s, "Now on $key", "", mut cmds)
         }
         .Folder => if s.folders.contains(key) { let gone = [k.clone() for k in s.folders.keys() if k == key || k.starts_with("$key/")]; for k in gone { let _ = s.folders.remove(k) } } else { let l = listed(s, key)?; s.folders.insert(key.clone(), l) }
-        .File => open_file(mut s, s.picked(.IdeRepo), key, 0)?
+        .File => { let r = s.here(); open_file(mut s, r, key, 0)? }
         .Tab => s.tab = std.num.parse_u64(key) ?? 0
         .CloseTab => {
             let i = std.num.parse_u64(key) ?? 0
@@ -429,8 +542,8 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
             if s.tabs[i].unsaved() { s.tab = i; open_dialog(mut s, .LeaveEdit, key, mut cmds); return }
             close_tab(mut s, i)
         }
-        .Edit | .Cancel | .Raw | .More | .Save => file_button(mut s, act, mut cmds)?
-        .Hidden => { s.hidden = !s.hidden; read_ide(mut s)? }
+        .Edit | .Cancel | .Look | .More | .Save => { file_button(mut s, act, key, mut cmds)?; if act == .Edit && s.can_fill() { cmds.focus(field_id(s)) } }
+        .Hidden => { s.hidden = !s.hidden; if s.page == .Ide { read_ide(mut s)? } }
         .Side => s.side = !s.side
         .Commit => {
             let message = s.field(.Commit).trim().clone()
@@ -455,7 +568,7 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
             // Repository, path and line, or repository and commit.
             let p = key.split("\n")
             if p.len() == 2 { s.picks[at(.DiffRepo)] = repo_choice(s, p[0]); s.fields[f_at(.Rev)] = p[1].clone(); s.change = ""; travel(mut s, .Diffs, mut cmds)? }
-            if p.len() == 3 { s.picks[at(.IdeRepo)] = repo_choice(s, p[0]); s.folders = Map.new(); open_file(mut s, p[0], p[1], std.num.parse_u64(p[2]) ?? 0)?; travel(mut s, .Ide, mut cmds)?; reveal(mut s, p[1])? }
+            if p.len() == 3 { s.picks[at(.IdeRepo)] = ide_choice(s, p[0]); s.folders = Map.new(); open_file(mut s, repo_root(p[0]), p[1], std.num.parse_u64(p[2]) ?? 0)?; travel(mut s, .Ide, mut cmds)?; reveal(mut s, p[1])? }
         }
         .Job => { s.job = if s.job == key && s.page == .Jobs { "" } else { key.clone() }; if s.page != .Jobs { travel(mut s, .Jobs, mut cmds)? } else { s.said = []; read_job(mut s)? } }
         .Stop => { let _ = provide { workbench.job.JobApi.Remote(to) } { workbench.job.JobApi.cancel(key)? }; read_jobs(mut s)? }
@@ -466,28 +579,19 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
         .Source => { s.source = if s.source == key { "" } else { key.clone() }; read_logs(mut s, false)? }
         .Errors => { s.errors = !s.errors; read_logs(mut s, false)? }
         .FindLogs => read_logs(mut s, true)?
-        .Skill => for x in (if s.skills is .Some(l) { l.skills.clone() } else { [] }) { if x.name == key { s.skill = key.clone(); s.view = .Some(read_file(to, .Code, "", x.path)?) } }
+        .Skill => for x in (if s.skills is .Some(l) { l.skills.clone() } else { [] }) { if x.name == key { s.skill = key.clone(); s.view = .Some(opened(read_file(to, .Code, "", x.path)?)) } }
         .SkillMark => flip(mut s.picked_skills, key)
         .SkillCheck => { let r = provide { workbench.skills.SkillsApi.Remote(to) } { workbench.skills.SkillsApi.validate()? }; notify(mut s, if r.ok { "All skills are good" } else { "${count_of(r.issues.len(), "remark", "remarks")} on the skills" }, std.text.join(r.issues, "; "), if r.ok { .Success } else { .Warning }, mut cmds) }
         .SkillSync => { s.job = script(mut s, "lab skills sync", "", "bash", 15)?; tell(mut s, "The skills are being synchronized", "See Jobs for what it does.", mut cmds) }
         .SkillSet => { s.picked_skills = Set.new(); for x in s.sets { if (x.sid ?? "") == key { for n in x.skill_names { let _ = s.picked_skills.insert(n.clone()) } } } }
-        .Pad => { s.pad = key.clone(); s.pad_at = ""; s.view = .None; read_pad(mut s)?; if s.pad_files.any({ e => e.name == "README.md" }) { s.view = .Some(read_file(to, .Scratchpad, key, "README.md")?) } }
-        .PadFile => { let dir = s.pad_files.any({ e => e.path == key && e.kind is .Dir }); if dir { s.pad_at = key.clone(); read_pad(mut s)? } else { s.view = .Some(read_file(to, .Scratchpad, s.pad, key)?) } }
+        .Pad => { s.pad = key.clone(); s.pad_at = ""; s.view = .None; read_pad(mut s)?; if s.pad_files.any({ e => e.name == "README.md" }) { s.view = .Some(opened(read_file(to, .Scratchpad, key, "README.md")?)) } }
+        .PadFile => { let dir = s.pad_files.any({ e => e.path == key && e.kind is .Dir }); if dir { s.pad_at = key.clone(); read_pad(mut s)? } else { s.view = .Some(opened(read_file(to, .Scratchpad, s.pad, key)?)) } }
         .PadUp => { s.pad_at = folder_of(s.pad_at); read_pad(mut s)? }
+        .DriveGo | .DriveUp | .DriveFile | .DriveMore | .DrivePath | .Conflicts => driving(mut s, act, key, mut cmds)?
         .McpTest => { let r = provide { workbench.mcp.McpApi.Remote(to) } { workbench.mcp.McpApi.r#test(key)? }; s.tested.insert(key.clone(), r) }
         .McpOn => for m in s.mcps.clone() { if m.name == key { s.mcps = provide { workbench.mcp.McpApi.Remote(s.at.clone()) } { workbench.mcp.McpApi.update(workbench.mcp.McpEntry { enabled: .Some(!(m.enabled ?? true)), ..m.clone() })? } } }
         .McpExport => { let all = provide { workbench.mcp.McpApi.Remote(to) } { workbench.mcp.McpApi.export()? }; copy_out(std.json.encode_pretty(all)) catch { _ => fail strange("the clipboard cannot be reached") }; tell(mut s, "Copied as JSON", "Keys and passwords are left out.", mut cmds) }
-        .Context => {
-            s.context = if s.context == key { "" } else { key.clone() }
-            s.rendered = ""
-            s.estimate = .None
-            for c in s.contexts { if (c.sid ?? "") == s.context { s.estimate = .Some(provide { workbench.context.ContextApi.Remote(s.at) } { workbench.context.ContextApi.context_estimate(workbench.context.ContextEstimateRequest { selected_paths: c.selected_paths.clone(), allowed_extensions: .Some(c.allowed_extensions.clone()) })? }) } }
-        }
-        .Render => {
-            let r = provide { workbench.context.ContextApi.Remote(to) } { workbench.context.ContextApi.context_render(s.context)? }
-            s.rendered = r.text.clone()
-            if key == "copy" { copy_out(r.text) catch { _ => fail strange("the clipboard cannot be reached") }; tell(mut s, "Copied ${count_of(r.file_count.to_u64(), "file", "files")}", size_text(r.byte_count), mut cmds) }
-        }
+        .Context | .Render | .PickNew | .PickFold | .PickTick | .PickOnly | .PickFind | .PickShut | .PickSave | .PickCancel | .PickNone => choosing(mut s, act, key, mut cmds)?
         .Collection => {
             s.collection = if s.collection == key { "" } else { key.clone() }
             s.elements = []
@@ -516,6 +620,14 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
             s.ran = script(mut s, text, s.picked(.ShellIn), s.picked(.Engine), 30)?
         }
         .Doc => s.doc = std.num.parse_u64(key) ?? 0
+        // A window of its own is full already: there it takes the screen.
+        .Full => if s.alone != "" { cmds.fullscreen() } else { s.full = !s.full }
+        .PopOut => pop_out(mut s, mut cmds)?
+        .Slim => {
+            s.slim = !s.slim
+            if s.prefs != "" { std.sys.Fs.write_atomic("${s.prefs}.bar", std.bytes.of_str(if s.slim { "slim" } else { "wide" })) ?? () }
+        }
+        .Files => s.files = !s.files
         .CopyText => { copy_out(key) catch { _ => fail strange("the clipboard cannot be reached") }; tell(mut s, "Copied", "", mut cmds) }
         .Close => { s.dialog = .None; s.layer.dismiss(mut cmds) }
         .Confirm => if s.dialog.take() is .Some(d) {
@@ -540,18 +652,18 @@ pub fn close_tab(mut s: State, i: u64) {
     if s.tab > 0 && (s.tab > i || s.tab >= s.tabs.len()) { s.tab -= 1 }
 }
 
-priv fn file_button(mut s: State, act: Act, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
+priv fn file_button(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { std.sys.Net } fails { rpcbin.Fault } {
     let to = s.at.clone()
     let name = ""
     let saved = false
     if s.page == .Ide {
         if s.tab >= s.tabs.len() { return }
-        saved = on_tab(mut s.tabs[s.tab], act, to)?
+        saved = on_tab(mut s.tabs[s.tab], act, key, to)?
         name = name_of(s.tabs[s.tab].path)
         if saved { read_ide(mut s)? }
     } else if s.view.take() is .Some(x) {
         // The file stays open, also when it cannot be written.
-        let r = try on_tab(mut x, act, to)
+        let r = try on_tab(mut x, act, key, to)
         name = name_of(x.path)
         let checked: Result<(), rpcbin.Fault> = .Ok(())
         if s.page == .Schemas && act != .Edit { let full = x.path.clone(); checked = try check_schema(mut x, to, full) }
@@ -568,6 +680,7 @@ priv fn palette(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let items: Vec<hero.Item> = []
     for p in pages() { items.push(hero.Item { key: "page:${p.1}", label: p.1.clone(), detail: "page", icon: .Some(p.2) }) }
     for r in s.repos { if !r.hidden { items.push(hero.Item { key: "repo:${r.name}", label: r.name.clone(), detail: "open in the IDE", hint: r.branch.clone(), icon: .Some(.GitBranch) }) } }
+    if s.shows("foundry") { for r in s.foundry { items.push(hero.Item { key: "repo:$FAR${r.name}", label: r.name.clone(), detail: "open in the IDE", hint: "Foundry", icon: .Some(.Archive) }) } }
     for r in s.repos { if r.dirty > 0 { items.push(hero.Item { key: "diff:${r.name}", label: "Diffs of ${r.name}", detail: count_of(r.dirty.to_u64(), "change", "changes"), icon: .Some(.GitPullRequest) }) } }
     items.push(hero.Item { key: "fetch:", label: "Fetch all repositories", icon: .Some(.CloudDownload) })
     items.push(hero.Item { key: "shade:", label: if s.theme.is_dark() { "Light theme" } else { "Dark theme" }, icon: .Some(if s.theme.is_dark() { .Sun } else { .Moon }) })

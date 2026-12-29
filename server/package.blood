@@ -7,6 +7,8 @@ Package {
         Dep { name: "rpcbin" },
         Dep { name: "command_line" },
         Dep { name: "code_tree" },
+        Dep { name: "drive" },
+        Dep { name: "foundry", caps: [.Fs, .Net] },
         Dep { name: "git_work", caps: [.Env, .Fs, .Process] },
         Dep { name: "proc", caps: [.Clock, .Env, .Fs, .Net, .Stdio] },
         Dep { name: "schema_read" },

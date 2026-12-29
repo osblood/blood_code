@@ -1,0 +1,6 @@
+namespace code_app
+
+test "each part of a path leads to its folder" {
+    assert crumbs("").len() == 0
+    assert crumbs("a/b/c") == [("a", "a"), ("b", "a/b"), ("c", "a/b/c")]
+}

@@ -1,0 +1,395 @@
+/// The calls of Foundry that we make. Written by `scripts/foundry_api.py`. Do not edit: it is written again.
+namespace foundry
+
+/// hero_foundry.repo — branches and tags
+@derive(rpcbin.Wire, std.Json)
+pub struct Branch {
+    pub name: str = "",
+    /// tip commit hash
+    pub tip: str = "",
+    /// tip timestamp (ISO-ish)
+    pub created: str = "",
+    /// tip author
+    pub author: str = "",
+}
+
+/// hero_foundry.repo — commit history
+@derive(rpcbin.Wire, std.Json)
+pub struct CommitSummary {
+    pub hash: str = "",
+    /// ISO-ish string (not epoch)
+    pub timestamp: str = "",
+    pub author: str = "",
+    pub message: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct CreateBranchInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub name: str = "",
+    /// ""="trunk"
+    pub from_branch: str = "",
+    /// deprecated, ignored: the author is the verified caller
+    pub author: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct CreateRepositoryInput {
+    /// normalized; non-empty after normalization
+    pub name: str = "",
+    /// ""=none
+    pub description: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct FileContent {
+    pub path: str,
+    /// ?=binary
+    pub content: std.Option<str> = .None,
+    /// bytes
+    pub size: u64 = 0,
+    pub encoding: FileEncoding,
+}
+
+/// binary=content absent
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum FileEncoding {
+    @rpcbin.Wire(word: "utf-8") @std.Json(rename: "utf-8") Utf8,
+    Binary,
+}
+
+/// hero_foundry.repo — file listing and reading
+@derive(rpcbin.Wire, std.Json)
+pub struct FileEntry {
+    pub name: str = "",
+    /// rel: repo root
+    pub path: str,
+    pub is_dir: bool = false,
+    /// bytes; 0=dir
+    pub size: u64 = 0,
+    /// ""=dir
+    pub hash: str = "",
+    /// unix mode; 0=untracked
+    pub permissions: u32 = 0,
+    /// unix s from core's file time; absent for a folder or an older server
+    pub modified: std.Option<u64> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct FindFilesInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// glob
+    pub pattern: str = "",
+    pub max_depth: u32 = 0,
+    /// ""=root
+    pub directory: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct FindFilesResult {
+    pub pattern: str = "",
+    pub count: u64 = 0,
+    pub files: std.Vec<FoundFile> = [],
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct FlushInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    /// ""="trunk"; any other branch is refused
+    pub branch: str = "",
+    /// deprecated, ignored: the author is the verified caller
+    pub author: std.Option<str> = .None,
+    /// ""=generated from the changes
+    pub message: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct FlushResult {
+    /// ""=nothing was staged; the last commit when several authors staged
+    pub commit: str = "",
+    /// staged paths this flush committed
+    pub files_changed: u32 = 0,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct FoundFile {
+    pub path: str,
+    pub hash: str = "",
+    /// bytes
+    pub size: u64 = 0,
+    /// debug tag, e.g. "Regular"
+    pub file_type: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct ListCommitsInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// max results
+    pub limit: u32 = 0,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct ListFilesInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// ""=root
+    pub directory: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct PathCommitResult {
+    pub path: str,
+    pub commit: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct ReadFileInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoBranchRefInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub name: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoCreateResult {
+    pub name: str = "",
+    /// db.foundry path
+    pub path: str,
+    pub description: str = "",
+    /// always true
+    pub read_write: bool = false,
+    /// server_join_repository only: true = joined, the first pull still runs in the background
+    pub pulling: std.Option<bool> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoDeleteDirInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+    /// true: the folder is deleted only if nothing is under it (its own marker
+    /// excepted), else refused with not_empty: and kept. Absent or false: the
+    /// whole tree goes.
+    pub if_empty: std.Option<bool> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoPathOpInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoPathPairOpInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    pub source: str = "",
+    pub destination: str = "",
+    /// true: refused (path_exists:) when the destination is a file or a directory.
+    pub if_absent: std.Option<bool> = .None,
+}
+
+/// hero_foundry.repo — sync, allow-lists, outbound peers, locks, replication targets
+@derive(rpcbin.Wire, std.Json)
+pub struct RepoSyncInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub url: str,
+    /// SHA3-256
+    pub peer_fingerprint: str = "",
+    /// ""=anon
+    pub username: str = "",
+    /// ""=anon
+    pub password: str = "",
+}
+
+/// hero_foundry.server — in-memory repository fleet, storage, sync/signing identity types
+@derive(rpcbin.Wire, std.Json)
+pub struct RepositoryInfo {
+    pub name: str = "",
+    /// db.foundry path
+    pub path: str,
+    pub read_write: bool = false,
+    /// s
+    pub last_accessed_secs: u64 = 0,
+    /// owner's foundry fingerprint when joined; ""=my own repo
+    pub shared_from: str = "",
+    /// label of who shared it, as the join gave it; ""=unknown or own
+    pub shared_by: str = "",
+    /// unix s of the trunk head; 0=no commit yet; absent from an older server
+    pub last_change_unix: std.Option<u64> = .None,
+    /// this node's default repo (default); the navigator hides it from My files; absent=false
+    pub is_default: std.Option<bool> = .None,
+    /// made by a service on this node (hero_planner, hero_communicator), not by a person; the navigator hides it from My files; absent=false
+    pub is_system: std.Option<bool> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct SourceDestCommitResult {
+    pub source: str = "",
+    pub destination: str = "",
+    pub commit: str = "",
+}
+
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum SyncOperation {
+    Push,
+    Pull,
+}
+
+/// degraded-legacy=unverified legacy peer, unverified=required sig check refused
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum SyncOutcome {
+    @rpcbin.Wire(word: "degraded-legacy") @std.Json(rename: "degraded-legacy") DegradedLegacy,
+    Incomplete,
+    Validated,
+    Unverified,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct SyncResult {
+    pub repo_name: str = "",
+    pub operation: SyncOperation,
+    pub artifacts_sent: u64 = 0,
+    pub artifacts_received: u64 = 0,
+    pub blobs_sent: u64 = 0,
+    pub blobs_received: u64 = 0,
+    pub protocol: str = "",
+    pub outcome: SyncOutcome,
+}
+
+/// base64=binary bytes
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum WriteEncoding {
+    @rpcbin.Wire(word: "utf-8") @std.Json(rename: "utf-8") Utf8,
+    Base64,
+}
+
+/// hero_foundry.repo — file writes, path ops, search, stat, multi-file commit
+@derive(rpcbin.Wire, std.Json)
+pub struct WriteFileInput {
+    /// repository name (required)
+    pub repo_name: str = "",
+    pub branch: str = "",
+    /// rel: repo root
+    pub path: str,
+    pub content: str = "",
+    pub encoding: WriteEncoding,
+    /// Checked write. Absent: last writer wins. "": create only, refused if the
+    /// path exists. Any other value: refused unless it equals the hash
+    /// repo_list_files returns for this path on this branch (for a file over
+    /// 64 KiB that is the manifest hash, not sha3_256 of the content).
+    /// Refusals are Refused errors starting write_conflict: / path_exists: /
+    /// write_staged: (an edit for the path is still staged after the flush, for
+    /// example under .hfignore; reloading does not clear it, so it is not a conflict).
+    pub expected_hash: std.Option<str> = .None,
+    /// Checked write only: allow 0 bytes over a non-empty file (else empty_overwrite:).
+    pub allow_empty: std.Option<bool> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct WriteResult {
+    pub path: str,
+    /// decoded bytes
+    pub size: u64 = 0,
+    pub commit: str = "",
+    /// The new hash of the path, as the next repo_list_files returns it, read
+    /// under the same lock as the commit. Chain the next checked write from it.
+    pub hash: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "server")
+pub shareable service Server {
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn server_list_repositories() -> std.Vec<RepositoryInfo> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn server_create_repository(req: CreateRepositoryInput) -> RepoCreateResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn server_delete_repository(repo_name: str) -> bool fails { rpcbin.Fault }
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "repo")
+pub shareable service Repo {
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_list_files(req: ListFilesInput) -> std.Vec<FileEntry> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_read_file(req: ReadFileInput) -> FileContent fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_write_file(req: WriteFileInput) -> WriteResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_create_directory(req: RepoPathOpInput) -> PathCommitResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_delete_file(req: RepoPathOpInput) -> PathCommitResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_delete_directory(req: RepoDeleteDirInput) -> PathCommitResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_move_file(req: RepoPathPairOpInput) -> SourceDestCommitResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_copy_file(req: RepoPathPairOpInput) -> SourceDestCommitResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_find_files(req: FindFilesInput) -> FindFilesResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_list_branches(repo_name: str) -> std.Vec<str> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_create_branch(req: CreateBranchInput) -> Branch fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_delete_branch(req: RepoBranchRefInput) -> bool fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_list_commits(req: ListCommitsInput) -> std.Vec<CommitSummary> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_flush(req: FlushInput) -> FlushResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_sync_pull(req: RepoSyncInput) -> SyncResult fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn repo_sync_push(req: RepoSyncInput) -> SyncResult fails { rpcbin.Fault }
+}
+
+/// What each call is known by: the test holds ours against it.
+pub const IDS: [(str, str, str); 19] = [
+    ("server", "server_list_repositories", "70a17667f1a66df6")
+    ("server", "server_create_repository", "27277d519c2fa5d3")
+    ("server", "server_delete_repository", "6e0ccdd2fce86985")
+    ("repo", "repo_list_files", "c28f40525e51c909")
+    ("repo", "repo_read_file", "727755ead12ed3ac")
+    ("repo", "repo_write_file", "e305c6c65ebb3d97")
+    ("repo", "repo_create_directory", "202c8cd99b09e952")
+    ("repo", "repo_delete_file", "2c09ba6036d43e8d")
+    ("repo", "repo_delete_directory", "4b32da1be27c699d")
+    ("repo", "repo_move_file", "b26fbd91408a5313")
+    ("repo", "repo_copy_file", "a0a2f2773c893a7a")
+    ("repo", "repo_find_files", "fa2d696dad70aa37")
+    ("repo", "repo_list_branches", "93784b5d71e365cc")
+    ("repo", "repo_create_branch", "054c3ca6f0d66170")
+    ("repo", "repo_delete_branch", "0b54a55d249244a6")
+    ("repo", "repo_list_commits", "3072929f8f783216")
+    ("repo", "repo_flush", "be17784f9f862e27")
+    ("repo", "repo_sync_pull", "7e550f64ea8809bd")
+    ("repo", "repo_sync_push", "b8e8231a61ceba3e")
+]

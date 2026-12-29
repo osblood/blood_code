@@ -1,0 +1,182 @@
+# Books (CODE-KNOW-S01): every book under the code root, whether it is built
+# and current, building one or a chosen few, and starting a new one. The list
+# is bounded (about 300 rows, 50 KB): docs_build.overview loads once and the
+# Table pages, sorts and finds in the app (UI-R04). Find, the state chip and
+# the topic search are in the address (CODE-BOOK-R01..R10, R20..R23). Read
+# opens a book in the book reader, built or not, where the host has one.
+view books "Books"
+
+import "widgets/frame"
+import "widgets/know"
+
+use blood_code.docs_build
+use blood_code.code
+
+state q: string = "" route
+state q_settled: string = ""
+state state: string = "all" route
+
+state sel: [string] = []
+state adding: bool = false
+state n_repos: [string] = []
+state n_find: string = ""
+state n_folder: string = "docs"
+state n_title: string = ""
+state n_error: string = ""
+state building: string = ""
+
+query books = blood_code.docs_build.overview()
+    remote
+query topic = blood_code.docs_build.book_search(input={query=q.trim(), top_k=8})
+    remote
+    when size(q.trim()) >= 3
+    debounce 300ms
+query repos = blood_code.code.list(input={force=false})
+    remote
+    when adding
+
+fn state_of(b: blood_code/docs_build/DocsBuildOverviewEntry) -> string = b.last_error != "" ? "failed" : !b.built ? "never" : b.stale ? "stale" : "fresh"
+
+let all = books.?value.orValue([])
+let word = q_settled.trim().lowerAscii()
+let hits = topic.?value.?hits.orValue([]).map(h, h.collection + "/" + h.doc)
+let found = all.filter(b, word == "" || b.doc.lowerAscii().contains(word) || b.collection.lowerAscii().contains(word) || b.dir.lowerAscii().contains(word) || (b.collection + "/" + b.doc) in hits)
+let rows = found.filter(b, state == "all" || state_of(b) == state)
+let n_all = all.size()
+let n_fresh = all.filter(b, state_of(b) == "fresh").size()
+let n_stale = all.filter(b, state_of(b) == "stale").size()
+let n_failed = all.filter(b, state_of(b) == "failed").size()
+let n_never = all.filter(b, state_of(b) == "never").size()
+let n_cols = all.map(b, b.collection).distinct().size()
+let node = ui.node == "" ? "local" : ui.node
+let n_repo = n_repos.first().orValue("")
+let repo_names = repos.?value.?repos.orValue([]).map(r, r.name).sort()
+# The repositories the dialog offers: those whose name holds the text typed.
+let repo_hits = repo_names.filter(n, n_find.trim() == "" || n.lowerAscii().contains(n_find.trim().lowerAscii()))
+
+action build(collection: string, doc: string) = call blood_code.docs_build.ensure(input={collection=collection, doc=doc})
+    remote
+    on ok
+        set building = ""
+        if string(result.status) == "error": toast error (doc + ": the build failed: " + result.warnings.join(" "))
+        if string(result.status) != "error": toast ok (doc + ": " + string(result.status))
+        reload books
+    on err
+        set building = ""
+        toast error err.message
+
+# One row of a Build selected: the BulkAction runs it once per row.
+action build_one(key: string) = call blood_code.docs_build.ensure(input={collection=key.split("/").first().orValue(""), doc=key.split("/").last().orValue("")})
+    remote
+    on ok: reload books
+    on err: reload books
+
+action create = call blood_code.docs_build.book_create(input={repo=n_repo, folder=n_folder.trim(), title=n_title.trim()})
+    remote
+    on ok
+        set adding = false
+        set n_error = ""
+        if result.warnings.size() > 0: toast error ("Created with warnings: " + result.warnings.join("; "))
+        if result.warnings.size() == 0: toast ok ("Created " + result.title)
+        reload books
+        go book(collection=result.collection, doc=result.doc)
+    on err: set n_error = err.message
+
+CodeFrame "books" count=n_all
+    PageHead "Books" sub=(books.?value.hasValue() ? string(n_all) + " books in " + string(n_cols) + " collections · " + string(n_fresh) + " built · from docs_build.overview" : books.?error.hasValue() ? "docs_build.overview could not be read" : "Reading docs_build.overview…")
+        Button "New book" tone=primary
+            on click
+                set n_error = ""
+                set n_title = ""
+                set n_repos = []
+                set n_find = ""
+                set n_folder = "docs"
+                set adding = true
+    Row gap=2 align=center wrap=true
+        TextInput value<=>q placeholder="Find a book or a topic" label="Find a book or a topic"
+        for t in [q] key "debounce" max 1
+            Debounce t
+                on settle: set q_settled = value
+        Segmented ["all", "fresh", "stale", "failed", "never"] labels=["All " + string(n_all), "Fresh " + string(n_fresh), "Stale " + string(n_stale), "Failed " + string(n_failed), "Never built " + string(n_never)] value<=>state
+        if q != "" || state != "all"
+            Button "Clear filters" size=sm
+                on click
+                    set q = ""
+                    set state = "all"
+    if size(q.trim()) >= 3 && size(hits) > 0
+        Text ("By topic (book_search): " + string(size(hits)) + " books about \"" + q.trim() + "\" are in the list") tone=mut size=12
+    LoadError of=books method="blood_code.docs_build.overview" retry=true
+        on retry: reload books
+    if books.loading && !books.?value.hasValue()
+        Skeleton rows=8
+    elif !books.?value.hasValue()
+        EmptyState "The books could not be listed: see the error above."
+    else
+        Table rows as b key=(b.collection + "/" + b.doc) search=false multi=true selection<=>sel
+            on select: go book(collection=key.split("/").first().orValue(""), doc=key.split("/").last().orValue(""))
+            Col "Book" by=b.doc
+                Column gap=0
+                    El b.doc tag="b"
+                    Text ((b.repo != "" ? b.repo + "/" : "") + b.dir) tone=mut size=12
+            Col "Collection" width="200px" by=b.collection
+                Text b.collection tone=mut
+            Col "State" width="120px" by=state_of(b)
+                if building == b.collection + "/" + b.doc
+                    Pill "◷ building" tone=warning
+                else
+                    BookState state_of(b)
+            Col "Built" width="110px" by=b.?built_at.orValue(0)
+                if b.built
+                    Ago b.?built_at.orValue(0)
+                else
+                    Text "—" tone=faint
+            Col "" width="300px" sort=false
+                if b.last_error != ""
+                    Text b.last_error tone=danger size=12
+                elif b.built
+                    Row gap=1
+                        if ui.can.books
+                            Button "Read" size=sm
+                                on click: book {book=b.doc}
+                        Button "PDF ↗" size=sm
+                            on click: browse ("/" + node + "/blood_code/docrender/" + b.collection + "/" + b.doc + ".pdf")
+                        Button "eBook ↗" size=sm
+                            on click: browse ("/" + node + "/blood_code/docrender/" + b.collection + "/" + b.doc + "/")
+                else
+                    Row gap=1 align=center
+                        if ui.can.books
+                            Button "Read" size=sm
+                                on click: book {book=b.doc}
+                        Button "Build" size=sm disabled=(building != "")
+                            on click
+                                set building = b.collection + "/" + b.doc
+                                build(collection=b.collection, doc=b.doc)
+                        Text "PDF after a build" tone=faint size=12
+            BulkAction "Build selected" icon="play" confirm={title="Build {n} books?", effect="Each book is built in turn into its PDF and eBook; a built and current one is left as it is.", type="{n}"}
+                on run: build_one(key=key)
+            empty
+                if q != "" || state != "all"
+                    Column gap=2
+                        EmptyState "No book matches"
+                        Button "Clear filters" size=sm
+                            on click
+                                set q = ""
+                                set state = "all"
+                else
+                    EmptyState "No books under the code root. Start one with New book."
+    Modal "New book" open=adding width=560
+        on close: set adding = false
+        Column gap=3
+            Field "Repository" hint=(repos.loading ? "Loading the repositories…" : string(size(repo_names)) + " repositories")
+                SearchSelect (repo_hits.slice(0, 50).map(n, {key=n})) total=size(repo_hits) multi=false free=true value<=>n_repos text<=>n_find placeholder="Find a repository" loading=repos.loading
+            Field "Folder" hint="The docs collection folder in the repository"
+                TextInput value<=>n_folder placeholder="docs"
+            Field "Title"
+                TextInput value<=>n_title placeholder="My manual"
+            if n_error != ""
+                Alert n_error title="hero_code refused it (docs_build.book_create)" tone=danger
+        slot actions
+            Button "Cancel"
+                on click: set adding = false
+            Button "Create" tone=primary disabled=(n_repo == "" || n_title.trim() == "" || n_folder.trim() == "" || create.running)
+                on click: create()

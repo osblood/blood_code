@@ -1,0 +1,33 @@
+# Pieces the Agents screens of the Code app share (CODE-AGENT-S01 to S03).
+
+use blood_code.mcp
+
+# The last test of an MCP server, on its row (CODE-MCP-R13): ok or failed in
+# a word, the detail beside it, nothing when it was never tested.
+component McpTestPill(tested: bool = false, ok: bool = false, detail: string = "", running: bool = false)
+    El tag="span" style="display:inline-flex;gap:6px;align-items:center;min-width:0"
+        if running
+            Spinner "testing…"
+        elif tested
+            Pill ((ok ? "✓ ok" : "✗ failed")) tone=(ok ? "success" : "danger")
+            El detail tag="span" class="mut" title=detail style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px"
+        else
+            Text "not tested" tone=faint size=12
+
+# What an MCP server runs or calls: its command and arguments for stdio, its
+# URL for http and sse.
+component McpTarget(e: blood_code/mcp/McpEntry)
+    Text (e.?transport.orValue("") == "stdio" ? (e.?command.orValue("") + " " + e.?args.orValue([]).join(" ")).trim() : e.?url.orValue("")) mono=true tone=mut
+
+# The headings of a Markdown text as a table of contents (CODE-SKILL-R14):
+# `##` and `###` lines outside code fences, indented by level.
+component MarkdownToc(text: string, max: int = 40)
+    let lines = text.split("\n")
+    let fences = lists.range(size(lines)).filter(i, lines.slice(i, i + 1).first().orValue("").trim().startsWith("```"))
+    let heads = lists.range(size(lines)).filter(i, fences.filter(f, f < i).size() % 2 == 0 && lines.slice(i, i + 1).first().orValue("").matches("^#{2,3} ")).map(i, lines.slice(i, i + 1).first().orValue(""))
+    El style="display:flex;flex-direction:column;gap:4px;min-width:0"
+        El "Contents" tag="span" class="mut" style="font-size:12px;font-weight:600"
+        for h in heads key h max 40
+            El h.replace("#", "").trim() tag="span" style=(h.startsWith("### ") ? "font-size:12px;padding-left:12px;color:var(--mut)" : "font-size:13px")
+        empty
+            El "No headings" tag="span" class="mut" style="font-size:12px"

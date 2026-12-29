@@ -1,0 +1,109 @@
+# Overview (CODE-SYS-S01): who and where, the numbers that matter, and what
+# needs the person now. Each tile opens its screen, filtered, and its number
+# comes from the same call as that screen (UI-R06). Only the service facts
+# poll, every 10 s while the page is visible (UI-R05).
+view main "Hero Code"
+
+import "widgets/frame"
+
+use blood_code.system
+use blood_code.code
+use blood_code.skills
+use blood_code.docs_build
+use blood_code.collections
+
+query stats = blood_code.system.stats()
+    refresh every 10s
+    remote
+query me = blood_code.system.whoami()
+    remote
+query info = blood_code.system.engine_info()
+    remote
+query auto = blood_code.system.autoupdate_get()
+    refresh every 30s
+    remote
+query repos = blood_code.code.list(input={force=false})
+    remote
+query skills = blood_code.skills.list(force=false)
+    remote
+query books = blood_code.docs_build.overview()
+    remote
+query cols = blood_code.collections.registered()
+    remote
+query clash = blood_code.collections.conflicts()
+    remote
+
+# Memory, sampled each time the stats come in, the last hour (360 × 10 s).
+state mem: [number] = []
+every 10s
+    if stats.?value.hasValue(): set mem = (mem + [double(stats.?value.?memory_rss_mb.orValue(0))]).slice(math.greatest(0, size(mem) + 1 - 360), size(mem) + 1)
+
+let node = ui.node == "" ? "local" : ui.node
+let repo_rows = repos.?value.?repos.orValue([])
+let ci_refs = repo_rows.filter(r, r.?full_name.orValue("") != "").map(r, {full_name=r.?full_name.orValue(""), branch=r.?branch.orValue("")})
+# Forge CI of every clone with a forge name, from hero_code's cached states
+# only (repo.commit_status_many cached_only): no forge call from the Overview.
+query ci = blood_code.repo.commit_status_many(input={repos=ci_refs, cached_only=true, refresh=false})
+    remote
+    when size(ci_refs) > 0
+let ci_rows = ci.?value.orValue([])
+let ci_bad = ci_rows.filter(c, string(c.state) in ["failure", "error"]).size()
+# No number to show: the states could not be read, or there are none yet.
+let ci_err = ci.?error.hasValue() || repos.?error.hasValue()
+let ci_ready = ci.?value.hasValue() && !ci_err
+let ci_none = (ci_ready && size(ci_rows) == 0) || (repos.?value.hasValue() && !ci_err && size(ci_refs) == 0)
+let ci_off = ci_err || ci_none
+let dirty = repo_rows.filter(r, r.?dirty.orValue(0) > 0).size()
+let behind_rows = repo_rows.filter(r, r.?behind.orValue(0) > 0)
+let book_rows = books.?value.orValue([])
+let built = book_rows.filter(b, b.?built.orValue(false)).size()
+let book_failed = book_rows.filter(b, b.?last_error.orValue("") != "")
+let col_rows = cols.?value.orValue([])
+let col_error = col_rows.filter(c, string(c.state) == "error").size()
+let clashes = clash.?value.orValue([])
+let running = stats.?value.?jobs.?running.orValue(0)
+let failed = stats.?value.?jobs.?failed.orValue(0)
+let total_jobs = stats.?value.?jobs.?total.orValue(0)
+let engines = info.?value.?engines.orValue([])
+let up = stats.?value.?uptime_secs.orValue(0)
+let up_text = up >= 86400 ? string(up / 86400) + " d " + string((up % 86400) / 3600) + " h" : up >= 3600 ? string(up / 3600) + " h " + string((up % 3600) / 60) + " min" : string(up / 60) + " min"
+let interval = auto.?value.?settings.?interval_mins.orValue(0)
+# What needs the person (comment 3): each a link to where it is fixed.
+let needs = [{id="jobs", text=string(failed) + (failed == 1 ? " job failed" : " jobs failed"), tone="danger", to="jobs?status=failed"}].filter(n, failed > 0) + book_failed.map(b, {id="book:" + b.collection + "/" + b.doc, text=b.doc + ": the last build failed", tone="danger", to="book?collection=" + b.collection + "&doc=" + b.doc}) + clashes.map(c, {id="clash:" + c.name + c.type + c.message, text=c.name + ": " + c.message, tone="danger", to="collections?tab=conflicts"}) + behind_rows.map(r, {id="behind:" + r.name, text=r.name + ": " + string(r.?behind.orValue(0)) + (r.?behind.orValue(0) == 1 ? " commit behind" : " commits behind"), tone="warning", to="repo?name=" + r.name})
+
+CodeFrame "main"
+    PageHead "Hero Code" sub=("on node " + node + " · version " + stats.?value.?version.orValue("…") + " · up " + up_text + (me.?value.hasValue() ? " · signed in as " + me.?value.orValue("") : ""))
+    if !stats.?error.hasValue()
+        Grid columns=3 gap=3
+            StatCard "Repositories" value=(repos.?value.hasValue() ? string(repo_rows.size()) : "…") hint=(string(dirty) + " with changes · " + string(behind_rows.size()) + " behind") loading=(repos.loading && !repos.?value.hasValue()) href="repos"
+            StatCard "Forge CI" value=(ci_off ? "—" : string(ci_bad) + " failing") hint=(ci_err ? "could not be read" : ci_none ? "no build states checked yet" : "of " + string(ci_rows.size()) + " checked") tone=(ci_bad > 0 ? "danger" : "") loading=(!ci_ready && !ci_off) muted=ci_off href="builds"
+            StatCard "Books" value=(books.?value.hasValue() ? string(book_rows.size()) : "…") hint=(string(built) + " built · " + string(book_failed.size()) + " failed") tone=(book_failed.size() > 0 ? "danger" : "") loading=(books.loading && !books.?value.hasValue()) href="books"
+            StatCard "Collections" value=(cols.?error.hasValue() ? "—" : cols.?value.hasValue() ? string(col_rows.size()) : "…") hint=(cols.?error.hasValue() ? "could not be read" : string(col_error) + " in error" + (clash.?error.hasValue() ? "" : " · " + string(clashes.size()) + " conflicts")) tone=(col_error + clashes.size() > 0 ? "warning" : "") loading=(cols.loading && !cols.?value.hasValue()) muted=cols.?error.hasValue() href="collections"
+            StatCard "Jobs" value=(string(running) + " running") hint=(string(failed) + " failed · " + string(total_jobs) + " in all") tone=(failed > 0 ? "danger" : "") word=(failed > 0 ? "failed" : "") loading=(!stats.?value.hasValue()) href=(failed > 0 ? "jobs?status=failed" : "jobs")
+            StatCard "Skills" value=(skills.?value.hasValue() ? string(skills.?value.?skills.orValue([]).size()) : "…") hint=(skills.?value.?repo_present.orValue(false) ? "hero_skills on " + skills.?value.?branch.orValue("?") : "hero_skills not checked out") loading=(skills.loading && !skills.?value.hasValue()) href="skills"
+        Grid columns=2 gap=3
+            Card "Needs you"
+                for n in needs key n.id max 12
+                    Row gap=2 align=center
+                        Pill (n.tone == "danger" ? "✗" : "!") tone=(n.tone == "danger" ? "danger" : "warning")
+                        Link n.text
+                            on click: browse n.to
+                empty
+                    if repos.loading || books.loading || clash.loading
+                        Skeleton rows=3
+                    else
+                        Text "Nothing needs you." tone=mut
+                if size(needs) > 12
+                    Text ("and " + string(size(needs) - 12) + " more") tone=faint size=12
+            Card "Service"
+                KeyValue [["Memory", string(stats.?value.?memory_rss_mb.orValue(0)) + " MB"], ["CPU", string(math.round(stats.?value.?cpu_percent.orValue(0.0) * 10.0) / 10.0) + " %"], ["Auto-update", auto.?value.?settings.?enabled.orValue(false) ? "every " + string(interval) + " min" : "off"], ["Engines", engines.filter(e, e.?available.orValue(false)).map(e, e.?name.orValue("")).join(", ")], ["Code root", info.?value.?coderoot.orValue("")]]
+                Row gap=2 align=center
+                    Text "Last auto-update" tone=mut size=12
+                    if auto.?value.?last_run.orValue(0) > 0
+                        Time auto.?value.?last_run.orValue(0)
+                    else
+                        Text "never" tone=faint size=12
+                if size(mem) > 1
+                    Column gap=1
+                        Sparkline mem
+                        Text "memory, since this page opened (up to an hour)" tone=faint size=12

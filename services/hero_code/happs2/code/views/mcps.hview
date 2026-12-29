@@ -1,0 +1,432 @@
+# MCP servers (CODE-AGENT-S03): the registry of outside MCP servers agents on
+# this Hero may use (mcp.list, values redacted), and the MCP endpoints
+# hero_router offers for the services on this node (mcp.endpoints, ~320
+# rows, loaded whole and searched, filtered and paged here: UI-R04).
+# Register and Edit show only the chosen transport's fields; env and header
+# values are typed as dots (NEW-SecretInput) and a value that came back
+# redacted is kept unless retyped (CODE-MCP-R11). Test results stay on their
+# row. Export is redacted unless the full backup is chosen, with a warning;
+# the file is `json.encode` of the reply. Import reads a picked JSON file
+# (`base64.text`, `json.decode`, NEW-JsonValue), says how many entries it
+# holds and merges, or replaces after asking (CODE-MCP-R15). Checked
+# endpoints save as a named selection.
+view mcps "MCP servers"
+
+import "widgets/frame"
+import "widgets/agents"
+
+use blood_code.mcp
+
+state tab: string = "registered" route
+state open: string = "" route
+state find: string = "" route
+state shape: string = "aggregated" route
+state service: string = "" route
+
+state sel: [string] = []
+# The register / edit dialog. `editing` is the name of the entry edited, ""
+# for a new one.
+state form_open: bool = false
+state editing: string = ""
+state f_name: string = ""
+state f_transport: string = "http"
+state f_url: string = ""
+state f_command: string = ""
+state f_args: string = ""
+state f_description: string = ""
+state f_tags: [string] = []
+state f_enabled: bool = true
+state k1: string = ""
+state v1: string = ""
+state k2: string = ""
+state v2: string = ""
+state k3: string = ""
+state v3: string = ""
+state kv_rows: int = 1
+state form_error: string = ""
+state form_test: string = ""
+# The last test of each server, on its row.
+state tests: [{name: string, ok: bool, detail: string}] = []
+state testing: string = ""
+# The endpoint selection dialog.
+state saving: bool = false
+state s_name: string = ""
+state s_error: string = ""
+# Import (CODE-MCP-R15): the entries the picked file holds, read with
+# json.decode (NEW-JsonValue), and whether they merge or replace.
+state import_open: bool = false
+state import_rows: [blood_code/mcp/McpEntry] = []
+state import_file: string = ""
+state import_how: string = "merge"
+state import_error: string = ""
+
+query servers = blood_code.mcp.list()
+    remote
+# The router's endpoints (300 and more) are read only on their tab: on the
+# registry tab their rows would cost the Navigator more than one event allows.
+query endpoints = blood_code.mcp.endpoints()
+    remote
+    when tab == "endpoints"
+query msels = blood_code.mcp.mcp_selection_list_full()
+    remote
+
+fn nth_key(m: {string: string}, i: int) -> string = (m.transformList(k, v, k).join("\n") + "\n\n\n").split("\n").slice(i, i + 1).first().orValue("")
+
+let regs = servers.?value.orValue([]).sortBy(e, e.?name.orValue(""))
+let eps = endpoints.?value.orValue([])
+let word = find.trim().lowerAscii()
+# One aggregated row per service: the service list without de-duplicating
+# 300 rows.
+let services = eps.filter(e, e.?aggregated.orValue(false)).map(e, e.service).sort()
+# Each row carries what it shows: a row reads no list of its own (the Navigator
+# copies what a row names into it). An aggregated row counts its domains only
+# when a find or a service narrows the list, so the count is over a few rows.
+let few = word != "" || service != ""
+let near = eps.filter(e, few && (service == "" || e.service == service) && (word == "" || e.service.lowerAscii().contains(word) || e.?domain.orValue("").lowerAscii().contains(word) || e.?title.orValue("").lowerAscii().contains(word))).filter(x, !x.?aggregated.orValue(false)).map(x, x.service)
+let ep_rows = eps.filter(e, (shape == "both" || (shape == "aggregated" && e.?aggregated.orValue(false)) || (shape == "domain" && !e.?aggregated.orValue(false))) && (service == "" || e.service == service) && (word == "" || e.service.lowerAscii().contains(word) || e.?domain.orValue("").lowerAscii().contains(word) || e.?title.orValue("").lowerAscii().contains(word))).map(e, {service=e.service, title=e.?title.orValue(""), domain=e.?domain.orValue(""), aggregated=e.?aggregated.orValue(false), tools=e.?tools_count.orValue(0), url=e.url, n=(few && e.?aggregated.orValue(false) ? near.filter(x, x == e.service).size() : -1)})
+let stdio = f_transport == "stdio"
+let kv = [{k=k1.trim(), v=v1}, {k=k2.trim(), v=v2}, {k=k3.trim(), v=v3}].filter(r, r.k != "")
+let kv_map = kv.transformMapEntry(i, r, {r.k: r.v})
+let no_map = kv.filter(r, false).transformMapEntry(i, r, {r.k: r.v})
+let draft = {name=f_name.trim(), transport=f_transport, command=(stdio ? f_command.trim() : ""), args=f_args.trim().split(" ").filter(a, stdio && a != ""), env=(stdio ? kv_map : no_map), url=(stdio ? "" : f_url.trim()), headers=(stdio ? no_map : kv_map), description=f_description.trim(), tags=f_tags, enabled=f_enabled}
+let name_taken = editing == "" && regs.exists(e, e.?name.orValue("") == f_name.trim())
+let form_problem = f_name.trim() == "" ? "Name is required" : name_taken ? "A server named " + f_name.trim() + " is registered: edit it instead" : stdio && f_command.trim() == "" ? "A stdio server needs a command" : !stdio && !f_url.trim().startsWith("http") ? "An http or sse server needs a URL starting with http" : ""
+let ep_by_url = eps.filter(e, e.url in sel)
+let n_eps = size(eps)
+let no_eps = n_eps == 0
+
+action add = call blood_code.mcp.add(input=draft)
+    remote
+    on ok
+        set form_open = false
+        toast ok ("Registered " + draft.name)
+        reload servers
+    on err: set form_error = err.message
+
+action put_entry(entry: blood_code/mcp/McpEntry) = call blood_code.mcp.update(input=entry)
+    remote
+    on ok
+        set form_open = false
+        toast ok ("Saved " + entry.?name.orValue(""))
+        reload servers
+    on err: set form_error = err.message
+
+# An edit sends the form as it is: a value left blank keeps the stored one
+# (mcp.update), so the values are never read back here.
+
+action remove(n: string) = call blood_code.mcp.delete(name=n)
+    remote
+    confirm {title="Remove the MCP server " + n + "?", effect="Agents on this Hero no longer find it in the registry. Its settings, env and header values go with it. This cannot be undone.", object=[["Server", n]], verb="Remove"}
+    on ok
+        set tests = tests.filter(t, t.name != n)
+        toast ok ("Removed " + n)
+        reload servers
+    on err: toast error ("mcp.delete: " + err.message)
+
+action probe(n: string) = call blood_code.mcp.test(name=n)
+    remote
+    on ok
+        set tests = tests.filter(t, t.name != n) + [{name=n, ok=result.?ok.orValue(false), detail=result.?detail.orValue("")}]
+        set testing = ""
+        set form_test = (result.?ok.orValue(false) ? "✓ answers: " : "✗ does not answer: ") + result.?detail.orValue("")
+    on err
+        set tests = tests.filter(t, t.name != n) + [{name=n, ok=false, detail=err.message}]
+        set testing = ""
+
+# Test the form before it is saved (mcp.test_entry): a new server answers or
+# not before it is registered.
+action probe_draft = call blood_code.mcp.test_entry(input=draft)
+    remote
+    on ok: set form_test = (result.?ok.orValue(false) ? "✓ answers: " : "✗ does not answer: ") + result.?detail.orValue("")
+    on err: set form_test = "✗ " + err.message
+
+action export_redacted = call blood_code.mcp.export()
+    remote
+    on ok
+        save {name="mcp_servers.json", mime="application/json", text=json.encode(result)}
+        toast ok ("Exported " + string(size(result)) + " servers, env and header values blanked")
+    on err: toast error ("mcp.export: " + err.message)
+
+action export_full = call blood_code.mcp.export_full()
+    remote
+    confirm {title="Export a full backup of the MCP registry?", effect="The file holds every env and header value in clear text: API keys and tokens among them. Keep it where only you can read it.", object=[["Servers", string(size(regs))]], verb="Export with secrets"}
+    on ok
+        save {name="mcp_servers_full.json", mime="application/json", text=json.encode(result)}
+        toast ok ("Exported " + string(size(result)) + " servers with their values")
+    on err: toast error ("mcp.export_full: " + err.message)
+
+# Import: merge upserts by name and keeps the rest; replace deletes every
+# entry first, so it asks.
+action import_merge = call blood_code.mcp.import(input={servers=import_rows, merge=true})
+    remote
+    on ok
+        set import_open = false
+        toast ok ("Imported " + string(size(import_rows)) + " servers from " + import_file + ", merged")
+        reload servers
+    on err: set import_error = "mcp.import: " + err.message
+
+action import_replace = call blood_code.mcp.import(input={servers=import_rows, merge=false})
+    remote
+    confirm {title="Replace the MCP registry?", effect="Every one of the " + string(size(regs)) + " registered servers is deleted, then the file's are added. This cannot be undone.", object=[["File", import_file], ["Servers in the file", string(size(import_rows))]], verb="Replace"}
+    on ok
+        set import_open = false
+        toast ok ("Replaced the registry with " + string(size(import_rows)) + " servers from " + import_file)
+        reload servers
+    on err: set import_error = "mcp.import: " + err.message
+
+action put_selection = call blood_code.mcp.mcp_selection_set(data={name=s_name.trim(), description="", entries=ep_by_url.map(e, {aggregated=e.?aggregated.orValue(false), domain=e.?domain.orValue(""), service=e.service, service_id=e.service_id, title=e.?title.orValue(""), url=e.url})})
+    remote
+    on ok
+        set saving = false
+        toast ok ("Selection " + s_name.trim() + " saved with " + string(size(ep_by_url)) + " endpoints")
+        reload msels
+    on err: set s_error = err.message
+
+action drop_selection(sid: string, name: string) = call blood_code.mcp.mcp_selection_delete(sid=sid)
+    remote
+    confirm {title="Delete the endpoint selection " + name + "?", effect="The named set goes; the endpoints stay. This cannot be undone.", object=[["Selection", name]], verb="Delete"}
+    on ok
+        toast ok ("Deleted the selection " + name)
+        reload msels
+    on err: toast error ("mcp_selection_delete: " + err.message)
+
+action start_form(e: blood_code/mcp/McpEntry) = local
+    do
+        set editing = e.?name.orValue("")
+        set f_name = e.?name.orValue("")
+        set f_transport = e.?transport.orValue("http")
+        set f_url = e.?url.orValue("")
+        set f_command = e.?command.orValue("")
+        set f_args = e.?args.orValue([]).join(" ")
+        set f_description = e.?description.orValue("")
+        set f_tags = e.?tags.orValue([])
+        set f_enabled = e.?enabled.orValue(true)
+        set k1 = nth_key(e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({}), 0)
+        set k2 = nth_key(e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({}), 1)
+        set k3 = nth_key(e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({}), 2)
+        set v1 = ""
+        set v2 = ""
+        set v3 = ""
+        set kv_rows = 1
+        set form_error = ""
+        set form_test = ""
+        set form_open = true
+
+CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
+    PageHead "MCP servers" sub=(string(regs.size()) + " registered " + (regs.size() == 1 ? "server" : "servers") + (endpoints.?value.hasValue() ? " · " + string(n_eps) + " endpoints on hero_router" : ""))
+        FilePicker "Import…" accept=".json,application/json"
+            on files
+                set import_file = size(files) > 0 ? files[0].name : ""
+                set import_rows = json.decode(base64.text(size(files) > 0 ? files[0].data : ""), [blood_code/mcp/McpEntry]).orValue([])
+                set import_error = size(import_rows) == 0 ? "This file is not a list of MCP servers" : ""
+                set import_how = "merge"
+                set import_open = true
+        MenuButton "Export…" title="Export the registry"
+            menu
+                MenuItem "Export, values blanked"
+                    on click: export_redacted()
+                MenuItem "Full backup with values…" tone=danger
+                    on click: export_full()
+        Button "Register a server" tone=primary
+            on click
+                set editing = ""
+                set f_name = ""
+                set f_transport = "http"
+                set f_url = ""
+                set f_command = ""
+                set f_args = ""
+                set f_description = ""
+                set f_tags = []
+                set f_enabled = true
+                set k1 = ""
+                set v1 = ""
+                set k2 = ""
+                set v2 = ""
+                set k3 = ""
+                set v3 = ""
+                set kv_rows = 1
+                set form_error = ""
+                set form_test = ""
+                set form_open = true
+    Tabs value<=>tab
+        Tab ("Registered " + string(regs.size())) value="registered"
+            Column gap=3
+                LoadError error=servers.?error.orValue({message="", code=0}) method="blood_code.mcp.list" title="The registry could not be read" retry=true of=servers
+                    on retry: reload servers
+                if servers.loading && !servers.?value.hasValue()
+                    Skeleton rows=4
+                elif servers.?value.hasValue()
+                    Table regs as e key=e.?name.orValue("") search=false page_size=50
+                        Col "Name" by=e.?name.orValue("")
+                            Column gap=0
+                                El e.?name.orValue("") tag="b"
+                                if e.?description.orValue("") != ""
+                                    Text e.?description.orValue("") tone=mut size=12
+                        Col "Transport" width="90px" by=e.?transport.orValue("")
+                            Pill e.?transport.orValue("") tone=neutral
+                        Col "Command or URL"
+                            McpTarget e
+                        Col "Tags" width="140px" sort=false
+                            TagList e.?tags.orValue([])
+                        Col "On" width="70px" by=e.?enabled.orValue(false)
+                            Text (e.?enabled.orValue(false) ? "enabled" : "off") tone=(e.?enabled.orValue(false) ? "ok" : "faint") size=12
+                        Col "Last test" width="230px" sort=false
+                            McpTestPill tested=tests.exists(t, t.name == e.?name.orValue("")) ok=tests.exists(t, t.name == e.?name.orValue("") && t.ok) detail=tests.filter(t, t.name == e.?name.orValue("")).map(t, t.detail).first().orValue("") running=(testing == e.?name.orValue(""))
+                        Col "" width="48px" sort=false
+                            MenuButton icon="menu" size=sm title=("Actions for " + e.?name.orValue(""))
+                                menu
+                                    MenuItem "Test"
+                                        on click
+                                            set testing = e.?name.orValue("")
+                                            probe(n=e.?name.orValue(""))
+                                    MenuItem "Edit…"
+                                        on click: start_form(e=e)
+                                    MenuSeparator
+                                    MenuItem "Delete…" tone=danger
+                                        on click: remove(n=e.?name.orValue(""))
+                        empty
+                            EmptyState "No MCP servers registered. Agents can use the router's endpoints without one: Register a server adds one outside this Hero."
+        Tab ("Router endpoints" + (endpoints.?value.hasValue() ? " " + string(n_eps) : "")) value="endpoints"
+            Column gap=3
+                Row gap=2 align=center wrap=true
+                    TextInput value<=>find placeholder="Find a service or domain" label="Find a service or domain"
+                    Segmented ["aggregated", "domain", "both"] labels=["Aggregated", "Per domain", "Both"] value<=>shape
+                    Select ([""] + services) labels=(["Service: all"] + services.map(s, "Service: " + s)) value<=>service width="240px"
+                LoadError error=endpoints.?error.orValue({message="", code=0}) method="blood_code.mcp.endpoints" title="hero_router's MCP endpoints could not be read" hint="hero_code asks hero_router for them: check that hero_router answers, then retry. The registry above still works." retry=true of=endpoints
+                    on retry: reload endpoints
+                if endpoints.?value.hasValue()
+                    Text (string(size(ep_rows)) + " endpoints" + (size(sel) > 0 ? " · " + string(size(sel)) + " checked" : "") + ". The gateway path is relative to the router; Copy gives it with the node.") tone=mut size=12
+                if endpoints.loading && !endpoints.?value.hasValue()
+                    Skeleton rows=6
+                elif !endpoints.?value.hasValue()
+                    EmptyState "hero_router exposes no MCP endpoint while hero_code cannot read them."
+                elif endpoints.?value.hasValue()
+                    Table ep_rows as e key=e.url search=false page_size=50 multi=true selection<=>sel
+                        Col "Service" by=e.service
+                            Column gap=0
+                                El e.service tag="b"
+                                Text e.title tone=mut size=12
+                        Col "Domains" width="170px" by=e.domain
+                            if e.aggregated
+                                Text (e.n >= 0 ? "all " + string(e.n) + " domains" : "all domains") tone=mut
+                            else
+                                Text e.domain
+                        Col "Tools" width="80px" by=e.tools
+                            Text (e.aggregated ? string(e.tools) : "—") tone=(e.aggregated ? "text" : "faint")
+                        Col "Gateway path" by=e.url
+                            Text e.url mono=true tone=mut
+                        Col "" width="48px" sort=false
+                            CopyButton e.url icon=true label=("Copy the address of " + e.service + (e.aggregated ? "" : " " + e.domain)) what=("the MCP address " + e.url)
+                        BulkAction "Save as selection…" once=true
+                            on run
+                                set s_name = ""
+                                set s_error = ""
+                                set saving = true
+                        empty
+                            if no_eps
+                                EmptyState "hero_router exposes no MCP endpoint"
+                            else
+                                EmptyState "No endpoint matches these filters"
+                Heading "Endpoint selections" size=16
+                for x in msels.?value.orValue([]).sortBy(m, m.name) key x.name max 100
+                    Row gap=3 align=center wrap=true
+                        Column gap=0 grow=1
+                            El x.name tag="b"
+                            Text (string(size(x.?entries.orValue([]))) + " endpoints: " + x.?entries.orValue([]).map(n, n.url).join(", ")) tone=mut size=12
+                        Button "Load" size=sm
+                            on click
+                                set sel = x.?entries.orValue([]).map(n, n.url)
+                                set shape = "both"
+                                set find = ""
+                                set service = ""
+                                toast ("Loaded " + x.name)
+                        Button "Delete…" size=sm tone=danger
+                            on click: drop_selection(sid=string(x.?sid.orValue("0000")), name=x.name)
+                empty
+                    Text "None yet: check endpoints above and press Save as selection… to keep a named set." tone=mut size=12
+    Modal (editing == "" ? "Register an MCP server" : "Edit " + editing) open=form_open width=620
+        on close: set form_open = false
+        Form gap=3
+            Text "Agents on this Hero may use it." tone=mut size=12
+            Row gap=3 align=end wrap=true
+                Field "Name"
+                    TextInput value<=>f_name placeholder="my_server" label="Name"
+                Field "Transport"
+                    Segmented ["stdio", "http", "sse"] value<=>f_transport
+            if stdio
+                Field "Command"
+                    TextInput value<=>f_command mono=true placeholder="npx" label="Command"
+                Field "Arguments" hint="Separated by spaces"
+                    TextInput value<=>f_args mono=true placeholder="-y @scope/server" label="Arguments"
+            else
+                Field "URL"
+                    TextInput value<=>f_url mono=true placeholder="https://mcp.example.org/sse" label="URL"
+            Field (stdio ? "Environment" : "Headers") hint=(editing != "" ? "Values are never shown: leave one blank to keep the stored value, type to replace it." : "Values are typed as dots.")
+                Column gap=2
+                    Row gap=2 align=center
+                        TextInput value<=>k1 mono=true placeholder=(stdio ? "NAME" : "Authorization") label=(stdio ? "Variable 1" : "Header 1")
+                        SecretInput value<=>v1 placeholder=(editing != "" && k1 != "" ? "kept unless typed" : "value") label=(stdio ? "Value of variable 1" : "Value of header 1")
+                    if kv_rows >= 2
+                        Row gap=2 align=center
+                            TextInput value<=>k2 mono=true placeholder="NAME" label=(stdio ? "Variable 2" : "Header 2")
+                            SecretInput value<=>v2 placeholder=(editing != "" && k2 != "" ? "kept unless typed" : "value") label=(stdio ? "Value of variable 2" : "Value of header 2")
+                    if kv_rows >= 3
+                        Row gap=2 align=center
+                            TextInput value<=>k3 mono=true placeholder="NAME" label=(stdio ? "Variable 3" : "Header 3")
+                            SecretInput value<=>v3 placeholder=(editing != "" && k3 != "" ? "kept unless typed" : "value") label=(stdio ? "Value of variable 3" : "Value of header 3")
+                    if kv_rows < 3
+                        Link (stdio ? "+ add variable" : "+ add header")
+                            on click: set kv_rows = kv_rows + 1
+            Field "Description"
+                TextInput value<=>f_description placeholder="What it is for" label="Description"
+            Field "Tags"
+                TagInput value<=>f_tags placeholder="Add a tag"
+            Switch "Enabled" value<=>f_enabled
+            if form_test != ""
+                Text form_test tone=(form_test.startsWith("✓") ? "ok" : "danger") size=12
+            if form_error != ""
+                LoadError text=form_error title=(editing == "" ? "Could not register the server" : "Could not save the server") method=(editing == "" ? "blood_code.mcp.add" : "blood_code.mcp.update")
+            elif f_name.trim() != "" && form_problem != ""
+                Text form_problem tone=danger size=12
+        slot actions
+            Button "Cancel"
+                on click: set form_open = false
+            Button "Test" disabled=(probe.running || probe_draft.running || (editing == "" && form_problem != ""))
+                on click
+                    set form_test = ""
+                    if editing != "": probe(n=editing)
+                    if editing == "": probe_draft()
+            Button (editing == "" ? "Register" : "Save") tone=primary disabled=(form_problem != "" || add.running || put_entry.running)
+                on click
+                    set form_error = ""
+                    if editing == "": add()
+                    if editing != "": put_entry(entry=draft)
+    Modal ("Import " + import_file) open=import_open width=560
+        on close: set import_open = false
+        Form gap=3
+            if import_error != ""
+                LoadError text=import_error title="Could not import" method="blood_code.mcp.import"
+            if size(import_rows) > 0
+                Text ("The file holds " + string(size(import_rows)) + (size(import_rows) == 1 ? " server: " : " servers: ") + import_rows.map(e, e.?name.orValue("")).join(", "))
+                RadioGroup ["merge", "replace"] labels=["Merge: add these, update those with the same name, keep the rest", "Replace: delete all " + string(size(regs)) + " registered servers first"] value<=>import_how
+        slot actions
+            Button "Cancel"
+                on click: set import_open = false
+            Button (import_how == "merge" ? "Import and merge" : "Replace…") tone=(import_how == "merge" ? "primary" : "danger") disabled=(size(import_rows) == 0 || import_merge.running || import_replace.running)
+                on click
+                    set import_error = ""
+                    if import_how == "merge": import_merge()
+                    if import_how == "replace": import_replace()
+    Modal "Save the endpoints as a selection" open=saving width=480
+        on close: set saving = false
+        Form gap=3
+            Text (string(size(ep_by_url)) + " endpoints: " + ep_by_url.map(e, e.url).join(", ")) tone=mut size=12
+            Field "Name"
+                TextInput value<=>s_name placeholder="my_agent_tools" label="Selection name"
+            if s_error != ""
+                LoadError text=s_error title="Could not save the selection" method="blood_code.mcp.mcp_selection_set"
+        slot actions
+            Button "Cancel"
+                on click: set saving = false
+            Button "Save selection" tone=primary disabled=(s_name.trim() == "" || put_selection.running)
+                on click: put_selection()

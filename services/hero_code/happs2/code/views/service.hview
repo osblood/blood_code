@@ -1,0 +1,137 @@
+# Service (CODE-SYS-S02): hero_code itself. Health (version, uptime, memory,
+# CPU, jobs by status, socket, code root, engines, the caller, the forge
+# account, the heads cache), the auto-update (settings, status, Run now), the
+# file roots it serves over WebDAV, and its script engines. The tab and an
+# opened file root are in the address (UI-R02). No Shutdown: hero_proc
+# supervises the service (CODE-SYS-S02.7, the introduction's *Server Functions
+# Left Out*).
+view service "Service"
+
+import "widgets/frame"
+import "widgets/ops"
+
+use blood_code.system
+use blood_code.repo
+use hero_router.router
+
+state tab: string = "health" route
+state root: string = "" route
+state last_ok: int = 0
+
+query stats = blood_code.system.stats()
+    remote
+    refresh every 10s
+query info = blood_code.system.engine_info()
+    remote
+query me = blood_code.system.whoami()
+    remote
+query auto = blood_code.system.autoupdate_get()
+    remote
+    refresh every 10s
+query listeners = hero_router.router.router_status()
+    when tab == "roots"
+
+# The forge account (`repo.user`, a read).
+query who = blood_code.repo.user()
+    remote
+
+# When hero_code last answered, for the down state (CODE-SYS-R03).
+every 10s
+    if stats.?value.hasValue() && !stats.?error.hasValue(): set last_ok = int(ui.now)
+
+action save(enabled: bool, interval: int, ignore: bool) = call blood_code.system.autoupdate_set(input={enabled=enabled, interval_mins=interval, ignore_local_changes=ignore})
+    remote
+    on ok
+        toast ok ("Auto-update saved: " + (result.settings.enabled ? "every " + string(result.settings.interval_mins) + " min" : "off") + (result.settings.ignore_local_changes ? ", local changes ignored" : ""))
+        reload auto
+    on err: toast error ("system.autoupdate_set: " + err.message)
+
+action run_now = call blood_code.system.autoupdate_run()
+    remote
+    confirm {title="Pull every tracked clone now?", effect="An auto-update run starts at once: each of the tracked clones is pulled from the forge (local changes are " + (auto.?value.?settings.?ignore_local_changes.orValue(false) ? "thrown away" : "skipped") + "). Pulls cannot be undone.", object=[["Clones tracked", string(auto.?value.?repos_tracked.orValue(0))]], verb="Run now", tone="primary"}
+    on ok
+        toast ok ("Auto-update running: " + string(result.active_jobs) + " jobs") action "Open the jobs": go jobs(status="running")
+        reload auto
+    on err: toast error ("system.autoupdate_run: " + err.message)
+
+let node = ui.node == "" ? "local" : ui.node
+# The Navigator's own "too many calls at once" (-33003) says nothing
+# of the service (UX 17 Dec re-test 2, as Proc).
+let down = stats.?error.hasValue() && stats.?error.?code.orValue(0) != -33003
+let up = stats.?value.?uptime_secs.orValue(0)
+fn fmt_up(secs: int) -> string = (secs >= 86400 ? string(secs / 86400) + " d " : "") + (secs >= 3600 ? string(secs % 86400 / 3600) + " h " : "") + (secs >= 60 ? string(secs % 3600 / 60) + " min " : "") + string(secs % 60) + " s"
+let active = auto.?value.?active_jobs.orValue(0)
+let enabled = auto.?value.?settings.?enabled.orValue(false)
+let engines = info.?value.?engines.orValue([])
+let port = listeners.?value.?tcp_listeners.orValue([]).map(l, l.split(":").last().orValue("9988")).first().orValue("9988")
+let tabs = [{label="Health", id="health"}, {label="Auto-update", id="auto"}, {label="File roots", id="roots"}, {label="Engines", id="engines"}]
+
+CodeFrame "service"
+    PageHead "Service" sub=("hero_code on node " + node + (down ? " · not answering" + (last_ok > 0 ? " since " + string(timestamp(last_ok)).substring(11, 16) + " UTC" : "") : stats.?value.hasValue() ? " · answering · version " + stats.?value.?version.orValue("") : " · connecting…"))
+    OpsTabs tabs on=tab
+        on pick: set tab = id
+    if tab == "health"
+        if stats.loading && !stats.?value.hasValue()
+            Skeleton rows=6
+        elif stats.?value.hasValue()
+            Dashboard columns=4
+                Stat "Uptime" value=(up > 0 ? fmt_up(up) : "–")
+                Stat "Memory" value=(string(stats.?value.?memory_rss_mb.orValue(0)) + " MB")
+                Stat "CPU" value=(string(math.round(stats.?value.?cpu_percent.orValue(0.0) * 10.0) / 10.0) + " %")
+                Stat "Jobs" value=(stats.?value.?jobs.hasValue() ? string(stats.?value.?jobs.?total.orValue(0)) : "unknown") delta=(stats.?value.?jobs.hasValue() ? string(stats.?value.?jobs.?running.orValue(0)) + " running · " + string(stats.?value.?jobs.?succeeded.orValue(0)) + " succeeded · " + string(stats.?value.?jobs.?failed.orValue(0)) + " failed" : "hero_proc gave no counts")
+            Grid columns=2 gap=4
+                Card "Where it runs"
+                    KeyValue [["Version", stats.?value.?version.orValue(info.?value.?version.orValue(""))], ["Socket", info.?value.?socket_path.orValue("")], ["Code root", info.?value.?coderoot.orValue("")], ["Engines", engines.map(e, e.?name.orValue("") + (e.?available.orValue(false) ? "" : " (missing)") + (e.?version.orValue("") != "" ? " " + e.?version.orValue("") : "")).join(", ")], ["You are", me.?value.orValue("")], ["Forge account", who.?value.hasValue() ? who.?value.?login.orValue("") : who.?error.hasValue() ? "not known: " + who.?error.?message.orValue("") : "…"]]
+    elif tab == "auto"
+        LoadError of=auto method="blood_code.system.autoupdate_get" node=node title="The auto-update could not be read" retry=true stale=auto.?value.hasValue()
+            on retry: reload auto
+        if auto.loading && !auto.?value.hasValue()
+            Skeleton rows=6
+        else
+            Grid columns=2 gap=4
+                Card "Settings"
+                    AutoSettings enabled=enabled interval=auto.?value.?settings.?interval_mins.orValue(15) ignore=auto.?value.?settings.?ignore_local_changes.orValue(false) en=enabled every=string(auto.?value.?settings.?interval_mins.orValue(15)) ign=auto.?value.?settings.?ignore_local_changes.orValue(false) busy=save.running
+                        on save: save(enabled=enabled, interval=interval, ignore=ignore)
+                Card "Status"
+                    Row gap=2 align=center
+                        if active > 0
+                            Pill ("◷ running now · " + string(active) + (active == 1 ? " job" : " jobs")) tone=warning
+                        elif !enabled
+                            Pill "off" tone=neutral
+                        elif auto.?value.?scheduled.orValue(false)
+                            Pill ("scheduled · every " + string(auto.?value.?settings.?interval_mins.orValue(0)) + " min") tone=success
+                        else
+                            Pill "not scheduled" tone=warning
+                    Grid columns=2 gap=2
+                        Text "Repos tracked" tone=mut
+                        Text string(auto.?value.?repos_tracked.orValue(0))
+                        Text "Last start" tone=mut
+                        Time auto.?value.?last_run.orValue(0)
+                        Text "Last finish" tone=mut
+                        Time auto.?value.?last_done_at.orValue(0)
+                        Text "Last result" tone=mut
+                        Text (string(auto.?value.?last_repos.orValue(0)) + " repos updated, " + string(auto.?value.?last_books.orValue(0)) + " books reset")
+                    Row gap=3 align=center wrap=true
+                        Button "Run now…" disabled=(run_now.running || active > 0)
+                            on click: run_now()
+                        Link "Schedule in hero_proc ↗"
+                            on click: browse ("/" + node + "/hero_proc/ui/schedules")
+                        Link "Last run's logs"
+                            on click: go logs(source="core.code_autoupdate_tick")
+    elif tab == "roots"
+        FileRoots root=root origin=("http://127.0.0.1:" + port)
+            on open: set root = root
+    else
+        LoadError of=info method="blood_code.system.engine_info" node=node title="The engines could not be read" retry=true
+            on retry: reload info
+        Table engines as e key=e.?name.orValue("") search=false
+            Col "Engine" width="140px"
+                El e.?name.orValue("") tag="b"
+            Col "Available" width="130px"
+                Pill (e.?available.orValue(false) ? "✓ available" : "✗ missing") tone=(e.?available.orValue(false) ? "success" : "danger")
+            Col "Version" width="140px"
+                Text (e.?version.orValue("") == "" ? "–" : e.?version.orValue("")) tone=mut
+            Col "What"
+                Text e.?description.orValue("") tone=mut
+            empty
+                EmptyState "hero_code reports no script engine"

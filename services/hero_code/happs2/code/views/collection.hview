@@ -1,0 +1,187 @@
+# Collection (CODE-KNOW-S04): one registered collection on its own address
+# (collection?sid=, with the folder and the page in it): every error at the
+# top, its addresses to copy, the books built from it, its pages and files
+# with size, a page rendered and its folder opened in the editor
+# (CODE-DAV-R14..R20). A docs collection's folder is a book of the
+# navigator's books domain under the collection's name: Open as book reads
+# it, or one page of it, in the book reader where the host has one
+# (`ui.can.books`).
+view collection "Collection"
+
+import "widgets/frame"
+import "widgets/know"
+
+use blood_code.collections
+use blood_code.file
+use blood_code.docs_build
+
+state sid: string = "" route
+state dir: string = "" route
+state page: string = "" route
+
+query col = blood_code.collections.get(sid=sid)
+    remote
+    when sid != ""
+query books = blood_code.docs_build.overview()
+    remote
+    when col.?value.hasValue() && string(col.?value.?type.orValue("docs")) == "docs"
+
+let rel = col.?value.?path.orValue("")
+let here = dir == "" ? rel : rel + "/" + dir
+let name = col.?value.?name.orValue(sid)
+let ctype = string(col.?value.?type.orValue("docs"))
+let node = ui.node == "" ? "local" : ui.node
+let dav_sid = "/" + node + "/blood_code/webdav/sid/" + sid + "/"
+let dav_named = "/" + node + "/blood_code/webdav/named/" + ctype + "/" + name + "/"
+let repo = rel.split("/").first().orValue("")
+let in_repo = rel.substring(size(repo) + 1 > size(rel) ? size(rel) : size(repo) + 1)
+let errs = col.?value.?errors.orValue([])
+# docs_build names a book by its group (`collection`) and its folder (`doc`);
+# its folder under the code root is the repository and `dir`. A collection's
+# books are the ones in its folder: itself, or the books of a group.
+let built = books.?value.orValue([]).filter(b, ((b.repo != "" ? b.repo + "/" : "") + b.dir) == rel || ((b.repo != "" ? b.repo + "/" : "") + b.dir).startsWith(rel + "/"))
+# A folder of a docs group is a book (the books domain's name is the
+# collection's); the group's own loose pages are not.
+let is_book = ctype == "docs" && rel != "" && rel != col.?value.?group.orValue("")
+let reader = ui.can.books && is_book
+
+query files = blood_code.file.dir_list(input={path=here, root={kind="code", name=""}, show_hidden=false})
+    remote
+    when rel != ""
+query body = blood_code.file.file_read(input={path=rel + "/" + page, root={kind="code", name=""}})
+    remote
+    when rel != "" && page != "" && (page.endsWith(".md") || page.endsWith(".txt") || page.endsWith(".toml") || page.endsWith(".oschema") || page.endsWith(".json") || page.endsWith(".svg") || page.endsWith(".html"))
+
+let entries = files.?value.?entries.orValue([])
+let dirs = entries.filter(e, string(e.kind) == "dir").sortBy(e, e.name)
+let pages = entries.filter(e, string(e.kind) == "file" && e.name.endsWith(".md")).sortBy(e, e.name)
+let others = entries.filter(e, string(e.kind) == "file" && !e.name.endsWith(".md")).sortBy(e, e.name)
+let up = dir.lastIndexOf("/") > 0 ? dir.substring(0, dir.lastIndexOf("/")) : ""
+let page_name = page.split("/").last().orValue(page)
+
+# One entry of the pages and files list: its name and size; the open one
+# marked.
+component CollectionEntry(label: string, size_b: int, on: bool = false, folder: bool = false)
+    event pick()
+    El tag="button" class=(on ? "ni on" : "ni") label=label
+        on click: emit pick()
+        El (label + (folder ? "/" : "")) tag="span" style="font-family:monospace"
+        if !folder
+            El tag="span" class="cnt"
+                Size size_b
+
+CodeFrame "collection" crumbs=[{label="Collections", to="collections"}, {label=name, to=""}]
+    PageHead name sub=(ctype + " · " + rel + " · " + string(col.?value.?pages.orValue(0)) + " pages · " + string(col.?value.?files.orValue(0)) + " files")
+        Button "Open folder in editor" disabled=(rel == "")
+            on click: go editor(repo=repo, dir=in_repo)
+        if reader
+            Button "Open as book"
+                on click: book {book=name}
+    if col.?error.hasValue() && !col.?value.hasValue()
+        LoadError of=col method="blood_code.collections.get" title=("No collection with sid " + sid) hint="The registry may have been rescanned. Go back to Collections." retry=true
+            on retry: reload col
+        Link "Back to Collections"
+            on click: go collections
+    elif col.loading && !col.?value.hasValue()
+        Skeleton rows=6
+    else
+        Row gap=2 align=center
+            if string(col.?value.?state.orValue("ok")) == "error"
+                Pill "✗ error" tone=danger
+            else
+                Pill "✓ ok" tone=success
+        for e in errs key e max 40
+            Banner e tone=danger
+        Card
+            Grid columns=2 gap=3
+                Column gap=2
+                    Row gap=2 align=center
+                        Text "Short address" tone=mut size=12
+                        Text sid mono=true
+                    Row gap=2 align=center
+                        Text "Long address" tone=mut size=12
+                        Text ("(" + name + ", " + ctype + ")") mono=true
+                    Row gap=2 align=center wrap=true
+                        Text "DAV (sid)" tone=mut size=12
+                        Text dav_sid mono=true size=12
+                        CopyButton dav_sid label="Copy DAV (sid)" what=("the WebDAV address of " + name) icon=true size=sm
+                    Row gap=2 align=center wrap=true
+                        Text "DAV (named)" tone=mut size=12
+                        Text dav_named mono=true size=12
+                        CopyButton dav_named label="Copy DAV (named)" what=("the named WebDAV address of " + name) icon=true size=sm
+                Column gap=2
+                    KeyValue [["Group", col.?value.?group.orValue("")], ["Path", col.?value.?root.orValue("") + "/" + rel], ["Path in repository", in_repo]]
+                    Text "Books built from it" tone=mut size=12
+                    if ctype != "docs"
+                        Text "none: not a docs collection" tone=mut
+                    elif built.size() == 0
+                        Text (books.loading ? "…" : "none") tone=mut
+                    else
+                        for b in built key b.doc max 20
+                            Row gap=2 align=center
+                                Link b.doc
+                                    on click: go book(collection=b.collection, doc=b.doc)
+                                BookState (b.last_error != "" ? "failed" : !b.built ? "never" : b.stale ? "stale" : "fresh")
+                                if ui.can.books
+                                    Link ("Open " + b.doc + " as book")
+                                        on click: book {book=b.doc}
+        Split height="560px"
+            Panel (dir == "" ? "Pages and files" : dir) width=340
+                Column gap=1
+                    LoadError of=files method="blood_code.file.dir_list" retry=true
+                        on retry: reload files
+                    if dir != ""
+                        Button "Up" size=sm
+                            on click
+                                set dir = up
+                                set page = ""
+                    if files.loading && !files.?value.hasValue()
+                        Skeleton rows=5
+                    else
+                        Text ("Pages " + string(pages.size())) tone=mut size=12
+                        for e in pages key e.path max 500
+                            CollectionEntry e.name size_b=e.?size.orValue(0) on=(page == (dir == "" ? e.name : dir + "/" + e.name))
+                                on pick: set page = (dir == "" ? e.name : dir + "/" + e.name)
+                        Text ("Files " + string(others.size() + dirs.size())) tone=mut size=12
+                        for e in dirs key e.path max 200
+                            CollectionEntry e.name size_b=0 folder=true
+                                on pick
+                                    set dir = (dir == "" ? e.name : dir + "/" + e.name)
+                                    set page = ""
+                        for e in others key e.path max 500
+                            CollectionEntry e.name size_b=e.?size.orValue(0) on=(page == (dir == "" ? e.name : dir + "/" + e.name))
+                                on pick: set page = (dir == "" ? e.name : dir + "/" + e.name)
+            Panel (page == "" ? "Preview" : page_name)
+                Column gap=2 scroll=true
+                    if page == ""
+                        EmptyState "Pick a page or a file"
+                    else
+                        Row gap=2 align=center wrap=true
+                            Text page_name mono=true
+                            Spacer
+                            if reader && page.endsWith(".md")
+                                Link "Open page as book"
+                                    on click: book {book=name, page=page}
+                            Link "Open in editor"
+                                on click: go editor(repo=repo, dir=(in_repo + (page.contains("/") ? "/" + page.substring(0, page.lastIndexOf("/")) : "")), file=in_repo + "/" + page)
+                            Link "Open ↗"
+                                on click: browse (dav_sid + page)
+                            Link "Copy address"
+                                on click
+                                    copy (dav_sid + page)
+                                    toast ("Copied the address of " + page_name)
+                        LoadError of=body method="blood_code.file.file_read" retry=true
+                            on retry: reload body
+                        if body.loading && !body.?value.hasValue()
+                            Skeleton rows=6
+                        elif page.endsWith(".md")
+                            Markdown body.?value.?content.orValue("")
+                        elif page.endsWith(".svg") && body.?value.hasValue()
+                            Svg body.?value.?content.orValue("")
+                        elif body.?value.hasValue()
+                            FileText page text=body.?value.?content.orValue("")
+                        else
+                            Column gap=2
+                                Text "Not a text file: open it in its own tab, or download it." tone=mut
+                                Button "Open ↗"
+                                    on click: browse (dav_sid + page)

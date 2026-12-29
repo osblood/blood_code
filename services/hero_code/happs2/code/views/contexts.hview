@@ -1,0 +1,288 @@
+# Contexts (CODE-EDIT-S04): saved file selections that become one text for
+# a model. The list on the left; the open context on the right: name,
+# description, extensions and collection filters, the code root as a lazy
+# tree with tri-state checks (NEW-TreeLazyChecks) whose checked folders are
+# stored as the folder, relative to the code root, the estimate within 1 s of
+# a change, Save, Delete and Render and copy. The open context's sid is in the
+# address (UI-R02).
+view contexts "Contexts"
+
+import "widgets/frame"
+
+use blood_code.context
+use blood_code.file
+
+state sel: string = "" route
+state find: string = "" route
+# The form of the open context ("new" when it is not saved yet).
+state form_of: string = ""
+state f_name: string = ""
+state f_desc: string = ""
+state f_exts: [string] = [".py", ".rs", ".md", ".txt", ".ts", ".js", ".hero", ".hs", ".oschema", ".toml", ".json", ".yaml"]
+state f_cols: [string] = []
+state f_paths: [string] = []
+state f_created: string = ""
+state touched: bool = false
+state deleting: bool = false
+state rendering: bool = false
+state leaving: string = ""
+# The tree of the code root, read folder by folder.
+state kids: [{id: string, label: string, parent: string, folder: bool}] = []
+state loaded: [string] = []
+state reading: string = ""
+state failed: {string: string} = {}
+state failed_code: int = 0
+# Every folder whose read failed, kept out of the next read until a retry:
+# `failed` holds only the last one's error.
+state failed_dirs: [string] = []
+state open_dirs: [string] = []
+state done_key: string = ""
+state tree_q: string = ""
+# What the estimate was last asked for, once the selection rested 200 ms,
+# and the context Render shows ("" = closed).
+state e_paths: [string] = []
+state e_exts: [string] = []
+state e_cols: [string] = []
+state render_of: string = ""
+
+query ctxs = blood_code.context.context_list_full()
+    remote
+let rows = ctxs.?value.orValue([]).filter(c, find.trim() == "" || c.name.lowerAscii().contains(find.trim().lowerAscii()) || c.?description.orValue("").lowerAscii().contains(find.trim().lowerAscii()))
+let current = ctxs.?value.orValue([]).filter(c, string(c.?sid.orValue("0000")) == sel)
+let editing = sel != ""
+let next_dir = ([""] + open_dirs).filter(d, !(d in loaded) && !(d in failed) && !(d in failed_dirs)).first().orValue("~")
+# The estimate and the rendered text are reads (x-readonly): the estimate
+# follows the selection once it rests 200 ms, the render the context opened
+# in the Render dialog.
+query est = blood_code.context.context_estimate(input={selected_paths=e_paths, allowed_extensions=e_exts, collection_filters=e_cols})
+    when editing && size(e_paths) > 0
+    remote
+query rendered = blood_code.context.context_render(sid=render_of)
+    when render_of != ""
+    remote
+let tokens = est.?value.?token_count.orValue(0)
+let est_key = f_paths.join("|") + "#" + f_exts.join(",") + "#" + f_cols.join(",")
+fn kb(n: int) -> string = n >= 1048576 ? string(n / 1048576) + "." + string((n % 1048576) * 10 / 1048576) + " MB" : n >= 1024 ? string(n / 1024) + " KB" : string(n) + " B"
+fn ktok(n: int) -> string = n >= 1000 ? "~" + string(n / 1000) + "k tokens" : string(n) + " tokens"
+# The code folder as hero_code names it when it is missing.
+let root_path = failed[?""].orValue("").split("'").slice(1, 2).first().orValue("")
+let render_text = rendered.?value.?text.orValue("")
+let included = render_text.split("\n").filter(l, l.startsWith("## ") || l.startsWith("### ") || l.startsWith("# File: ") || l.startsWith("=== ")).map(l, l.replace("#", "").replace("=", "").replace("File:", "").trim())
+let missing = current.map(c, c.?selected_paths.orValue([])).first().orValue([]).filter(p, !included.exists(i, i.contains(p)))
+
+action read_dir(d: string) = call blood_code.file.dir_list(input={path=d, root={kind="code", name=""}, show_hidden=false})
+    remote
+    on ok
+        set kids = kids.filter(k, k.parent != d) + result.entries.map(e, {id=(d == "" ? e.name : d + "/" + e.name), label=e.name, parent=d, folder=(string(e.kind) == "dir")})
+        set loaded = loaded + [d]
+        set reading = ""
+    on err
+        set failed = {d: err.message}
+        set failed_code = err.code
+        set failed_dirs = failed_dirs + [d]
+        set reading = ""
+
+# Fill the form when the open context arrives.
+action fill() = local
+    do
+        set f_name = current.map(c, string(c.name)).first().orValue("")
+        set f_desc = current.map(c, c.?description.orValue("")).first().orValue("")
+        set f_exts = current.map(c, c.?allowed_extensions.orValue([])).first().orValue([])
+        set f_cols = current.map(c, c.?collection_filters.orValue([])).first().orValue([])
+        set f_paths = current.map(c, c.?selected_paths.orValue([])).first().orValue([])
+        set f_created = current.map(c, string(c.?created_at.orValue("0"))).first().orValue("")
+        set open_dirs = current.map(c, c.?selected_paths.orValue([])).first().orValue([]).map(p, p.split("/").first().orValue("")).distinct()
+        set touched = false
+        set form_of = sel
+
+action create = call blood_code.context.context_set(data={name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
+    remote
+    on ok
+        toast ok ("Saved " + f_name.trim())
+        set touched = false
+        set sel = result
+        set form_of = result
+        reload ctxs
+    on err: toast error ("context.context_set: " + err.message)
+
+action save = call blood_code.context.context_set(data={sid=current.map(c, c.?sid.orValue("0000")).first().orValue("0000"), name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
+    remote
+    on ok
+        toast ok ("Saved " + f_name.trim())
+        set touched = false
+        set sel = result
+        set form_of = result
+        reload ctxs
+    on err: toast error ("context.context_set: " + err.message)
+
+action remove = call blood_code.context.context_delete(sid=sel)
+    remote
+    on ok
+        toast ok ("Deleted " + f_name)
+        set deleting = false
+        set sel = ""
+        set form_of = ""
+        reload ctxs
+    on err
+        set deleting = false
+        toast error ("context.context_delete: " + err.message)
+
+# Open another context or a new one; unsaved changes ask first.
+action go_to(to: string) = local
+    do
+        if touched: set leaving = to
+        if !touched && to == "new": set f_name = ""
+        if !touched && to == "new": set f_desc = ""
+        if !touched && to == "new": set f_paths = []
+        if !touched && to == "new": set f_created = ""
+        if !touched && to == "new": set form_of = "new"
+        if !touched: set rendering = false
+        if !touched: set sel = to
+
+CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
+    # The work that waits: a folder to read, the form to fill, an estimate.
+    for d in [next_dir].filter(x, x != "~" && editing) key d max 1
+        Debounce d
+            on settle: if !read_dir.running: read_dir(d=d)
+    for x in [sel].filter(x, x != "" && x != "new" && form_of != x && current.size() > 0) key x max 1
+        Debounce x
+            on settle: fill()
+    for k in [est_key].filter(x, editing && size(f_paths) > 0 && x != done_key) key k max 1
+        Debounce k
+            on settle
+                set done_key = k
+                set e_paths = f_paths
+                set e_exts = f_exts
+                set e_cols = f_cols
+    PageHead "Contexts" sub=("Saved file selections for prompts · " + string(ctxs.?value.orValue([]).size()) + (ctxs.?value.orValue([]).size() == 1 ? " context" : " contexts"))
+        Button "New context" tone=(editing ? "neutral" : "primary")
+            on click: go_to(to="new")
+        # In the head, not under the file tree: there it was below the window's edge.
+        if editing
+            Button "Save" tone=primary disabled=(f_name.trim() == "" || save.running || create.running || (!touched && sel != "new"))
+                on click
+                    if sel == "new": create()
+                    if sel != "new": save()
+    Grid columns=3 gap=4
+        Column gap=2
+            TextInput value<=>find placeholder="Find a context"
+            match ctxs
+                loading
+                    Skeleton rows=4
+                err e
+                    LoadError of=ctxs method="blood_code.context.context_list_full" retry=true
+                        on retry: reload ctxs
+                ok all
+                    if all.size() == 0
+                        EmptyState "No contexts yet. A context is a set of files you give a model as one text: New context makes one."
+                        Button "New context"
+                            on click: go_to(to="new")
+                    else
+                        for c in rows key string(c.?sid.orValue("0000")) + c.name max 500
+                            El tag="button" class=(string(c.?sid.orValue("0000")) == sel ? "ni on" : "ni") label=c.name style="display:flex;flex-direction:column;align-items:flex-start;height:auto;padding:6px 10px"
+                                on click: go_to(to=string(c.?sid.orValue("0000")))
+                                El c.name tag="b"
+                                El (string(c.?selected_paths.orValue([]).size()) + (c.?selected_paths.orValue([]).size() == 1 ? " path" : " paths") + (c.?description.orValue("") != "" ? " · " + c.?description.orValue("") : "")) tag="span" class="mut" style="font-size:12px"
+                        if rows.size() == 0
+                            Text ("No context matches " + find) tone=mut
+        if !editing
+            El style="grid-column:span 2"
+                EmptyState "Pick a context on the left, or make a new one." icon="doc"
+        else
+            El style="grid-column:span 2;display:flex;flex-direction:column;gap:10px"
+                Grid columns=2 gap=3
+                    Field "Name" error=(touched && f_name.trim() == "" ? "A name is required" : "")
+                        TextInput value<=>f_name placeholder="navigator_specs"
+                            on input: set touched = true
+                    Field "Description"
+                        TextInput value<=>f_desc placeholder="What this selection is for"
+                            on input: set touched = true
+                    Field "Extensions"
+                        TagInput value<=>f_exts placeholder="+ add"
+                            on change: set touched = true
+                    Field "Collections"
+                        Segmented ["all", "books", "collections_md"] labels=["All", "Books", "Collections"] value=(size(f_cols) == 0 ? "all" : f_cols.first().orValue("all"))
+                            on change
+                                set f_cols = value == "all" ? [] : [value]
+                                set touched = true
+                # Raised over the list scrolled under it, so it keeps its taps (#29).
+                El style="display:flex;flex-direction:column;position:relative;z-index:2"
+                    Row gap=2 align=center
+                        Text "Files in the code folder" tone=mut size=12
+                        Spacer
+                        TextInput value<=>tree_q placeholder="Filter the repositories"
+                El style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"
+                    if "" in failed
+                        # The code folder is not there: the Hero did answer.
+                        if failed[?""].orValue("").contains("cannot resolve root")
+                            EmptyState "There is no code folder on this Hero yet" sub=(root_path != "" ? "Files are picked from " + root_path + ". It is made when the first repository is cloned." : "It is made when the first repository is cloned.") icon="files" action="Open Repositories"
+                                on action: go repos
+                        else
+                            LoadError error={message=failed[?""].orValue(""), code=failed_code} title="Could not read the code folder" method="blood_code.file.dir_list" retry=true
+                                on retry
+                                    set failed = {}
+                                    set failed_dirs = failed_dirs.filter(d, d != "")
+                    elif !("" in loaded)
+                        Skeleton rows=8
+                    if !("" in failed)
+                        Tree kids.filter(k, tree_q.trim() == "" || k.parent != "" || k.label.lowerAscii().contains(tree_q.trim().lowerAscii()) || f_paths.exists(p, p == k.id || p.startsWith(k.id + "/"))) lazy=true checks=true checked<=>f_paths expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed key="ctx-tree"
+                            on check: set touched = true
+                Row gap=3 align=center wrap=true
+                    if size(f_paths) == 0
+                        Text "Check files or folders to size the context." tone=mut
+                    else
+                        El ((est.loading ? "estimating… " : "") + string(est.?value.?file_count.orValue(0)) + " files · " + kb(est.?value.?byte_count.orValue(0)) + " · " + ktok(tokens)) tag="b" label="Estimate"
+                        Pill (tokens > 200000 ? "over 200k tokens" : tokens > 100000 ? "over 100k tokens" : "within budget") tone=(tokens > 200000 ? "danger" : tokens > 100000 ? "warning" : "success")
+                        ProgressBar (tokens > 200000 ? 100 : tokens / 2000)
+                        Text "of 200k" tone=faint size=12
+                Row gap=2 align=center
+                    Text (f_paths.size() > 0 ? "Stored: " + f_paths.join(", ") : "") tone=faint size=12
+                    Spacer
+                    if sel != "new"
+                        Button "Delete…" tone=danger
+                            on click: set deleting = true
+                        Button "Render and copy"
+                            on click
+                                set rendering = true
+                                set render_of = sel
+                                reload rendered
+    Confirm open=deleting title=("Delete the context " + f_name + "?") effect="The saved selection is removed; the files themselves stay. This cannot be undone." object=[["Context", f_name], ["Paths", string(f_paths.size())]] verb="Delete"
+        on confirm: remove()
+        on cancel: set deleting = false
+    Modal ("Render " + f_name) open=rendering width=760
+        on close
+            set rendering = false
+            set render_of = ""
+        if rendered.loading
+            Skeleton rows=8
+        elif rendered.?error.hasValue()
+            LoadError of=rendered title="The context could not be rendered" method="blood_code.context.context_render" retry=true
+                on retry: reload rendered
+        elif rendered.?value.hasValue()
+            Column gap=2
+                El (string(rendered.?value.?file_count.orValue(0)) + (rendered.?value.?file_count.orValue(0) == 1 ? " file · " : " files · ") + kb(rendered.?value.?byte_count.orValue(0))) tag="b" label="Rendered size"
+                if rendered.?value.?file_count.orValue(0) == 0 || missing.size() > 0
+                    Alert ("Not found or skipped: " + missing.join(", ")) tone=warning
+                Code (size(render_text) > 20000 ? render_text.substring(0, 20000) + "\n… (" + string(size(render_text) - 20000) + " more characters, copied whole)" : render_text)
+        slot actions
+            Download (f_name + ".md") text=render_text mime="text/markdown" label="Download .md"
+            Button "Close"
+                on click
+                    set rendering = false
+                    set render_of = ""
+            Button "Copy" tone=primary disabled=(render_text == "")
+                on click
+                    copy render_text
+                    toast ok ("Copied " + string(rendered.?value.?file_count.orValue(0)) + (rendered.?value.?file_count.orValue(0) == 1 ? " file, " : " files, ") + string(rendered.?value.?byte_count.orValue(0)) + " bytes")
+    Modal "Leave without saving?" open=(leaving != "")
+        on close: set leaving = ""
+        Text ("The changes to " + (f_name == "" ? "the new context" : f_name) + " are not saved.") tone=mut
+        slot actions
+            Button "Stay"
+                on click: set leaving = ""
+            Button "Discard" tone=danger
+                on click
+                    set touched = false
+                    set form_of = ""
+                    set sel = leaving
+                    set leaving = ""

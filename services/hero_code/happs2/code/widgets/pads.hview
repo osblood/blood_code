@@ -1,0 +1,111 @@
+# Pieces the two scratchpad screens share (CODE-EDIT-S02, CODE-EDIT-S03): the
+# live share links with Revoke, and the Share dialog that mints nothing until
+# it is confirmed (CODE-PAD-R23..R26).
+
+use blood_code.scratchpad
+
+# The live share links, of every pad or of one (`pad`). A token is a
+# credential: only its first and last characters show (UI-R09). Revoke asks
+# first and names the pad and the scope.
+component PadShares(shares: [blood_code/scratchpad/ScratchpadShare], of: {loading?: bool, error?: {message: string, code: int}} = {}, pad: string = "")
+    event changed()
+    event retry()
+    let rows = shares.filter(s, pad == "" || s.canonical_name == pad)
+    action revoke(token: string, name: string, scope: string) = call blood_code.scratchpad.share_revoke(token=token)
+        remote
+        confirm {title="Revoke the " + scope + " link of " + name + "?", effect="The link stops working at once for everyone who has it. A new link can be made, but not this one again.", object=[["Scratchpad", name], ["Token", token.substring(0, 4) + "…" + token.substring(size(token) - 4)]], verb="Revoke"}
+        on ok
+            toast ok ("Revoked the " + scope + " link of " + name)
+            emit changed()
+        on err: toast error err.message
+    Column gap=2
+        LoadError of=of method="blood_code.scratchpad.share_list" retry=true
+            on retry: emit retry()
+        if of.?loading.orValue(false) && size(rows) == 0
+            Skeleton rows=3
+        elif size(rows) == 0 && !of.?error.hasValue()
+            EmptyState "No live share links."
+        else
+            Table rows as s key=s.token search=false
+                Col "Scratchpad"
+                    Link s.canonical_name
+                        on click: go scratchpad(name=s.canonical_name)
+                Col "What" width="110px" by=string(s.scope)
+                    Pill string(s.scope)
+                Col "Paths"
+                    Text (string(s.scope) == "bundle" ? s.?paths.orValue([]).join(", ") : s.?path.orValue("") == "" ? "the whole pad" : s.?path.orValue("")) tone=mut
+                Col "Token" width="120px" sort=false
+                    Text (s.token.substring(0, 4) + "…" + s.token.substring(size(s.token) - 4)) mono=true tone=mut
+                Col "Public" width="80px" by=s.public
+                    Text (s.public ? "public" : "login") tone=mut
+                Col "Created" width="110px" by=s.created
+                    Ago s.created
+                Col "Expires" width="120px" by=s.?expires.orValue(0)
+                    if s.?expires.orValue(0) == 0
+                        Text "never" tone=warn
+                    else
+                        Time s.?expires.orValue(0)
+                Col "" width="90px" sort=false
+                    Button "Revoke…" size=sm tone=danger
+                        on click: revoke(token=s.token, name=s.canonical_name, scope=string(s.scope))
+
+# The Share dialog: what is shared, for how long, public or not. Nothing is
+# minted until Create link; the link then shows once, with Copy, and is
+# never shown again (only masked in the share list).
+component PadShareDialog(pad: string, title: string, has_site: bool = false, file: string = "", open: bool = false)
+    event close()
+    event made()
+    state scope: string = "explorer"
+    state paths: string = ""
+    state expires: string = "604800"
+    state public: bool = false
+    state link: string = ""
+    let node = ui.node == "" ? "local" : ui.node
+    let ttl = int(expires)
+    let list = paths.split(",").map(p, p.trim()).filter(p, p != "")
+    let target = scope == "file" ? (paths.trim() != "" ? paths.trim() : file) : scope == "site" ? "index.html" : ""
+    let ready = (scope != "file" || target != "") && (scope != "bundle" || size(list) > 0) && (scope != "site" || has_site)
+    action mint = call blood_code.scratchpad.share_create(input={canonical_name=pad, scope=(scope == "site" ? "site" : scope == "file" ? "file" : scope == "bundle" ? "bundle" : "explorer"), path=target, paths=(scope == "bundle" ? list : []), ttl_secs=ttl, public=public})
+        remote
+        on ok
+            set link = "/" + node + "/blood_code/s/share/" + result.token
+            emit made()
+        on err: toast error err.message
+    Modal ("Share " + title + "?") open=open width=560
+        on close
+            set link = ""
+            emit close()
+        Column gap=3
+            Text "A read-only link through hero_router; it can be revoked." tone=mut
+            if link == ""
+                Field "What"
+                    Segmented ["explorer", "site", "file", "bundle"] labels=["Explorer", "Site", "One file", "Bundle"] value<=>scope
+                if scope == "site" && !has_site
+                    Note "This pad has no index.html, so it cannot be shared as a site."
+                Field "Paths" hint=(scope == "bundle" ? "Paths in the pad, separated by commas" : scope == "file" ? "One path in the pad" : "")
+                    if scope == "explorer"
+                        Text "/ (the whole pad)" tone=mut
+                    elif scope == "site"
+                        Text "index.html" tone=mut
+                    else
+                        TextInput value<=>paths placeholder=(scope == "file" ? (file != "" ? file : "README.md") : "README.md, notes/a.md")
+                Field "Expires"
+                    Select ["3600", "86400", "604800", "2592000", "0"] labels=["in 1 hour", "in 1 day", "in 7 days", "in 30 days", "never"] value<=>expires
+                Switch "Public: anyone with the link, no login" value<=>public
+                Note "The link is shown once after creating; copy it then."
+            else
+                Alert "Copy the link now: it is not shown again. The Shares tab lists it masked, with Revoke." title="Link created" tone=success
+                Row gap=2 align=center
+                    Text link mono=true
+                    CopyButton link label="Copy link" what="the share link"
+        slot actions
+            if link == ""
+                Button "Cancel"
+                    on click: emit close()
+                Button "Create link" tone=primary disabled=(!ready || mint.running)
+                    on click: mint()
+            else
+                Button "Done" tone=primary
+                    on click
+                        set link = ""
+                        emit close()

@@ -1,0 +1,173 @@
+# Collections (CODE-KNOW-S03): the registry of every collection hero_code
+# found under the code root, its errors, its naming conflicts and the marked
+# groups of each type. The registry is bounded (about 500 rows, 143 KB):
+# collections.registered loads once and the Table finds, sorts and pages in
+# the app (UI-R04). Tab, type, find and errors-only are in the address
+# (CODE-DAV-R06..R13, R21..R25).
+view collections "Collections"
+
+import "widgets/frame"
+import "widgets/know"
+
+use blood_code.collections
+
+state tab: string = "registry" route
+state type: string = "" route
+state q: string = "" route
+state errors: bool = false route
+state group_type: string = "docs" route
+
+state asking: bool = false
+state scanned_at: int = 0
+
+query reg = blood_code.collections.registered()
+    remote
+query types = blood_code.collections.list_types(force=false)
+    remote
+query groups = blood_code.collections.list(input={collection_type=group_type, force=false})
+    remote
+    when tab == "groups" && group_type != ""
+query conflicts = blood_code.collections.conflicts()
+    remote
+
+let all = reg.?value.orValue([])
+# Small numbers for the table's empty block: a row copies every name its body
+# reads, so the body never names the whole registry.
+let n_all = all.size()
+let n_of_type = all.filter(c, string(c.type) == type).size()
+let word = q.trim().lowerAscii()
+# A row carries only what the table shows: the registry rows are large
+# (root, errors, times), and 500 of them in a Table outgrow the app's memory
+# in the Navigator.
+let rows = all.filter(c, (type == "" || string(c.type) == type) && (!errors || string(c.state) == "error") && (word == "" || c.name.lowerAscii().contains(word) || c.group.lowerAscii().contains(word) || c.?sid.orValue("0000").lowerAscii().startsWith(word))).map(c, {sid=c.?sid.orValue("0000"), name=c.name, type=string(c.type), group=c.group, path=c.path, state=string(c.state), pages=c.pages, files=c.files})
+let in_error = all.filter(c, string(c.state) == "error").size()
+let type_names = types.?value.?types.orValue([])
+let clash = conflicts.?value.orValue([])
+let kinds = ["duplicate_collection", "duplicate_entry", "unknown_type"]
+
+# Rescan, in a widget of its own: a row of the registry table gets a copy of
+# every name the view's actions read, and an action that read the registry
+# would copy all 500 rows into each row (more than the app's memory).
+component RescanButton(count: int)
+    event done(text: string)
+    action rescan = call blood_code.collections.scan(force=true)
+        remote
+        confirm {title="Rescan every collection under the code root?", effect="The list of collections is rewritten for everything that uses it: new collections are added, moved ones are updated, gone ones are removed.", object=[["Registry", string(count) + " collections"]], verb="Rescan", tone="primary"}
+        on ok: emit done(text=("Rescanned: " + string(result.?registry.?created.orValue(0)) + " created, " + string(result.?registry.?updated.orValue(0)) + " updated, " + string(result.?registry.?removed.orValue(0)) + " removed, " + string(result.?registry.?conflicts.orValue([]).size()) + " conflicts"))
+        on err: toast error err.message
+    Button (rescan.running ? "Rescanning…" : "Rescan…") disabled=rescan.running
+        on click: rescan()
+
+CodeFrame "collections" count=all.size()
+    PageHead "Collections" sub=(reg.?value.hasValue() ? string(all.size()) + " collections · " + string(in_error) + " in error · from collections.registered" : reg.?error.hasValue() ? "The registry could not be read" : "Reading the registry…")
+        RescanButton count=all.size()
+            on done
+                set scanned_at = 1
+                toast ok text
+                reload reg
+                reload types
+                reload conflicts
+    KnowTabs tabs=[{label="Registry " + string(all.size()), to="registry"}, {label="Conflicts " + string(clash.size()), to="conflicts"}, {label="Groups", to="groups"}] on=tab
+        on pick: set tab = to
+    if tab == "conflicts"
+        Column gap=3
+            LoadError of=conflicts method="blood_code.collections.conflicts" retry=true
+                on retry: reload conflicts
+            if conflicts.loading && !conflicts.?value.hasValue()
+                Skeleton rows=4
+            elif clash.size() == 0
+                EmptyState "No conflicts: the last scan found every (name, type) unique."
+            else
+                Text "A duplicate collection keeps the copy registered first; the other path is not registered until one is renamed. Each path opens in the editor." tone=mut
+                for k in kinds key k max 3
+                    Card (k.replace("_", " ") + " · " + string(clash.filter(x, string(x.kind) == k).size()))
+                        if clash.filter(x, string(x.kind) == k).size() == 0
+                            Text "None" tone=mut
+                        else
+                            Table clash.filter(x, string(x.kind) == k) as x key=(x.name + "/" + x.type + "/" + x.paths.join(",")) search=false
+                                Col "Name" width="200px" by=x.name
+                                    Column gap=0
+                                        El x.name tag="b"
+                                        Text x.type tone=mut size=12
+                                Col "Sid" width="80px" by=x.?sid.orValue("")
+                                    if x.?sid.orValue("") != ""
+                                        Link x.?sid.orValue("")
+                                            on click: go collection(sid=x.?sid.orValue(""))
+                                Col "What"
+                                    Column gap=1
+                                        Text x.message
+                                        for p in x.paths key p max 20
+                                            Link p
+                                                on click: go editor(open=p)
+    elif tab == "groups"
+        Column gap=3
+            Row gap=2 align=center
+                Text "Type" tone=mut
+                Select type_names value<=>group_type width="200px"
+            LoadError of=groups method="blood_code.collections.list" retry=true
+                on retry: reload groups
+            if groups.loading && !groups.?value.hasValue()
+                Skeleton rows=4
+            else
+                Table groups.?value.?collections.orValue([]) as g key=g.path placeholder="Find a group"
+                    Col "Name" by=g.name
+                        El g.name tag="b"
+                    Col "Path" by=g.path
+                        Text g.path mono=true tone=mut
+                    Col "Elements" width="90px" by=g.?elements_count.orValue(0) align=right
+                        Text string(g.?elements_count.orValue(0))
+                    empty
+                        EmptyState "No group of this type"
+    else
+        Column gap=3
+            Row gap=2 align=center wrap=true
+                TextInput value<=>q placeholder="Find a collection" label="Find a collection"
+                Select ([""] + type_names) labels=(["Type: all"] + type_names.map(t, "Type: " + t)) value<=>type width="180px"
+                Chip ("Errors only " + string(in_error)) on=errors
+                    on click: set errors = !errors
+                if q != "" || type != "" || errors
+                    Button "Clear filters" size=sm
+                        on click
+                            set q = ""
+                            set type = ""
+                            set errors = false
+            Text (string(rows.size()) + " shown of " + string(all.size())) tone=mut size=12
+            LoadError of=reg method="blood_code.collections.registered" retry=true
+                on retry: reload reg
+            if reg.loading && !reg.?value.hasValue()
+                Skeleton rows=8
+            elif !reg.?value.hasValue()
+                EmptyState "The registry could not be read: see the error above."
+            else
+                Table rows as c key=c.sid search=false
+                    on select: go collection(sid=key)
+                    Col "Name" by=c.name
+                        El c.name tag="b"
+                    Col "Type" width="100px" by=c.type
+                        Pill c.type
+                    Col "SID" width="80px" by=c.sid
+                        El tag="button" class="btn sm" label=("Copy the sid " + c.sid)
+                            on click
+                                copy c.sid
+                                toast ("Copied " + c.sid)
+                            Text c.sid mono=true
+                    Col "Group / path" by=c.path
+                        Column gap=0
+                            Text c.group.split("/").first().orValue(c.group)
+                            Text c.path.substring(size(c.group.split("/").first().orValue("")) + 1 > size(c.path) ? 0 : size(c.group.split("/").first().orValue("")) + 1) tone=mut size=12 mono=true
+                    Col "State" width="90px" by=c.state
+                        if c.state == "error"
+                            Pill "✗ error" tone=danger
+                        else
+                            Pill "✓ ok" tone=success
+                    Col "Pages" width="70px" by=c.pages align=right
+                        Text string(c.pages)
+                    Col "Files" width="70px" by=c.files align=right
+                        Text string(c.files)
+                    empty
+                        if n_all == 0
+                            EmptyState "No collections registered. Rescan walks the code root."
+                        elif type != "" && n_of_type == 0
+                            EmptyState "No collection of this type"
+                        else
+                            EmptyState "No collection matches"

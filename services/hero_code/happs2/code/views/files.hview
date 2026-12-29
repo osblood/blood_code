@@ -1,0 +1,21 @@
+# The original console's hidden `/files` route (CODE-DAV-R04): an old
+# bookmark lands on the one file roots page, the File roots tab of Service.
+view files "File roots"
+
+import "widgets/frame"
+import "widgets/ops"
+
+use hero_router.router
+
+state root: string = "" route
+
+query listeners = hero_router.router.router_status()
+
+let port = listeners.?value.?tcp_listeners.orValue([]).map(l, l.split(":").last().orValue("9988")).first().orValue("9988")
+
+CodeFrame "service" crumbs=[{label="Service", to="service"}, {label="File roots", to=""}]
+    PageHead "File roots" sub="What hero_code serves over WebDAV. This page is also the File roots tab of Service."
+        Button "Open in Service"
+            on click: go service(tab="roots", root=root)
+    FileRoots root=root origin=("http://127.0.0.1:" + port)
+        on open: set root = root

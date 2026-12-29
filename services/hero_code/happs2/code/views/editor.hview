@@ -1,0 +1,547 @@
+# The Editor (CODE-EDIT-S01): one root (a repository, a scratchpad or the
+# code root) as a tree whose folders are read when opened
+# (NEW-TreeLazyChecks), a file in the code editor (NEW-CodeIntel), and a
+# repository's source control beside it. The root, the file and the folder
+# are in the address (UI-R02); `open` is an absolute path under the code
+# root (the app's search), turned into repo and file.
+# The screen takes the whole window below the shell (`fill`): the panels
+# share its height, and the file's editor (TextEditor) fills its panel.
+view editor "Editor"
+
+import "widgets/frame"
+import "widgets/editor"
+import "widgets/repos"
+import "widgets/publish"
+
+use blood_code.file
+use blood_code.code
+use blood_code.dav
+use blood_code.scratchpad
+use blood_code.repo
+use blood_code.job
+use blood_code.publish
+
+state repo: string = "" route
+state pad: string = "" route
+state dir: string = "" route
+state file: string = "" route
+state open: string = "" route
+state hidden: bool = false route
+state line: int = -1 route
+state nav_off: bool = false keep
+state scm_off: bool = false keep
+
+# The tree: records read folder by folder, the open folders, the folder
+# being read and those that could not be.
+state kids: [{id: string, label: string, parent: string, folder: bool}] = []
+state loaded: [string] = []
+state open_dirs: [string] = []
+state seeded: bool = false
+state reading: string = ""
+state failed: {string: string} = {}
+# Every folder whose read failed, kept out of the next read until a retry:
+# `failed` holds only the last one's error.
+state failed_dirs: [string] = []
+# The file being edited: its text as typed, and the file it belongs to.
+state draft: string = ""
+state draft_of: string = ""
+state version: int = 0
+state asking_leave: string = ""
+# The find field, the selected tree entry, and the dialogs of the tree.
+state q: string = ""
+state pick_q: string = ""
+state picked: string = ""
+state dialog: string = ""
+state name: string = ""
+state deleting: string = ""
+# The text of the last search inside the files (Enter on ?text).
+state grep_for: string = ""
+# The doc generator (CODE-IDE-R28): the folder asked for, its format and
+# output scratchpad, the scratchpad made for it and the job that builds it.
+state gen_dir: string = "~"
+state gen_fmt: string = "pdf"
+state gen_name: string = ""
+state gen_pad: string = ""
+state gen_job: string = ""
+state pub_open: bool = false
+
+query croot = blood_code.code.coderoot_get()
+    remote
+query repos = blood_code.dav.list(input={category="repos", force=false})
+    remote
+query pads = blood_code.scratchpad.list()
+    remote
+
+let has_root = repo != "" || pad != ""
+fn root_of(pad: string, repo: string) -> blood_code/file/FileRoot = pad != "" ? {kind="scratchpad", name=pad} : {kind="repo", name=repo}
+let root = root_of(pad, repo)
+let root_label = pad != "" ? "scratchpad " + pad : repo
+let coderoot = croot.?value.orValue("")
+let repo_path = repo != "" && coderoot != "" ? coderoot + "/" + repo : ""
+let abs = repo_path != "" && file != "" ? repo_path + "/" + file : ""
+fn parent_of(p: string) -> string = p.lastIndexOf("/") > 0 ? p.substring(0, p.lastIndexOf("/")) : ""
+fn ancestors(p: string) -> [string] = p == "" ? [] : lists.range(size(p.split("/"))).map(i, p.split("/").slice(0, i + 1).join("/"))
+# What the address asks to see: the folder, or the file's folder, opened.
+let target = dir != "" ? dir : parent_of(file)
+let items = kids
+let next_dir = ([""] + open_dirs).filter(d, !(d in loaded) && !(d in failed) && !(d in failed_dirs)).first().orValue("~")
+let entries_count = kids.size()
+let word = q.trim()
+let grep = word.startsWith("?")
+let needle = grep ? word.substring(1).trim() : word
+let is_binary = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".tgz", ".gz", ".tar", ".wasm", ".so", ".dylib", ".a", ".rlib", ".exe", ".bin", ".mp4", ".mov", ".mp3", ".wav", ".ttf", ".otf", ".woff", ".woff2", ".lock.bin", ".db", ".sqlite"].exists(x, file.lowerAscii().endsWith(x))
+let is_image = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"].exists(x, file.lowerAscii().endsWith(x))
+
+query stat = blood_code.file.file_stat(input={path=file, root=root})
+    when has_root && file != ""
+    remote
+let big = stat.?value.?size.orValue(0) > 2000000
+query content = blood_code.file.file_read(input={path=file, root=root})
+    when has_root && file != "" && stat.?value.?exists.orValue(false) && !stat.?value.?is_dir.orValue(false) && !is_binary && !big
+    remote
+let original = content.?value.?content.orValue("")
+let dirty = draft_of == file && file != "" && draft != original
+query found = blood_code.file.file_find(input={path="", root=root, patterns=["*" + needle + "*"], recursive=true, max_depth=12, ignore=[], skip_default_ignore=false})
+    when has_root && !grep && size(needle) >= 2
+    remote
+query delcount = blood_code.file.file_find(input={path=deleting, root=root, patterns=["*"], recursive=true, max_depth=30, ignore=[], skip_default_ignore=true})
+    when deleting != ""
+    remote
+let base = croot.?value.hasValue() && content.?value.hasValue() ? content.?value.?path.orValue("").replace("/" + file, "") : ""
+fn rel_of(p: string, b: string) -> string = b != "" && p.startsWith(b + "/") ? p.substring(size(b) + 1) : p
+let found_rows = found.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").map(e, {path=e.path, name=e.name})
+let picked_is_dir = picked == "" || kids.exists(k, k.id == picked && k.folder)
+let here = picked_is_dir ? picked : parent_of(picked)
+
+# Search the text of the files (CODE-EDIT-R02): a read (x-readonly), asked
+# for when the person presses Enter, for the text as it was then.
+query hits = blood_code.file.file_grep(input={path="", root=root, pattern=grep_for, patterns=[], recursive=true, max_depth=12, ignore=[], skip_default_ignore=false, case_sensitive=false, context_lines=0, max_file_size=1000000, max_matches=50, regex=false})
+    when grep_for != "" && has_root
+    remote
+let hit_rows = hits.?value.?matches.orValue([]).filter(h, grep_for == needle)
+
+# Read one folder of the root and put its entries in the tree.
+action read_dir(d: string) = call blood_code.file.dir_list(input={path=d, root=root, show_hidden=hidden})
+    remote
+    on ok
+        set kids = kids.filter(k, k.parent != d) + result.entries.map(e, {id=(d == "" ? e.name : d + "/" + e.name), label=e.name, parent=d, folder=(string(e.kind) == "dir")})
+        set loaded = loaded + [d]
+        set reading = ""
+    on err
+        set failed = {d: err.message}
+        set failed_dirs = failed_dirs + [d]
+        set reading = ""
+
+# An absolute path under the code root (the app's search) opened: its
+# repository, file and folders.
+action resolve_open() = local
+    do
+        set repo = open.substring(size(coderoot) + 1).split("/").first().orValue("")
+        set file = open.substring(size(coderoot) + 1).split("/").slice(1, size(open.substring(size(coderoot) + 1).split("/"))).join("/")
+        set open_dirs = ancestors(parent_of(open.substring(size(coderoot) + 1).split("/").slice(1, size(open.substring(size(coderoot) + 1).split("/"))).join("/")))
+        set open = ""
+
+action reset_tree() = local
+    do
+        set kids = []
+        set loaded = []
+        set failed = {}
+        set failed_dirs = []
+        set reading = ""
+        set picked = ""
+
+action new_entry(kind: string) = call blood_code.file.dir_create(input={path=(here == "" ? name.trim() : here + "/" + name.trim()), root=root})
+    remote
+    on ok
+        set dialog = ""
+        toast ok ("Created folder " + name.trim())
+        set loaded = loaded.filter(l, l != here)
+        set open_dirs = here == "" ? open_dirs : (here in open_dirs ? open_dirs : open_dirs + [here])
+    on err: toast error ("file.dir_create: " + err.message)
+
+action new_file() = call blood_code.file.file_write(input={path=(here == "" ? name.trim() : here + "/" + name.trim()), content="", root=root})
+    remote
+    on ok
+        set dialog = ""
+        toast ok ("Created " + name.trim())
+        set loaded = loaded.filter(l, l != here)
+        set open_dirs = here == "" ? open_dirs : (here in open_dirs ? open_dirs : open_dirs + [here])
+        set file = (here == "" ? name.trim() : here + "/" + name.trim())
+    on err: toast error ("file.file_write: " + err.message)
+
+action rename_entry() = call blood_code.file.file_rename(input={src=picked, dst=(parent_of(picked) == "" ? name.trim() : parent_of(picked) + "/" + name.trim()), overwrite=false, root=root})
+    remote
+    on ok
+        set dialog = ""
+        toast ok ("Renamed to " + name.trim())
+        set loaded = loaded.filter(l, l != parent_of(picked))
+        set kids = kids.filter(k, k.id != picked && !k.id.startsWith(picked + "/"))
+        set picked = (parent_of(picked) == "" ? name.trim() : parent_of(picked) + "/" + name.trim())
+    on err: toast error ("file.file_rename: " + err.message)
+
+action move_entry() = call blood_code.file.file_move(input={src=picked, dst=(name.trim() == "" || name.trim() == "/" ? picked.split("/").last().orValue("") : (name.trim().startsWith("/") ? name.trim().substring(1) : name.trim()) + "/" + picked.split("/").last().orValue("")), overwrite=false, root=root})
+    remote
+    on ok
+        set dialog = ""
+        toast ok ("Moved " + picked.split("/").last().orValue("") + " to " + (name.trim() == "" ? "the top" : name.trim()))
+        set kids = kids.filter(k, k.id != picked && !k.id.startsWith(picked + "/"))
+        set loaded = loaded.filter(l, l != parent_of(picked) && l != (name.trim().startsWith("/") ? name.trim().substring(1) : name.trim()) && l != "")
+        set picked = ""
+    on err: toast error ("file.file_move: " + err.message)
+
+action delete_entry() = call blood_code.file.file_delete(input={path=deleting, root=root})
+    remote
+    on ok
+        toast ok ("Deleted " + deleting)
+        set kids = kids.filter(k, k.id != deleting && !k.id.startsWith(deleting + "/"))
+        set file = file == deleting || file.startsWith(deleting + "/") ? "" : file
+        set picked = ""
+        set deleting = ""
+    on err
+        set deleting = ""
+        toast error ("file.file_delete: " + err.message)
+
+action archive() = call blood_code.file.dir_archive(input={path=here, root=root, format="tgz", scratchpad=pad})
+    remote
+    on ok: toast ok ("Packed " + result.filename + " (" + string(result.size) + " bytes) into scratchpad " + result.scratchpad) action "Download": browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/scratchpads/" + result.scratchpad + "/" + result.filename)
+    on err: toast error ("file.dir_archive: " + err.message)
+
+action save_draft(then: string) = call blood_code.file.file_write(input={path=file, content=draft, root=root})
+    remote
+    on ok
+        toast ok ("Saved " + file)
+        set draft_of = ""
+        set file = then
+        set asking_leave = ""
+        reload content
+    on err: toast error ("file.file_write: " + err.message)
+
+# The doc generator: a scratchpad for the output (scratchpad.resolve, a
+# fresh one), then `hdocs build` as a job in the folder
+# (job.submit), followed in the output panel below the editor.
+query gen_src = blood_code.file.file_stat(input={path=gen_dir, root=root})
+    when gen_dir != "~" && has_root
+    remote
+fn sq(p: string) -> string = "'" + p.replace("'", "'\\''") + "'"
+fn gen_script(src: string, dst: string, fmt: string) -> string = "set -e\nexport PATH=\"$HOME/hero/bin:$PATH\"\nhdocs build " + sq(src) + " -o " + sq(dst) + " -f " + fmt
+action gen_run(dst: string) = call blood_code.job.submit(input={engine="bash", inline_source=gen_script(gen_src.?value.?path.orValue(""), dst, gen_fmt), working_dir=gen_src.?value.?path.orValue(""), timeout_ms=300000, notify=true})
+    remote
+    on ok
+        set gen_job = result
+        set gen_dir = "~"
+    on err: toast error ("The doc generator did not start (job.submit): " + err.message)
+action gen_out = call blood_code.scratchpad.resolve(input={display_name=gen_name.trim(), reuse=false})
+    remote
+    on ok
+        set gen_pad = result.canonical_name
+        gen_run(dst=result.path)
+    on err: toast error ("No scratchpad for the output (scratchpad.resolve): " + err.message)
+
+action web() = call blood_code.repo.web_url(input={repo=repo, path=picked})
+    remote
+    on ok: browse result
+    on err: toast error ("repo.web_url: " + err.message)
+
+# The roots that match what was typed in the picker: repositories, sorted,
+# then scratchpads (CODE-IDE-R04, CODE-DAV-R26).
+let typed_root = pick_q.trim().lowerAscii()
+let choices = repos.?value.?resources.orValue([]).map(r, r.name).filter(n, n.lowerAscii().contains(typed_root)).sort().map(n, {key="repo:" + n, label=n, sub="repository"}) + pads.?value.orValue([]).filter(p, p.canonical_name.lowerAscii().contains(typed_root)).map(p, {key="pad:" + p.canonical_name, label=p.canonical_name, sub="scratchpad"})
+
+# Open a root from the picker; not while a file has unsaved changes.
+action choose(key: string) = local
+    do
+        if dirty: toast error "Save or discard the open file first"
+        if !dirty: reset_tree()
+        if !dirty && key.startsWith("repo:"): set repo = key.substring(5)
+        if !dirty && key.startsWith("repo:"): set pad = ""
+        if !dirty && key.startsWith("pad:"): set pad = key.substring(4)
+        if !dirty && key.startsWith("pad:"): set repo = ""
+        if !dirty: set file = ""
+        if !dirty: set dir = ""
+        if !dirty: set open_dirs = []
+        if !dirty: set pick_q = ""
+
+# Open another file; with unsaved changes, ask first (CODE-IDE-R08).
+action pick_file(to: string) = local
+    do
+        if dirty: set asking_leave = to
+        if !dirty: set file = to
+        if !dirty: set line = -1
+
+CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle=true
+    # The work that waits, one piece at a time: the folders the address
+    # opens, an address from the search, the next folder to read.
+    for x in [target].filter(t, !seeded && t != "") key x max 1
+        Debounce x
+            on settle
+                set open_dirs = ancestors(target)
+                set seeded = true
+    for o in [open].filter(x, x != "" && coderoot != "" && x.startsWith(coderoot + "/")) key o max 1
+        Debounce o
+            on settle: resolve_open()
+    for d in [next_dir].filter(x, x != "~" && has_root) key d max 1
+        Debounce d
+            on settle
+                if !read_dir.running: set reading = d
+                if !read_dir.running: read_dir(d=d)
+    # Compact single-line editor toolbar: navigation toggle, root switcher,
+    # current path, and repository actions (Publish, Changes, Terminal, Forge, SCM).
+    El style="display:flex;align-items:center;gap:8px;min-height:36px;padding-bottom:6px;border-bottom:1px solid var(--line)"
+        if nav_off
+            El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation" style="flex:none"
+                on click: set nav_off = false
+                Icon "sidebar"
+        El style="display:flex;flex-direction:column;width:240px;flex:none"
+            Popup menu=true fit=true width=300 scroll=320
+                # Raised over the list scrolled under it, so it keeps its taps (#29).
+                El style="display:flex;flex-direction:column;position:relative;z-index:2"
+                    TextInput value<=>pick_q placeholder=(has_root ? root_label : "Pick repository or scratchpad…") keep=true
+                        on enter
+                            if choices.size() > 0
+                                choose(key=choices.first().orValue({key="", label="", sub=""}).key)
+                                close
+                popup
+                    El style="display:flex;flex-direction:column;padding:4px" label="Roots"
+                        LoadError of=repos method="blood_code.dav.list" title="The repositories could not be listed" retry=true
+                            on retry: reload repos
+                        if !repos.loading && !repos.?error.hasValue() && repos.?value.?resources.orValue([]).size() + pads.?value.orValue([]).size() == 0
+                            Text "No repositories" tone=mut size=12
+                        for c in choices key c.key max 40
+                            El tag="button" class="hcu-mi" label=c.label
+                                on click
+                                    choose(key=c.key)
+                                    close
+                                El c.label tag="b" style="font-weight:500;flex:1"
+                                El c.sub tag="span" style="font-size:12px;color:var(--mut)"
+                        Text (string(choices.size()) + " of " + string(repos.?value.?resources.orValue([]).size() + pads.?value.orValue([]).size()) + " match · Enter opens the first") tone=faint size=12
+        El style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--mut)"
+            if has_root && (file != "" || dir != "")
+                Text (file != "" ? file : dir) tone=mut size=13 mono=true
+        if repo != ""
+            Row gap=1 align=center
+                Button "Publish…" icon="compass" size=sm
+                    on click: set pub_open = true
+                Button "Changes" size=sm
+                    on click: go changes(repo=repo)
+                Button "Terminal ↗" size=sm
+                    on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/hero_proc/ui/terminal?cwd=" + repo_path)
+                Button "Forge" size=sm
+                    on click: web()
+                El tag="button" class="ib hbtn" style=(scm_off ? "" : "background:var(--on);color:var(--on-ink)") label=(scm_off ? "Show source control" : "Minimize source control") title=(scm_off ? "Show source control" : "Minimize source control")
+                    on click: set scm_off = !scm_off
+                    Icon "panel"
+    if !has_root
+        LoadError of=repos method="blood_code.dav.list" title="The repositories could not be listed" retry=true
+            on retry: reload repos
+        EmptyState "Open a repository or a scratchpad from the picker above; the tree and the file show here." icon="doc"
+    else
+        Split
+            Panel "" width=270
+                Column gap=2
+                    Row gap=1 align=center
+                        El "FILES" tag="b" style="font-size:11px;letter-spacing:0.05em;color:var(--mut);flex:1;min-width:0"
+                        Button "+ File" size=sm
+                            on click
+                                set name = ""
+                                set dialog = "file"
+                        Button "+ Folder" size=sm
+                            on click
+                                set name = ""
+                                set dialog = "folder"
+                        MenuButton label="⋯" size=sm
+                            slot menu
+                                if repo != ""
+                                    MenuItem "Publish to Aggregator…" icon="compass"
+                                        on click: set pub_open = true
+                                MenuItem "Doc generator…"
+                                    on click
+                                        set gen_name = "docs_" + (here == "" ? root_label.split(" ").last().orValue("root") : here.split("/").last().orValue(here))
+                                        set gen_dir = here
+                                MenuItem "Download folder (.tgz)"
+                                    on click: archive()
+                                MenuSeparator
+                                MenuItem "Rename" disabled=(picked == "")
+                                    on click
+                                        set name = picked.split("/").last().orValue("")
+                                        set dialog = "rename"
+                                MenuItem "Move to a folder" disabled=(picked == "")
+                                    on click
+                                        set name = ""
+                                        set dialog = "move"
+                                MenuItem "Copy path" disabled=(picked == "")
+                                    on click: copy (pad != "" ? picked : repo + "/" + picked)
+                                MenuSeparator
+                                MenuItem (hidden ? "Hide hidden files" : "Show hidden files")
+                                    on click
+                                        set hidden = !hidden
+                                        reset_tree()
+                                MenuSeparator
+                                MenuItem "Delete…" tone=danger disabled=(picked == "")
+                                    on click: set deleting = picked
+                    TextInput value<=>q keep=true placeholder="Filter files (?text to grep)"
+                        on enter
+                            if grep && size(needle) >= 2: set grep_for = needle
+                            if grep && size(needle) >= 2: reload hits
+                            if !grep && found_rows.size() > 0: pick_file(to=rel_of(found_rows.first().orValue({path="", name=""}).path, base == "" ? coderoot + "/" + repo : base))
+                            if !grep && found_rows.size() > 0: set q = ""
+                    if size(needle) >= 2
+                        if grep
+                            LoadError of=hits title="The search failed" method="blood_code.file.file_grep"
+                            Text (hits.loading ? "Searching…" : hits.?value.hasValue() && grep_for == needle ? string(hit_rows.size()) + (hit_rows.size() == 1 ? " hit" : " hits") : "Press Enter to search the text") tone=mut size=12
+                            for h in hit_rows key h.path + ":" + string(h.line_number) max 50
+                                Link (h.?rel_path.orValue(h.path) + ":" + string(h.line_number) + "  " + h.line.trim())
+                                    on click
+                                        pick_file(to=h.?rel_path.orValue(h.path))
+                                        set line = h.line_number
+                                        set q = ""
+                        else
+                            LoadError of=found method="blood_code.file.file_find"
+                            Text (found.loading ? "Finding…" : string(found_rows.size()) + (found_rows.size() == 1 ? " file" : " files")) tone=mut size=12
+                            for f in found_rows key f.path max 50
+                                Link rel_of(f.path, base == "" ? coderoot + "/" + repo : base)
+                                    on click
+                                        pick_file(to=rel_of(f.path, base == "" ? coderoot + "/" + repo : base))
+                                        set q = ""
+                    if !("" in loaded) && reading == "" && failed.size() == 0
+                        Skeleton rows=8
+                    if "" in failed
+                        LoadError text=failed[?""].orValue("") method="blood_code.file.dir_list" retry=true
+                            on retry
+                                set failed = {}
+                                set failed_dirs = []
+                    elif "" in loaded && kids.filter(k, k.parent == "").size() == 0
+                        EmptyState ("Nothing in " + root_label)
+                    Tree items lazy=true expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed selected=(file != "" ? file : dir) key="editor-tree"
+                        on select
+                            set picked = key
+                            if kids.exists(k, k.id == key && !k.folder): pick_file(to=key)
+                            if kids.exists(k, k.id == key && k.folder): set dir = key
+                        menu n
+                            if !n.folder
+                                MenuItem "Open" icon="doc"
+                                    on click
+                                        set picked = n.id
+                                        pick_file(to=n.id)
+                            else
+                                MenuItem "New file…" icon="plus"
+                                    on click
+                                        set picked = n.id
+                                        set dir = n.id
+                                        set name = ""
+                                        set dialog = "file"
+                                MenuItem "New folder…" icon="files"
+                                    on click
+                                        set picked = n.id
+                                        set dir = n.id
+                                        set name = ""
+                                        set dialog = "folder"
+                            MenuSeparator
+                            MenuItem "Rename" icon="edit"
+                                on click
+                                    set picked = n.id
+                                    set name = n.label
+                                    set dialog = "rename"
+                            MenuItem "Move to a folder" icon="arrow-right"
+                                on click
+                                    set picked = n.id
+                                    set name = ""
+                                    set dialog = "move"
+                            MenuItem "Copy path" icon="copy"
+                                on click: copy (pad != "" ? n.id : repo + "/" + n.id)
+                            MenuSeparator
+                            MenuItem "Delete…" icon="trash" tone=danger
+                                on click: set deleting = n.id
+            Panel "" fill=true
+                if file == ""
+                    EmptyState "Open a file from the tree" icon="doc"
+                elif stat.loading && !stat.?value.hasValue()
+                    Skeleton rows=10
+                elif stat.?error.hasValue()
+                    LoadError of=stat method="blood_code.file.file_stat" retry=true
+                        on retry: reload stat
+                elif !stat.?value.?exists.orValue(false)
+                    EmptyState ("No file " + file + " in " + root_label)
+                elif is_image
+                    Column gap=2
+                        Text (file + " · " + string(stat.?value.?size.orValue(0)) + " bytes") tone=mut
+                        Image ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/webdav/" + (pad != "" ? "scratchpads/" + pad : "repos/" + repo) + "/" + file)
+                elif is_binary || big
+                    Column gap=2
+                        Alert ("This file is " + (is_binary ? "binary" : "too large to edit") + " (" + string(stat.?value.?size.orValue(0)) + " bytes): it is not loaded into the editor.") tone=info
+                        Button "Open raw"
+                            on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/webdav/" + (pad != "" ? "scratchpads/" + pad : "repos/" + repo) + "/" + file)
+                elif content.loading && !content.?value.hasValue()
+                    Skeleton rows=10
+                elif content.?error.hasValue()
+                    LoadError of=content method="blood_code.file.file_read" retry=true
+                        on retry: reload content
+                else
+                    for v in [file + "#" + string(version)] key v max 1
+                        SourceEditor file original=original text=original root=root abs=abs repo=repo_path goto=line
+                            on edited
+                                set draft = text
+                                set draft_of = file
+                            on saved
+                                set draft_of = ""
+                                reload content
+            if repo != "" && !scm_off
+                Panel "Source control" width=280
+                    SourceControl repo path=repo_path closable=true
+                        on open: pick_file(to=file)
+                        on close: set scm_off = true
+        if gen_job != ""
+            JobFollow gen_job what=("Doc generator → scratchpad " + gen_pad)
+                on close: set gen_job = ""
+            Row gap=2 align=center wrap=true
+                Text ("The result goes to the scratchpad " + gen_pad + ".") tone=mut size=12
+                Button "Open the result in the editor" size=sm
+                    on click: go editor(pad=gen_pad)
+                Button "Browse the result ↗" size=sm
+                    on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/scratchpads/" + gen_pad + "/")
+    Modal ("Build " + (gen_dir == "" ? root_label : gen_dir) + " with the doc generator") open=(gen_dir != "~") width=560
+        on close: set gen_dir = "~"
+        Column gap=3
+            Text "hdocs builds the Markdown of this folder into a new scratchpad. The folder is not changed, except that a booklet.toml with default settings is written into it when it has none." tone=mut
+            KeyValue [["Folder", gen_src.?value.?path.orValue("…")], ["Root", root_label]]
+            Field "Format"
+                Segmented ["pdf", "ebook", "html", "docx"] labels=["PDF", "eBook", "HTML", "Word"] value<=>gen_fmt
+            Field "Output scratchpad" hint="A fresh scratchpad: a _2 is added when the name is taken"
+                TextInput value<=>gen_name placeholder="docs_out"
+            LoadError of=gen_src title="The folder could not be found" method="blood_code.file.file_stat"
+        slot actions
+            Button "Cancel"
+                on click: set gen_dir = "~"
+            Button "Build" tone=primary disabled=(gen_name.trim() == "" || !gen_src.?value.?is_dir.orValue(false) || gen_out.running || gen_run.running)
+                on click: gen_out()
+    Modal (dialog == "folder" ? "New folder in " + (here == "" ? root_label : here) : dialog == "file" ? "New file in " + (here == "" ? root_label : here) : dialog == "rename" ? "Rename " + picked : "Move " + picked) open=(dialog != "")
+        on close: set dialog = ""
+        Field (dialog == "move" ? "Into the folder (empty: the top of " + root_label + ")" : "Name")
+            TextInput value<=>name placeholder=(dialog == "move" ? "docs/archive" : dialog == "folder" ? "new_folder" : "notes.md")
+        slot actions
+            Button "Cancel"
+                on click: set dialog = ""
+            Button (dialog == "folder" ? "Create folder" : dialog == "file" ? "Create file" : dialog == "rename" ? "Rename" : "Move") tone=primary disabled=(dialog != "move" && name.trim() == "")
+                on click
+                    if dialog == "folder": new_entry(kind="dir")
+                    if dialog == "file": new_file()
+                    if dialog == "rename": rename_entry()
+                    if dialog == "move": move_entry()
+    Confirm open=(deleting != "") title=("Delete " + deleting + "?") effect=(kids.exists(k, k.id == deleting && k.folder) ? "The folder and the " + string(delcount.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").size()) + (delcount.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").size() == 1 ? " file" : " files") + " it holds are removed from " + root_label + ". This cannot be undone." : "The file is removed from " + root_label + ". This cannot be undone.") object=[["Path", deleting], ["Root", root_label]] verb="Delete"
+        on confirm: delete_entry()
+        on cancel: set deleting = ""
+    Modal ("Leave " + file + " without saving?") open=(asking_leave != "")
+        on close: set asking_leave = ""
+        Text "The changes in the editor are not saved." tone=mut
+        slot actions
+            Button "Stay"
+                on click: set asking_leave = ""
+            Button "Discard" tone=danger
+                on click
+                    set draft_of = ""
+                    set version = version + 1
+                    set file = asking_leave
+                    set asking_leave = ""
+            Button "Save" tone=primary
+                on click: save_draft(then=asking_leave)
+    PublishModal open=pub_open repo=repo rel_path=here branch="trunk"
+        on close: set pub_open = false

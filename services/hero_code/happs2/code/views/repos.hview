@@ -1,0 +1,481 @@
+# Repositories (CODE-REPO-S01): every local clone under the code root on one
+# list, with its sync and CI state, filters that are part of the address, and
+# actions on a selection. `code.list` is bounded (≈170 rows, 44 KB): it is
+# loaded once and found, filtered, sorted and paged here, 50 rows a page
+# (UI-R04). The CI state is looked up only for the rows on the page, 8 at a
+# time (CODE-FORGE-R17); Broken only looks up every row, 8 at a time, and
+# says how far it is. `place=forge` is the other list: every repository the
+# Hero's Forge account (its FORGE_TOKEN) can see, cloned here or not.
+view repos "Repositories"
+
+import "widgets/frame"
+import "widgets/code"
+import "widgets/repos"
+
+use blood_code.code
+use blood_code.job
+use blood_code.repo
+
+state place: string = "here" route
+state in_org: string = "" route
+state only: string = "all" route
+state q: string = "" route
+state show: string = "visible" route
+state changed: bool = false route
+state broken: bool = false route
+state tag: string = "" route
+state sort: string = "" route
+state page: int = 0 route
+
+state sel: [string] = []
+state adding: bool = false
+state pattern: string = ""
+state org: string = ""
+state add_mode: string = "search"
+state add_branch: string = ""
+state push_msg: string = ""
+state new_tag: string = ""
+state scanned_at: int = 0
+# A hide, unhide or tag changed what code.list says: the server patches its
+# cache, so the list is read again, once, when the calls are done.
+state stale: bool = false
+state seen: [{name: string, state: string, short: string, message: string, author: string, at: int, url: string, error: string}] = []
+# The last bulk run started here, followed below the list (CODE-FORGE-R35).
+state run_op: string = ""
+state run_id: string = ""
+state run_jobs: [string] = []
+state run_skipped: [string] = []
+state run_error: string = ""
+
+query repos = blood_code.code.list(input={force=false})
+    remote
+query root = blood_code.code.coderoot_get()
+    remote
+# A bare word is a substring, `*` a glob (code.search).
+query found = blood_code.code.search(pattern=pattern.trim())
+    remote
+    when adding && add_mode == "search" && pattern.trim().size() >= 2
+    debounce 300ms
+query remote_rows = blood_code.code.remote_list(input={org=org.trim(), force=false})
+    remote
+    when adding && add_mode == "org" && org.trim().size() >= 2
+    debounce 300ms
+
+# No org: every repository the account sees (≈900 rows, 160 KB), from
+# hero_code's cache; read only while that list is shown.
+query forge = blood_code.code.remote_list(input={force=false})
+    remote
+    when place == "forge"
+query account = blood_code.repo.user()
+    remote
+    when place == "forge"
+
+action refresh_forge = call blood_code.code.remote_list(input={force=true})
+    remote
+    on ok: reload forge
+    on err: toast error ("The forge could not be read again (code.remote_list): " + err.message)
+
+action rescan = call blood_code.code.list(input={force=true})
+    remote
+    on ok
+        set scanned_at = int(ui.now)
+        set stale = false
+        set seen = []
+        reload repos
+    on err: toast error ("Rescan failed (code.list): " + err.message)
+
+action clone(name: string) = call blood_code.code.add(input={url_or_name=name, branch=add_branch.trim()})
+    remote
+    on ok
+        toast ok ("Cloned " + name + " into " + result.path) action "Open it": go repo(name=name.split("/").last().orValue(name))
+        reload repos
+        reload found
+        reload remote_rows
+        reload forge
+    on err: toast error ("Clone of " + name + " failed: " + err.message)
+
+# Many repositories at once: pull, build and check go out as one `code.bulk`
+# run, followed below (CODE-FORGE-R35); push takes the one message; hide,
+# unhide and tags are one call per repository.
+action bulk(op: CodeBulkOp, targets: [string]) = call blood_code.code.bulk(input={op=op, targets=targets})
+    remote
+    on ok
+        set run_op = op
+        set run_id = result.run
+        set run_jobs = result.job_ids
+        set run_skipped = result.skipped
+        set run_error = ""
+    on err
+        set run_op = op
+        set run_id = ""
+        set run_jobs = []
+        set run_skipped = []
+        set run_error = err.message
+action push_one(path: string) = call blood_code.code.push(input={path=path, message=push_msg})
+    remote
+    on ok: set run_jobs = run_jobs + [result.job_id]
+    on err: toast error err.message
+action hide_one(path: string) = call blood_code.code.hide(path=path)
+    remote
+    on ok: reload repos
+    on err: toast error err.message
+action unhide_one(path: string) = call blood_code.code.unhide(path=path)
+    remote
+    on ok: reload repos
+    on err: toast error err.message
+action hide_many(paths: [string]) = call blood_code.code.hide(path=paths.first().orValue(""))
+    remote
+    on ok
+        if paths.size() > 1: hide_many(paths=paths.slice(1, paths.size()))
+        if paths.size() <= 1: reload repos
+    on err: toast error err.message
+action unhide_many(paths: [string]) = call blood_code.code.unhide(path=paths.first().orValue(""))
+    remote
+    on ok
+        if paths.size() > 1: unhide_many(paths=paths.slice(1, paths.size()))
+        if paths.size() <= 1: reload repos
+    on err: toast error err.message
+action add_tag_many(items: [{path: string, tags: [string]}]) = call blood_code.code.tag_set(input={path=items.first().?path.orValue(""), tags=items.first().?tags.orValue([])})
+    remote
+    on ok
+        if items.size() > 1: add_tag_many(items=items.slice(1, items.size()))
+        if items.size() <= 1: reload repos
+    on err: toast error err.message
+
+# One repository from its row menu.
+action pull_one(path: string, name: string, branch: string) = call blood_code.code.pull(path=path)
+    remote
+    confirm {title="Pull " + name + "?", effect="Runs lab repo pull as a job: fetches the forge and merges it into " + branch + ", keeping local work.", object=[["Repository", name], ["Branch", branch]], verb="Pull", tone="primary"}
+    on ok: toast ok ("Pulling " + name) action "Follow the job": go repo(name=name, job=result.job_id)
+    on err: toast error ("Pull of " + name + " did not start (code.pull): " + err.message)
+action build_one(path: string, name: string) = call blood_code.code.build(path=path)
+    remote
+    on ok: toast ok ("Building " + name) action "Follow the job": go repo(name=name, job=result.job_id)
+    on err: toast error ("Build of " + name + " did not start (code.build): " + err.message)
+action check_one(path: string, name: string) = call blood_code.code.check(path=path)
+    remote
+    on ok: toast ok ("Checking " + name) action "Follow the job": go repo(name=name, job=result.job_id)
+    on err: toast error ("Check of " + name + " did not start (code.check): " + err.message)
+
+let all = repos.?value.?repos.orValue([])
+let word = q.trim().lowerAscii()
+fn ci_rank(s: string) -> int = s in ["failure", "error"] ? 0 : s == "lookup failed" ? 1 : s == "pending" ? 2 : s == "" ? 5 : s == "success" ? 4 : 3
+fn sync_rank(dirty: int, ahead: int, behind: int) -> int = dirty * 1000 + ahead * 10 + behind
+let tags_in_use = all.map(r, r.?tags.orValue([])).flatten().distinct().sort()
+let filtered = all.filter(r, (show == "all" || (show == "hidden") == r.?hidden.orValue(false)) && (!changed || r.?dirty.orValue(0) + r.?ahead.orValue(0) + r.?behind.orValue(0) > 0) && (tag == "" || tag in r.?tags.orValue([])) && (word == "" || r.name.lowerAscii().contains(word) || r.?full_name.orValue("").lowerAscii().contains(word)))
+let on_forge = filtered.filter(r, r.?full_name.orValue("") != "")
+let looked = on_forge.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") != "").size()
+let shown = broken ? filtered.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") in ["failure", "error"]) : filtered
+let ordered = sort == "name" ? shown.sortBy(r, r.name) : sort == "-name" ? shown.sortBy(r, r.name).reverse() : sort == "branch" ? shown.sortBy(r, r.?branch.orValue("")) : sort == "-branch" ? shown.sortBy(r, r.?branch.orValue("")).reverse() : sort == "sync" ? shown.sortBy(r, sync_rank(r.?dirty.orValue(0), r.?ahead.orValue(0), r.?behind.orValue(0))).reverse() : sort == "-sync" ? shown.sortBy(r, sync_rank(r.?dirty.orValue(0), r.?ahead.orValue(0), r.?behind.orValue(0))) : sort == "ci" ? shown.sortBy(r, ci_rank(seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue(""))) : sort == "-ci" ? shown.sortBy(r, ci_rank(seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue(""))).reverse() : shown
+let size = 50
+let from = page * size < ordered.size() ? page * size : 0
+let to = from + size < ordered.size() ? from + size : ordered.size()
+let page_rows = ordered.slice(from, to)
+# The rows to look up now: those on the page (or, with Broken only, every
+# filtered row), not looked up yet, 8 at a time.
+let want = broken ? on_forge : page_rows.filter(r, r.?full_name.orValue("") != "")
+let probes = want.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") == "").slice(0, want.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") == "").size() < 8 ? want.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") == "").size() : 8)
+let cached = repos.?value.?cached.orValue(false)
+# When the clones were scanned: the server's time (code.list scanned_at), else
+# the Rescan pressed here.
+let scan_time = repos.?value.?scanned_at.orValue(0) > 0 ? repos.?value.?scanned_at.orValue(0) : scanned_at
+let ago = int(ui.now) - scan_time
+let age = (cached ? " · from the cache" : "") + (scan_time > 0 ? " · scanned " + (ago < 60 ? "just now" : ago < 3600 ? string(ago / 60) + " min ago" : ago < 172800 ? string(ago / 3600) + " h ago" : string(ago / 86400) + " days ago") : cached ? "" : " · fresh scan")
+let head = string(shown.size()) + " of " + string(all.size()) + " clones" + (shown.size() != all.size() ? " match" : "") + age + " · " + root.?value.orValue("")
+let forge_all = forge.?value.orValue([])
+let forge_orgs = forge_all.map(r, r.?full_name.orValue("").split("/").first().orValue("")).distinct().sort()
+let forge_rows = forge_all.filter(r, (only == "all" || (only == "cloned") == (r.local_path != "")) && (in_org == "" || r.?full_name.orValue("").startsWith(in_org + "/")) && (word == "" || r.?full_name.orValue("").lowerAscii().contains(word))).sortBy(r, r.?full_name.orValue("").lowerAscii())
+let forge_from = page * size < forge_rows.size() ? page * size : 0
+let forge_page = forge_rows.slice(forge_from, forge_from + size < forge_rows.size() ? forge_from + size : forge_rows.size())
+let forge_head = (forge.?value.hasValue() ? string(forge_rows.size()) + " of " + string(forge_all.size()) + " repositories" : "Repositories") + " on the forge" + (account.?value.hasValue() ? " that " + account.?value.?login.orValue("") + " can see" : "") + (forge.?value.hasValue() ? " · " + string(forge_all.filter(r, r.local_path != "").size()) + " cloned here" : "")
+let picked = all.filter(r, r.path in sel)
+
+CodeFrame "repos" count=all.size()
+    PageHead "Repositories" sub=(place == "forge" ? forge_head : head)
+        if place == "forge"
+            Button (refresh_forge.running ? "Reading the forge…" : "Refresh") icon="refresh" disabled=refresh_forge.running
+                on click: refresh_forge()
+        else
+            Button (rescan.running ? "Scanning…" : "Rescan") icon="refresh" disabled=rescan.running
+                on click: rescan()
+        Button "Add a repository" tone=primary
+            on click
+                set pattern = ""
+                set org = ""
+                set add_branch = ""
+                set add_mode = "search"
+                set adding = true
+    Row
+        Segmented ["here", "forge"] labels=["Cloned here", "On the forge"] value=place
+            on change
+                set place = value
+                set page = 0
+    if place == "forge"
+        Row gap=2 align=center wrap=true
+            Segmented ["all", "cloned", "missing"] labels=["All", "Cloned", "Not cloned"] value=only
+                on change
+                    set only = value
+                    set page = 0
+            Select ([""] + forge_orgs) labels=(["Org: any"] + forge_orgs.map(o, "Org: " + o)) value=in_org width="240px"
+                on change
+                    set in_org = value
+                    set page = 0
+            if q != "" || only != "all" || in_org != ""
+                Link "Clear filters"
+                    on click
+                        set q = ""
+                        set only = "all"
+                        set in_org = ""
+                        set page = 0
+        if forge.?error.hasValue()
+            LoadError error=forge.?error.orValue({message="", code=0}) method="blood_code.code.remote_list" title="The forge's repositories could not be listed" retry=true of=forge stale=forge.?value.hasValue()
+                on retry: reload forge
+        if forge.loading && !forge.?value.hasValue()
+            Text "Listing the repositories on the forge…" tone=mut
+            Skeleton rows=10
+        elif forge.?value.hasValue()
+            Table forge_page as r key=r.?full_name.orValue(r.name) server=true search=true total=forge_rows.size() page_size=size page<=>page find<=>q placeholder="Find a repository by name or org/repo"
+                Col "Name" sort=false
+                    Column gap=0
+                        El r.name tag="b"
+                        Text r.?full_name.orValue("") tone=faint size=12
+                Col "Branch" width="160px" sort=false clamp=true
+                    Text r.?branch.orValue("") mono=true
+                Col "On this Hero" width="140px" sort=false
+                    if r.local_path != ""
+                        Pill "cloned" tone=success
+                    else
+                        Text "not cloned" tone=faint size=12
+                Col "" width="110px" sort=false
+                    if r.local_path != ""
+                        Link "Open"
+                            on click: go repo(name=r.name)
+                    else
+                        Button "Clone" size=sm disabled=clone.running
+                            on click
+                                set add_branch = ""
+                                clone(name=r.?full_name.orValue(r.name))
+                empty
+                    EmptyState (forge_all.size() == 0 ? "The Hero's Forge account sees no repository" : "No repository matches")
+    else
+        Row gap=2 align=center wrap=true
+            Segmented ["visible", "hidden", "all"] labels=["Visible", "Hidden", "All"] value=show
+                on change
+                    set show = value
+                    set page = 0
+            Chip (changed ? "Changed only ✓" : "Changed only") on=changed
+                on click
+                    set changed = !changed
+                    set page = 0
+            Chip (broken ? "Broken only ✓" : "Broken only") on=broken
+                on click
+                    set broken = !broken
+                    set page = 0
+            Select ([""] + tags_in_use) labels=(["Tag: any"] + tags_in_use.map(t, "Tag: " + t)) value=tag width="160px"
+                on change
+                    set tag = value
+                    set page = 0
+            if broken
+                Text (string(looked) + " of " + string(on_forge.size()) + " looked up · " + string(shown.size()) + " broken so far") tone=mut size=12
+            if q != "" || show != "visible" || changed || broken || tag != ""
+                Link "Clear filters"
+                    on click
+                        set q = ""
+                        set show = "visible"
+                        set changed = false
+                        set broken = false
+                        set tag = ""
+                        set page = 0
+        if repos.?error.hasValue()
+            LoadError error=repos.?error.orValue({message="", code=0}) method="blood_code.code.list" title="The repositories could not be listed" retry=true of=repos stale=repos.?value.hasValue()
+                on retry: reload repos
+        if repos.loading && !repos.?value.hasValue()
+            Text ("Scanning " + root.?value.orValue("the code root") + "…") tone=mut
+            Skeleton rows=10
+        elif repos.?value.hasValue() && all.size() == 0
+            EmptyState ("No repositories under " + root.?value.orValue("the code root") + ". Add a repository to clone one from the forge.") icon="files"
+            Button "Add a repository" tone=primary
+                on click
+                    set pattern = ""
+                    set org = ""
+                    set add_branch = ""
+                    set add_mode = "search"
+                    set adding = true
+        elif repos.?value.hasValue()
+            Table page_rows as r key=r.path server=true search=true total=ordered.size() page_size=size page<=>page find<=>q sort<=>sort placeholder="Find a repository by name or org/repo" multi=true selection<=>sel href=("repo?name=" + r.name)
+                Col "Name" field="name"
+                    Column gap=0
+                        El r.name tag="b"
+                        Text r.?full_name.orValue("not on the forge") tone=faint size=12
+                Col "Branch" width="160px" field="branch" clamp=true
+                    Text r.?branch.orValue("") mono=true
+                Col "Sync" width="190px" field="sync"
+                    Tooltip ("ahead " + string(r.?ahead.orValue(0)) + " · behind " + string(r.?behind.orValue(0)) + " · " + string(r.?dirty.orValue(0)) + " uncommitted file(s)")
+                        SyncState r.?ahead.orValue(0) behind=r.?behind.orValue(0) dirty=r.?dirty.orValue(0)
+                Col "CI" width="150px" field="ci"
+                    if r.?full_name.orValue("") == ""
+                        Text "local only" tone=faint size=12
+                    else
+                        CiCell seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") error=seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.error).first().orValue("") looking=(r in probes)
+                Col "Tags" width="140px" sort=false
+                    TagList r.?tags.orValue([]) max=3
+                Col "" width="56px" sort=false
+                    MenuButton icon="more" size=sm quiet=true align=right title=("Actions for " + r.name)
+                        menu
+                            MenuItem "Open" icon="doc"
+                                on click: go repo(name=r.name)
+                            MenuItem "Open in new window" icon="expand"
+                                on click: launch ("hero.code/repo?name=" + r.name + "&new_window=1")
+                            MenuItem "Open in editor" icon="files"
+                                on click: go editor(repo=r.name)
+                            MenuItem "Editor in new window" icon="files"
+                                on click: launch ("hero.code/editor?repo=" + r.name + "&new_window=1")
+                            MenuItem "Changes" icon="doc"
+                                on click: go changes(repo=r.name)
+                            MenuSeparator
+                            MenuItem "Pull…" icon="refresh"
+                                on click: pull_one(path=r.path, name=r.name, branch=r.?branch.orValue(""))
+                            MenuItem "Build" icon="play"
+                                on click: build_one(path=r.path, name=r.name)
+                            MenuItem "Check" icon="check"
+                                on click: check_one(path=r.path, name=r.name)
+                            MenuSeparator
+                            if r.?hidden.orValue(false)
+                                MenuItem "Unhide"
+                                    on click: unhide_one(path=r.path)
+                            else
+                                MenuItem "Hide"
+                                    on click: hide_one(path=r.path)
+                BulkAction "Pull" icon="refresh" once=true confirm={title="Pull {n} repositories?", effect="One run of lab repo pull, a job per repository: fetches the forge and merges it in, keeping local work.", verb="Pull {n}", tone="primary", type="{n}"}
+                    on run: bulk(op="pull", targets=keys)
+                BulkAction "Push" icon="save" confirm={title="Push {n} repositories?", effect="lab repo push on each: add, commit with the message below (empty: one is written), pull and push to the forge.", verb="Push {n}", type="{n}"}
+                    on run: push_one(path=key)
+                BulkAction "Build" icon="play" once=true confirm={title="Build {n} repositories?", effect="One run of lab build, a job per repository. Nothing is installed or restarted.", verb="Build {n}", tone="primary", type="{n}"}
+                    on run: bulk(op="build", targets=keys)
+                BulkAction "Check" icon="check" once=true confirm={title="Check {n} repositories?", effect="One run of lab check, a job per repository: read-only, nothing is committed or pushed.", verb="Check {n}", tone="primary", type="{n}"}
+                    on run: bulk(op="check", targets=keys)
+                BulkAction "Infocheck" once=true confirm={title="Infocheck {n} repositories?", effect="One run of lab tools infocheck, a job per repository.", verb="Infocheck {n}", tone="primary", type="{n}"}
+                    on run: bulk(op="infocheck", targets=keys)
+                BulkAction "Build and install" once=true confirm={title="Build and install {n} repositories?", effect="Builds each and puts its binaries on this machine's PATH, replacing the ones there.", verb="Build and install {n}", type="{n}"}
+                    on run: bulk(op="buildinstall", targets=keys)
+                BulkAction "Build and restart" once=true confirm={title="Build and restart {n} repositories?", effect="Builds each, installs it and restarts its services: they stop for a moment.", verb="Build and restart {n}", type="{n}"}
+                    on run: bulk(op="buildrestart", targets=keys)
+                BulkAction "Add tag" once=true confirm={title="Add the tag to {n} repositories?", effect="Adds the tag typed below to each; their other tags stay.", verb="Add tag", tone="primary", type="{n}"}
+                    on run: add_tag_many(items=all.filter(x, x.path in keys).map(x, {path=x.path, tags=(x.?tags.orValue([]) + [new_tag.trim()]).distinct()}))
+                BulkAction "Hide" once=true confirm={title="Hide {n} repositories?", effect="They leave the Visible list; the clones stay on disk.", verb="Hide {n}", tone="primary", type="{n}"}
+                    on run: hide_many(paths=keys)
+                BulkAction "Unhide" once=true confirm={title="Unhide {n} repositories?", effect="They come back to the Visible list.", verb="Unhide {n}", tone="primary", type="{n}"}
+                    on run: unhide_many(paths=keys)
+                bulk
+                    Row gap=2 align=center
+                        El tag="span" label="Push message"
+                            TextInput value<=>push_msg placeholder="Push message (empty: one is written)"
+                        El tag="span" label="Tag to add"
+                            TextInput value<=>new_tag placeholder="Tag to add"
+                empty
+                    Column gap=2
+                        EmptyState "No repository matches"
+                        Link "Clear filters"
+                            on click
+                                set q = ""
+                                set show = "visible"
+                                set changed = false
+                                set broken = false
+                                set tag = ""
+    if run_op != ""
+        Card ("Bulk " + run_op + (run_id != "" ? " · run " + run_id : "") + " · " + string(run_jobs.size()) + (run_jobs.size() == 1 ? " job" : " jobs"))
+            slot actions
+                IconButton "x" label="Close the run"
+                    on click
+                        set run_op = ""
+                        set run_jobs = []
+                        set run_skipped = []
+                        set run_error = ""
+            if run_error != ""
+                Alert ("code.bulk refused the run: " + run_error) tone=danger
+            if run_skipped.size() > 0
+                Alert ("Skipped " + string(run_skipped.size()) + ": " + run_skipped.map(p, p.split("/").last().orValue(p)).join(", ") + " (" + run_skipped.join(", ") + ")") tone=warning
+            for s in run_jobs key s max 200
+                JobLine s
+    Modal "Add a repository" open=adding width=640
+        on close: set adding = false
+        Segmented ["search", "org"] labels=["Search", "Browse an org"] value<=>add_mode
+        if add_mode == "search"
+            Field "Name, part of one, glob or URL" hint="A bare word is a substring: hero_code finds lhumina_code/blood_code. A URL clones that URL."
+                TextInput value<=>pattern placeholder="blood_code"
+        else
+            Field "Org on the forge" hint="Every repository of the org your forge account can see"
+                TextInput value<=>org placeholder="lhumina_code"
+        Field "Branch (optional)" hint="Checked out after the clone; empty is the repository's default"
+            TextInput value<=>add_branch placeholder="development"
+        if add_mode == "search" && pattern.trim().contains("://")
+            Button ("Clone " + pattern.trim()) tone=primary disabled=clone.running
+                on click: clone(name=pattern.trim())
+        if add_mode == "search"
+            if found.loading
+                Spinner "Searching the clones and the forge"
+            elif found.?error.hasValue()
+                LoadError error=found.?error.orValue({message="", code=0}) method="blood_code.code.search" retry=true of=found
+                    on retry: reload found
+            elif pattern.trim().size() >= 2 && found.?value.hasValue()
+                Table found.?value.orValue([]) as h key=h.?full_name.orValue(h.?clone_url.orValue("")) search=false page_size=20
+                    Col "Repository"
+                        Column gap=0
+                            El h.?full_name.orValue("") tag="b"
+                            Text h.?description.orValue("") tone=mut size=12
+                    Col "" width="130px"
+                        if h.?local_path.orValue("") != ""
+                            Link "cloned · open"
+                                on click
+                                    set adding = false
+                                    go repo(name=h.?full_name.orValue("").split("/").last().orValue(""))
+                        else
+                            Button "Clone" size=sm disabled=clone.running
+                                on click: clone(name=h.?full_name.orValue(""))
+                    empty
+                        EmptyState ("Nothing found for " + pattern.trim())
+        else
+            if remote_rows.loading
+                Spinner "Listing the org on the forge"
+            elif remote_rows.?error.hasValue()
+                LoadError error=remote_rows.?error.orValue({message="", code=0}) method="blood_code.code.remote_list" retry=true of=remote_rows
+                    on retry: reload remote_rows
+            elif org.trim().size() >= 2 && remote_rows.?value.hasValue()
+                Text (string(remote_rows.?value.orValue([]).size()) + " repositories in " + org.trim() + " · " + string(remote_rows.?value.orValue([]).filter(r, r.local_path != "").size()) + " cloned") tone=mut size=12
+                Table remote_rows.?value.orValue([]) as r key=r.?full_name.orValue(r.name) search=true page_size=20 placeholder="Find in the org"
+                    Col "Repository"
+                        Column gap=0
+                            El r.?full_name.orValue(r.name) tag="b"
+                            Text (r.local_path != "" ? "cloned" : "on the forge") tone=mut size=12
+                    Col "" width="130px" sort=false
+                        if r.local_path != ""
+                            Link "open"
+                                on click
+                                    set adding = false
+                                    go repo(name=r.name)
+                        else
+                            Button "Clone" size=sm disabled=clone.running
+                                on click: clone(name=r.?full_name.orValue(r.name))
+                    Col "" width="56px" sort=false
+                        MenuButton icon="more" size=sm quiet=true align=right title=("Actions for " + r.?full_name.orValue(r.name))
+                            menu
+                                if r.local_path == ""
+                                    MenuItem "Clone" icon="save"
+                                        on click: clone(name=r.?full_name.orValue(r.name))
+                                    MenuSeparator
+                                MenuItem "Open" disabled=(r.local_path == "") shortcut=(r.local_path == "" ? "not cloned" : "")
+                                    on click: go repo(name=r.name)
+                                MenuItem "Pull…" disabled=(r.local_path == "") shortcut=(r.local_path == "" ? "not cloned" : "")
+                                    on click: pull_one(path=r.path, name=r.name, branch=r.?branch.orValue(""))
+                                MenuItem "Build" disabled=(r.local_path == "") shortcut=(r.local_path == "" ? "not cloned" : "")
+                                    on click: build_one(path=r.path, name=r.name)
+                                MenuItem "Check" disabled=(r.local_path == "") shortcut=(r.local_path == "" ? "not cloned" : "")
+                                    on click: check_one(path=r.path, name=r.name)
+                    empty
+                        EmptyState ("No repository in " + org.trim())
+    # The lookups of this moment, drawn last so they never move the fields
+    # above them.
+    for p in probes.filter(p, place != "forge") key p.?full_name.orValue("") max 8
+        CiProbe p.?full_name.orValue("") branch=p.?branch.orValue("")
+            on done
+                if !seen.exists(c, c.name == name): set seen = seen + [{name=name, state=state, short=short, message=message, author=author, at=at, url=url, error=error}]

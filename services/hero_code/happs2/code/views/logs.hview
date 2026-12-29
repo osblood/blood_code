@@ -1,0 +1,152 @@
+# Logs (CODE-JOB-S02): the lines first, newest on top, narrowed by source,
+# time, level, errors and text, every filter in the address (UI-R02). Supports
+# both `blood_code.logs` and `hero_reflex.logging` (falling back automatically
+# to `hero_reflex.logging` when `blood_code.logs` is unavailable, e.g. in
+# `hero_bundle` where `hero_proc` is absent).
+view logs "Logs"
+
+import "widgets/frame"
+
+use blood_code.logs
+use hero_reflex.logging
+
+state backend: string = "auto" route
+state source: string = "" route
+state errors: bool = False route
+state since: int = 0 route
+state until: int = 0 route
+state range: string = "any" route
+state level: string = "0" route
+state find: string = "" route
+state live: bool = False route
+state page: int = 0 route
+state src_find: string = ""
+
+# A process's source without its process id: the service it belongs to.
+fn service_of(s: string) -> string = s.matches("\\.[0-9]+$") ? s.substring(0, s.lastIndexOf(".")) : s
+fn plain(t: string) -> string = t.split("\u001b[").map(p, p.matches("^[0-9;]*m") ? p.substring(p.indexOf("m") + 1) : p).join("")
+fn level_word(e: bool, l: int) -> string = e ? "ERROR" : l <= 0 ? "-" : l == 1 ? "INFO" : l == 2 ? "WARN" : l == 3 ? "DEBUG" : "L" + string(l)
+
+let per_page = 100
+let midnight = int(timestamp(ui.today + "T00:00:00Z"))
+
+query sources = blood_code.logs.sources()
+    when backend != "reflex"
+    remote
+    refresh every 60s
+query lines = blood_code.logs.get(input={src=source, error_only=errors, limit=per_page, offset=page * per_page, epoch_from=since, epoch_to=until, loglevel_max=int(level)})
+    when backend != "reflex"
+    remote
+query total = blood_code.logs.count(input={src=source, error_only=errors, epoch_from=since, epoch_to=until, loglevel_max=int(level)})
+    when backend != "reflex"
+    remote
+
+let use_reflex = backend == "reflex" || (backend == "auto" && lines.?error.hasValue())
+
+query r_sources = hero_reflex.logging.log_sources(prefix="")
+    when use_reflex
+    remote
+    refresh every 60s
+query r_lines = hero_reflex.logging.log_find(query={src=source, contains=find.trim(), from=since, to=until, limit=per_page})
+    when use_reflex
+    remote
+    debounce 300ms
+query r_total = hero_reflex.logging.log_count(query={src=source, contains=find.trim(), from=since, to=until})
+    when use_reflex
+    remote
+    debounce 300ms
+
+every 5s
+    if live && page == 0 && !use_reflex: reload lines
+    if live && page == 0 && !use_reflex: reload total
+    if live && page == 0 && use_reflex: reload r_lines
+    if live && page == 0 && use_reflex: reload r_total
+
+let node = ui.node == "" ? "local" : ui.node
+let all_src = use_reflex ? r_sources.?value.orValue([]).map(s, s.src) : sources.?value.orValue([])
+let services = all_src.map(s, service_of(s))
+let groups = services.distinct()
+let word = src_find.trim().lowerAscii()
+# A group's process count only for the few options a typed word leaves: for
+# every group at once it is more work than one event of the Navigator allows.
+let options = groups.filter(g, word == "" || g.lowerAscii().contains(word)).map(g, {key=g, label=g, sub=(word != "" ? string(size(all_src.filter(s, s != g && s.startsWith(g + ".")))) + " processes" : "")}).map(o, {key=o.key, label=o.label, sub=(o.sub == "0 processes" ? "" : o.sub)})
+let fw = find.trim().lowerAscii()
+let code_rows = lines.?value.orValue([]).filter(l, fw == "" || plain(l.?content.orValue("")).lowerAscii().contains(fw) || l.?src.orValue("").lowerAscii().contains(fw)).map(l, {key=(string(l.?epoch.orValue(0)) + "|" + l.?src.orValue("") + "|" + string(l.?logid.orValue(0)) + "|" + l.?content.orValue("")), at=l.?epoch.orValue(0), is_err=l.?error.orValue(false), is_warn=(!l.?error.orValue(false) && l.?loglevel.orValue(0) == 2), level=level_word(l.?error.orValue(false), l.?loglevel.orValue(0)), src=l.?src.orValue(""), content=plain(l.?content.orValue(""))})
+let reflex_rows = r_lines.?value.?entries.orValue([]).filter(e, (!errors || string(e.level) in ["error", "critical"]) && (fw == "" || plain(e.message).lowerAscii().contains(fw) || e.src.lowerAscii().contains(fw))).map(e, {key=("rx|" + string(e.seq)), at=e.at, is_err=(string(e.level) in ["error", "critical"]), is_warn=(string(e.level) == "warning"), level=string(e.level).upperAscii(), src=e.src, content=plain(e.message)})
+let rows = use_reflex ? reflex_rows : code_rows
+let n = use_reflex ? r_total.?value.orValue(0) : total.?value.orValue(0)
+let has_total = use_reflex ? r_total.?value.hasValue() : total.?value.hasValue()
+let is_loading = use_reflex ? (r_lines.loading && !r_lines.?value.hasValue()) : (lines.loading && !lines.?value.hasValue())
+let range_words = range == "today" ? "today (UTC)" : range == "1h" ? "the last hour" : range == "24h" ? "the last 24 hours" : range == "7d" ? "the last 7 days" : "all time"
+
+CodeFrame "logs"
+    PageHead "Logs" sub=((use_reflex ? "hero_reflex.logging" : "blood_code.logs") + " · " + range_words + " · " + (source == "" ? "all sources" : source) + " · " + (has_total ? string(n) + " lines" : "counting…") + " · newest first")
+        Segmented ["auto", "code", "reflex"] labels=["Auto", "Code logs", "Reflex logs"] value<=>backend
+            on change: set page = 0
+        Switch (live ? "Live ●" : "Live") value<=>live
+            on change: set page = 0
+    Row gap=2 align=center wrap=true
+        SearchSelect options multi=false value=(source == "" ? [] : [source]) text<=>src_find total=size(groups) loading=(use_reflex ? r_sources.loading : sources.loading) error=(use_reflex ? r_sources.?error.?message.orValue("") : sources.?error.?message.orValue("")) placeholder="Find a source" empty="No source matches" width="280px"
+            on change
+                set source = value.first().orValue("")
+                set page = 0
+            on retry
+                if use_reflex: reload r_sources
+                if !use_reflex: reload sources
+        if source != ""
+            Button "All sources" size=sm
+                on click
+                    set source = ""
+                    set page = 0
+        Select ["any", "today", "1h", "24h", "7d"] labels=["Any time", "Today (UTC)", "Last hour", "Last 24 hours", "Last 7 days"] value=range width="160px"
+            on change
+                set range = value
+                set page = 0
+                set until = 0
+                set since = (value == "today" ? midnight : value == "1h" ? int(ui.now) - 3600 : value == "24h" ? int(ui.now) - 86400 : value == "7d" ? int(ui.now) - 604800 : 0)
+        if !use_reflex
+            Select ["0", "1", "2", "3", "4", "5"] labels=["Any level", "Level ≤ 1", "Level ≤ 2", "Level ≤ 3", "Level ≤ 4", "Level ≤ 5"] value<=>level width="130px"
+                on change: set page = 0
+        Switch "Errors only" value<=>errors
+            on change: set page = 0
+        El style="flex:1;min-width:180px"
+            TextInput value<=>find placeholder="Find in the lines" grow=true
+    if use_reflex
+        LoadError of=r_lines method="hero_reflex.logging.log_find" node=node title="The reflex log lines could not be read" retry=true stale=r_lines.?value.hasValue()
+            on retry: reload r_lines
+    else
+        LoadError of=lines method="blood_code.logs.get" node=node title="The log lines could not be read" retry=true stale=lines.?value.hasValue()
+            on retry: reload lines
+    if is_loading
+        Skeleton rows=10
+    else
+        Table rows as l key=l.key search=false server=(!use_reflex) page<=>page page_size=per_page total=n density=compact
+            Col "When" width="120px"
+                Time l.at
+            Col "Level" width="80px"
+                if l.is_err
+                    Pill l.level tone=danger
+                else
+                    Text l.level tone=(l.is_warn ? "warn" : "faint") mono=true size=12
+            Col "Source" width="220px"
+                El l.src tag="span" title=l.src class="mut" style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;max-width:210px"
+            Col "Line"
+                Text l.content mono=true size=12
+            empty
+                Column gap=2 align=center
+                    EmptyState ("No log lines for this filter" + (range == "any" ? "" : " in " + range_words))
+                    if range != "any" && range != "7d"
+                        Button "Widen to 7 days" size=sm
+                            on click
+                                set range = "7d"
+                                set since = int(ui.now) - 604800
+                                set until = 0
+                                set page = 0
+                    if source != "" || errors || find != "" || level != "0"
+                        Button "Clear filters" size=sm
+                            on click
+                                set source = ""
+                                set errors = False
+                                set find = ""
+                                set level = "0"
+                                set page = 0

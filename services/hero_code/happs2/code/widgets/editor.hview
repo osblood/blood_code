@@ -1,0 +1,203 @@
+# The pieces of the Editor (CODE-EDIT-S01): a file open in the code editor
+# with its language (NEW-CodeIntel), saved only with Save or Cmd+S (Ctrl+S),
+# compared with what was read and with the last commit; and the source
+# control rail of a repository. Paths are relative to the root they are in.
+
+use blood_code.file
+use blood_code.git_flow
+use hero_system_sal.git
+
+# The highlighter for a file name (NEW-CodeIntel's `lang`).
+component LangOf(path: string)
+    Text (path.endsWith(".rs") ? "Rust" : path.endsWith(".py") || path.endsWith(".pyflow") ? "Python" : path.endsWith(".md") || path.endsWith(".markdown") ? "Markdown" : path.endsWith(".toml") || path.endsWith(".otoml") || path.endsWith(".tomlflow") || path.endsWith("Cargo.lock") || path.endsWith(".lock") ? "TOML" : path.endsWith(".json") || path.endsWith(".jsonl") ? "JSON" : path.endsWith(".oschema") ? "oschema" : path.endsWith(".hview") ? "hview" : path.endsWith(".hflow") ? "hflow" : path.endsWith(".ts") || path.endsWith(".tsx") ? "TypeScript" : path.endsWith(".js") || path.endsWith(".jsx") || path.endsWith(".mjs") || path.endsWith(".cjs") || path.endsWith(".jsflow") ? "JavaScript" : path.endsWith(".yaml") || path.endsWith(".yml") ? "YAML" : path.endsWith(".sh") || path.endsWith(".bash") || path.endsWith(".zsh") ? "Shell" : path.endsWith("Makefile") || path.endsWith(".mk") ? "Makefile" : path.endsWith(".css") || path.endsWith(".scss") ? "CSS" : path.endsWith(".html") || path.endsWith(".htm") || path.endsWith(".xml") || path.endsWith(".svg") ? "HTML" : path.endsWith(".sql") ? "SQL" : path.endsWith(".go") ? "Go" : path.endsWith(".c") || path.endsWith(".h") || path.endsWith(".cpp") || path.endsWith(".hpp") || path.endsWith(".cc") ? "C/C++" : "plain text") tone=faint size=12
+
+# The bar above a file: its name (● until saved), its language, read-only,
+# what to show of it (the text, what is not saved yet, what changed since
+# the last commit) and Save.
+component SourceBar(path: string, dirty: bool = false, readonly: bool = false, busy: bool = false)
+    bind show: string = "text"
+    event save()
+    # Raised over the list scrolled under it, so it keeps its taps (#29).
+    El style="display:flex;flex-direction:column;position:relative;z-index:2"
+        Row gap=2 align=center wrap=true
+            El (path + (dirty ? " ●" : "")) tag="b" style="font-size:13px" label=(dirty ? "Not saved" : "Saved")
+            LangOf path
+            if readonly
+                Pill "read-only"
+            Segmented ["text", "changes", "git"] labels=["Edit", "Not saved yet", "Since the last commit"] value<=>show
+            if !readonly
+                Button "Save" tone=primary disabled=(not dirty or busy)
+                    on click: emit save()
+
+# The text of one file as it is edited, in the generic editor (TextEditor):
+# `original` is what was read, the edited copy is the widget's own. Every
+# edit raises `edited` with the text, so the view knows it is not saved (●
+# and the leave dialog). `saved` once written. `abs` is the file's path on
+# disk and `repo` its repository's path, for the compare with the last
+# commit; `readonly` has no Save. Markdown has the editor, split and preview
+# modes; full screen with its button or Cmd+Shift+F, Escape returns; Cmd+Z
+# undoes typing. It fills the panel it is in.
+component SourceEditor(path: string, original: string, root: blood_code/file/FileRoot, abs: string = "", repo: string = "", readonly: bool = false, goto: int = -1)
+    bind text: string = ""
+    event saved()
+    event edited(text: string)
+    state show: string = "text"
+    state mode: string = "edit"
+    state full: bool = false
+    state at: int = goto
+    let dirty = text != original
+    let lang = path.endsWith(".rs") ? "rust" : path.endsWith(".py") || path.endsWith(".pyflow") ? "python" : path.endsWith(".md") || path.endsWith(".markdown") ? "markdown" : path.endsWith(".toml") || path.endsWith(".otoml") || path.endsWith(".tomlflow") || path.endsWith("Cargo.lock") || path.endsWith(".lock") ? "toml" : path.endsWith(".json") || path.endsWith(".jsonl") ? "json" : path.endsWith(".oschema") ? "oschema" : path.endsWith(".hview") ? "hview" : path.endsWith(".hflow") ? "hflow" : path.endsWith(".ts") || path.endsWith(".tsx") ? "typescript" : path.endsWith(".js") || path.endsWith(".jsx") || path.endsWith(".mjs") || path.endsWith(".cjs") || path.endsWith(".jsflow") ? "javascript" : path.endsWith(".yaml") || path.endsWith(".yml") ? "yaml" : path.endsWith(".sh") || path.endsWith(".bash") || path.endsWith(".zsh") ? "bash" : path.endsWith("Makefile") || path.endsWith(".mk") ? "makefile" : path.endsWith(".css") || path.endsWith(".scss") ? "css" : path.endsWith(".html") || path.endsWith(".htm") || path.endsWith(".xml") || path.endsWith(".svg") ? "html" : path.endsWith(".sql") ? "sql" : path.endsWith(".go") ? "go" : path.endsWith(".c") || path.endsWith(".h") || path.endsWith(".cpp") || path.endsWith(".hpp") || path.endsWith(".cc") ? "cpp" : "plain"
+    let in_repo = repo != "" && abs.startsWith(repo + "/")
+    let rel = in_repo ? abs.substring(size(repo) + 1) : path
+    let repo_name = repo.split("/").filter(x, x != "").last().orValue("")
+    let rel_dir = rel.contains("/") ? rel.substring(0, rel.lastIndexOf("/")) : ""
+    let pictures_at = in_repo && repo_name != "" ? "/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/webdav/repos/" + repo_name + (rel_dir != "" ? "/" + rel_dir : "") : ""
+    query committed = hero_system_sal.git.diff(input={at={path=repo}, paths=[rel]})
+        when in_repo && show == "git"
+        remote
+    action save = call blood_code.file.file_write(input={path=path, content=text, root=root})
+        remote
+        on ok
+            toast ok ("Saved " + path)
+            emit saved()
+            reload committed
+        on err: toast error ("file.file_write: " + err.message)
+    command save_file "Save the file" keys="Mod+S"
+        if dirty && !readonly: save()
+    El style="display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;flex:1"
+        if show == "text"
+            TextEditor text<=>text lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>at link="source"
+                on input: emit edited(text=value)
+                slot tools
+                    SourceBar path dirty=dirty readonly=readonly busy=save.running show<=>show
+                        on save: save()
+        else
+            SourceBar path dirty=dirty readonly=readonly busy=save.running show<=>show
+                on save: save()
+            El style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto"
+                if show == "changes"
+                    if dirty
+                        DiffView before=original after=text lang=lang mode="split"
+                    else
+                        EmptyState "Nothing changed since the file was read" icon="check"
+                elif !in_repo
+                    EmptyState "Not in a repository"
+                else
+                    LoadError of=committed method="hero_system_sal.git.diff"
+                    if committed.loading && !committed.?value.hasValue()
+                        Skeleton rows=6
+                    elif committed.?value.orValue("") == ""
+                        EmptyState "No changes since the last commit" icon="check"
+                    else
+                        DiffView diff=committed.?value.orValue("") lang=lang
+
+# The source control of one repository (CODE-IDE-R21…R26): branch, ahead and
+# behind, changed, untracked and deleted files, the last commit, a message,
+# Commit and push (a dialog listing the files) and Pull (asks first).
+component SourceControl(repo: string, path: string, closable: bool = false)
+    event open(file: string)
+    event close()
+    state message: string = ""
+    state asking: bool = false
+    state pulling: bool = false
+    state need_message: bool = false
+    query st = hero_system_sal.git.status(input={at={path=path}, line_counts=true, untracked="all"})
+        when path != ""
+        remote
+    query head = hero_system_sal.git.commit_get(input={at={path=path}, rev="HEAD"})
+        when path != ""
+        remote
+    query ai = blood_code.git_flow.ai_status()
+        remote
+    let entries = st.?value.?entries.orValue([])
+    let changed = entries.filter(e, e.code != "??" && !e.code.contains("D"))
+    let untracked = entries.filter(e, e.code == "??")
+    let deleted = entries.filter(e, e.code.contains("D"))
+    let model_ok = ai.?value.?model_ok.orValue(false)
+    action push = call blood_code.git_flow.push(input={repo_name=repo, opts={message=message.trim()}})
+        remote
+        on ok
+            set asking = false
+            set message = ""
+            toast ok (result.?pull_request.orValue("") != "" ? "Pull request opened: " + result.?pull_request.orValue("") : result.?pushed_to.orValue("") != "" ? "Pushed " + repo + " to " + result.?pushed_to.orValue("") : result.?outcome.orValue("") == "synced" ? "Pushed " + repo + (result.?committed.orValue(false) ? ", with a new commit" : "") : "Push of " + repo + ": " + result.?outcome.orValue("done"))
+            reload st
+            reload head
+        on err
+            set asking = false
+            toast error ("git_flow.push: " + err.message)
+            reload st
+    action pull = call blood_code.git_flow.pull(input={repo_name=repo, opts={}})
+        remote
+        on ok
+            set pulling = false
+            toast ok ("Pulled " + repo + ": " + result.?outcome.orValue("done"))
+            reload st
+            reload head
+        on err
+            set pulling = false
+            toast error ("git_flow.pull: " + err.message)
+    El style="display:flex;flex-direction:column;gap:8px;min-width:0"
+        El style="display:flex;flex-direction:column;gap:8px;min-width:0" label="Source control"
+            Row gap=2 align=center
+                El "Source control" tag="b"
+                Spacer
+                IconButton "refresh" label="Refresh the source control"
+                    on click
+                        reload st
+                        reload head
+                if closable
+                    IconButton "chevron" label="Minimize source control"
+                        on click: emit close()
+            LoadError of=st method="hero_system_sal.git.status" retry=true
+                on retry: reload st
+            Text (st.?value.?branch.orValue("…") + " · ↑" + string(st.?value.?ahead.orValue(0)) + " ↓" + string(st.?value.?behind.orValue(0))) mono=true tone=mut size=12
+            Text ("Changed " + string(changed.size())) tone=mut size=12
+            for e in changed key e.path max 200
+                Link (e.code.trim() + "  " + e.path)
+                    on click: emit open(file=e.path)
+            if changed.size() == 0
+                Text "none" tone=faint size=12
+            Text ("Untracked " + string(untracked.size()) + " · Deleted " + string(deleted.size())) tone=mut size=12
+            for e in untracked key e.path max 200
+                Link ("?  " + e.path)
+                    on click: emit open(file=e.path)
+            for e in deleted key e.path max 200
+                Text ("D  " + e.path) mono=true size=12
+            Text "Last commit" tone=mut size=12
+            if head.?value.hasValue()
+                Text (head.?value.?short_id.orValue("") + " " + head.?value.?subject.orValue("")) mono=true size=12
+                Row gap=1 align=center
+                    Ago head.?value.?committer.?time.orValue(0)
+                    Text ("· " + head.?value.?author.?name.orValue("")) tone=faint size=12
+            TextArea value<=>message rows=3 placeholder=(model_ok ? "Commit message (empty: the model writes one)" : "Commit message")
+            if need_message && message.trim() == ""
+                Text "Write a message first: the commit model cannot run here." tone=danger size=12
+            Button "Commit and push…" tone=primary disabled=(entries.size() == 0 || push.running)
+                on click
+                    if message.trim() == "" && !model_ok: set need_message = true
+                    if message.trim() != "" || model_ok: set asking = true
+            Button "Pull…" disabled=pull.running
+                on click: set pulling = true
+        Modal ("Commit and push " + repo + "?") open=asking width=640
+            on close: set asking = false
+            Column gap=3
+                Text ("Commits every change below, pulls, then pushes " + st.?value.?branch.orValue("") + ".") tone=mut
+                Table entries as e key=e.path search=false page_size=0
+                    Col "" width="40px"
+                        Pill (e.code.trim() == "??" ? "U" : e.code.trim()) tone=(e.code.contains("D") ? "danger" : e.code == "??" ? "success" : "warning")
+                    Col "File"
+                        Text e.path mono=true
+                    Col "Lines" width="90px" align=right
+                        Text ("+" + string(e.?insertions.orValue(0)) + " −" + string(e.?deletions.orValue(0))) tone=mut
+                Field "Message"
+                    TextArea value<=>message rows=3 placeholder=(model_ok ? "Empty: the model writes one" : "Required")
+                Pill ("commit model: " + (model_ok ? "available" : "not available" + (ai.?value.?model_reason.orValue("") != "" ? " (" + ai.?value.?model_reason.orValue("") + ")" : ""))) tone=(model_ok ? "success" : "warning")
+                Text "When the account cannot write, a fork and a pull request are made. Conflicts go to the conflict agent; the result names what happened." tone=mut size=12
+            slot actions
+                Button "Cancel"
+                    on click: set asking = false
+                Button ("Commit and push " + string(entries.size()) + (entries.size() == 1 ? " file" : " files")) tone=primary disabled=(push.running || (message.trim() == "" && !model_ok))
+                    on click: push()
+        Confirm open=pulling title=("Pull " + repo + "?") effect=("Fetches the forge and merges into " + st.?value.?branch.orValue("the branch") + ". Local changes stay; a conflict is handed to the conflict agent.") object=[["Repository", repo]] verb="Pull" tone=primary
+            on confirm: pull()
+            on cancel: set pulling = false

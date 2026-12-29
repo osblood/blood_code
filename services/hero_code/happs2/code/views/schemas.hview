@@ -1,0 +1,283 @@
+# Schemas (CODE-KNOW-S07): every .oschema file under the code root, by
+# repository and domain with the domain's state from the scan; open files as
+# tabs in the code editor with oschema highlighting (NEW-CodeIntel); the
+# whole domain checked once the typing pauses, the problems listed with the
+# sibling file they are in; hover for a name's signature, Cmd/Ctrl-click to
+# its definition; Save; and a drawer that asks a model for a schema. The
+# open file and the tabs are in the address (UI-R02).
+#
+# The tree comes from oschema.scan_summary (one row per repository and per
+# domain, about 250 KB for the whole code root, where the file list of
+# oschema.scan is 1.7 MB); a domain's files are read when it is opened, with
+# oschema.scan on that directory alone. A find also matches file names,
+# through file.file_find.
+view schemas "Schemas"
+
+import "widgets/frame"
+
+use blood_code.oschema
+use blood_code.file
+
+state file: string = "" route
+state tabs: [string] = [] route
+state find: string = "" route
+# Only this repository (or any directory under the code root); "" = all.
+state repo: string = "" route
+state open_nodes: [string] = []
+# The text of the open file as typed, and the file it belongs to.
+state draft: string = ""
+state draft_of: string = ""
+# The text the last pause sent to the check, and its file ("" = from disk).
+state checked: string = ""
+state checked_of: string = ""
+state version: int = 0
+state goto: int = -1
+state card: string = ""
+state leaving: string = ""
+state asking: bool = false
+state instruction: string = ""
+state role: string = ""
+state attempts: int = 3
+state applying: bool = false
+# The files of the domains opened so far, read one domain at a time.
+state dfiles: [{path: string, name: string, domain_dir: string}] = []
+state dloaded: [string] = []
+state dreading: string = ""
+state dfailed: {string: string} = {}
+# Every domain whose read failed, kept out of the next read until a rescan:
+# `dfailed` holds only the last one's error, by its tree id.
+state dfailed_dirs: [string] = []
+
+query summary = blood_code.oschema.scan_summary(input={max_depth=0, repo=repo.trim(), refresh=false})
+    remote
+# Rescan walks the code root again; the tree then reads the fresh cache.
+action rescan = call blood_code.oschema.scan_summary(input={max_depth=0, repo=repo.trim(), refresh=true})
+    remote
+    on ok
+        set dfiles = []
+        set dloaded = []
+        set dfailed = {}
+        set dfailed_dirs = []
+        reload summary
+    on err: toast error ("oschema.scan_summary: " + err.message)
+query content = blood_code.file.file_read(input={path=file, root={kind="code", name=""}})
+    when file != ""
+    remote
+
+let coderoot = summary.?value.?coderoot.orValue("")
+fn rel(p: string, root: string) -> string = root != "" && p.startsWith(root + "/") ? p.substring(size(root) + 1) : p
+fn short(p: string) -> string = p.split("/").last().orValue(p)
+fn parent(p: string) -> string = p.substring(0, size(p) - size(short(p)) - 1)
+let doms = summary.?value.?domains.orValue([])
+let word = find.trim().lowerAscii()
+# A find of a file name: the .oschema files whose name holds the word.
+query found = blood_code.file.file_find(input={path=repo.trim(), patterns=["*" + find.trim() + "*.oschema"], recursive=true, max_depth=8, ignore=[], skip_default_ignore=false})
+    when size(word) >= 2 && !word.contains("/")
+    remote
+    debounce 300ms
+let named = found.?value.?entries.orValue([]).filter(e, size(word) >= 2 && !word.contains("/") && string(e.kind) == "file").map(e, {path=e.path, name=e.name, dir=parent(e.path)})
+let named_dirs = named.map(f, f.dir).distinct()
+# The tree: repositories, their domains (with the scan's state), the files.
+# Without a find, the domains of the repositories opened; with one, the
+# domains whose path holds it (all their files) or that hold a file named so.
+let open_repos = open_nodes.filter(n, n.startsWith("r:")).map(n, n.substring(2))
+let open_doms = open_nodes.filter(n, n.startsWith("d:")).map(n, n.substring(2))
+let near = (word == "" && size(open_repos) == 0 ? doms.slice(0, 0) : word == "" ? doms.filter(d, d.repo in open_repos) : doms.filter(d, rel(d.domain_dir, coderoot).lowerAscii().contains(word) || d.domain_dir in named_dirs)).map(d, {dir=d.domain_dir, repo=d.repo, name=d.domain, bad=string(d.status) != "ok", full=(word == "" || rel(d.domain_dir, coderoot).lowerAscii().contains(word)), n=(word == "" || rel(d.domain_dir, coderoot).lowerAscii().contains(word) ? d.files : named.filter(f, f.dir == d.domain_dir).size())})
+let repo_rows = word == "" ? summary.?value.?repos.orValue([]).map(r, {repo=r.repo, n=r.files}) : near.map(d, d.repo).distinct().sort().map(r, {repo=r, n=math.sum(near.filter(d, d.repo == r).map(d, d.n) + [0])})
+let full_open = near.filter(d, d.full && d.dir in open_doms).map(d, d.dir)
+let named_open = near.filter(d, !d.full && d.dir in open_doms).map(d, d.dir)
+let next_dom = full_open.filter(d, !(d in dloaded) && !(d in dfailed_dirs)).first().orValue("")
+let items = repo_rows.map(r, {id="r:" + r.repo, label=r.repo + " · " + string(r.n), parent="", folder=true}) + near.map(d, {id="d:" + d.dir, label=d.name + (d.bad ? " ✗ invalid" : " ✓") + " · " + string(d.n), parent="r:" + d.repo, folder=true}) + dfiles.filter(f, f.domain_dir in full_open).map(f, {id=f.path, label=f.name, parent="d:" + f.domain_dir, folder=false}) + named.filter(f, f.dir in named_open).map(f, {id=f.path, label=f.name, parent="d:" + f.dir, folder=false})
+let bad_domains = math.sum(summary.?value.?repos.orValue([]).map(r, r.invalid) + [0])
+let original = content.?value.?content.orValue("")
+let text = draft_of == file && file != "" ? draft : original
+let dirty = draft_of == file && file != "" && draft != original
+let domain_of = file != "" ? parent(file) : ""
+let repo_of = rel(file, coderoot).split("/").first().orValue("")
+let all_tabs = (file != "" && !(file in tabs)) ? tabs + [file] : tabs
+
+# One domain's files: the scan of that directory alone.
+action read_domain(d: string) = call blood_code.oschema.scan(input={max_depth=1, repo=rel(d, coderoot), refresh=false})
+    remote
+    on ok
+        set dfiles = dfiles.filter(f, f.domain_dir != d) + result.files.filter(f, f.domain_dir == d).map(f, {path=f.path, name=f.name, domain_dir=f.domain_dir})
+        set dloaded = dloaded + [d]
+        set dreading = ""
+    on err
+        set dfailed = {("d:" + d): err.message}
+        set dfailed_dirs = dfailed_dirs + [d]
+        set dreading = ""
+
+# The domain's check and scope are reads: the check follows the file and
+# the text of the last pause (one check per pause, UI-R05), the scope the
+# file as saved.
+query check = blood_code.oschema.check(input={path=file, content=(checked_of == file ? checked : ""), scope=true})
+    when file != ""
+    remote
+query scope = blood_code.oschema.scope(input={path=file, content=""})
+    when file != ""
+    remote
+action definition(path: string, name: string, body: string) = call blood_code.oschema.definition(input={path=path, name=name, content=body})
+    remote
+    on ok
+        if !result.found: toast error ("No definition of " + name + " in this domain")
+        if result.found && result.path == file: set goto = result.line
+        if result.found && result.path != file && !dirty: set goto = result.line
+        if result.found && result.path != file && !dirty: set tabs = result.path in tabs ? tabs : tabs + [result.path]
+        if result.found && result.path != file && !dirty: set file = result.path
+        if result.found && result.path != file && dirty: toast error ("Save " + short(file) + " first: " + name + " is in " + short(result.path) + ":" + string(result.line))
+    on err: toast error ("oschema.definition: " + err.message)
+action save = call blood_code.file.file_write(input={path=file, content=text, root={kind="code", name=""}})
+    remote
+    on ok
+        toast ok ("Saved " + short(file))
+        set draft_of = ""
+        set checked_of = ""
+        reload content
+        reload check
+    on err: toast error ("file.file_write: " + err.message)
+action generate(apply: bool) = call blood_code.oschema.generate(input={path=file, instruction=instruction.trim(), model=role.trim(), max_attempts=attempts, apply=apply})
+    remote
+    on ok
+        set applying = false
+        if result.applied && result.backup_path != "": toast ok ("Applied to " + short(result.path) + "; the old file is kept at " + result.backup_path) action "Open the backup": go editor(open=result.backup_path)
+        if result.applied && result.backup_path == "": toast ok ("Applied to " + short(result.path))
+        if result.applied: set asking = false
+        if result.applied: set draft_of = ""
+        if result.applied: set checked_of = ""
+        if result.applied: set version = version + 1
+        if result.applied: reload content
+        if result.applied: reload check
+        if result.applied: reload scope
+        if result.applied: rescan()
+    on err
+        set applying = false
+        toast error ("oschema.generate: " + err.message)
+
+command save_schema "Save the schema" keys="Mod+S"
+    if dirty: save()
+
+# Open a file of the tree (or a problem's file): with unsaved changes, ask.
+action open_file(to: string, at: int) = local
+    do
+        if dirty && to != file: set leaving = to
+        if !dirty || to == file: set file = to
+        if !dirty || to == file: set goto = at
+        if !dirty && !(to in tabs): set tabs = tabs + [to]
+
+let diags = check.?value.?diagnostics.orValue([])
+let here = diags.filter(d, d.path == file).map(d, {line=d.line, column=d.column, severity=string(d.severity), message=d.message})
+let symbols = scope.?value.?symbols.orValue([]) + scope.?value.?builtins.orValue([])
+let hover = card == "" ? "" : symbols.filter(s, s.name == card).map(s, "`" + s.signature + "`" + (s.doc != "" ? "\n\n" + s.doc : "")).first().orValue("")
+
+CodeFrame "schemas" dirty=dirty
+    # The next opened domain whose files are not read yet.
+    for d in [next_dom].filter(x, x != "") key d max 1
+        Debounce d
+            on settle
+                if !read_domain.running: set dreading = d
+                if !read_domain.running: read_domain(d=d)
+    PageHead "Schemas" sub=(!summary.?value.hasValue() ? "Scanning " + (repo.trim() == "" ? "the code root" : repo.trim()) + "…" : string(summary.?value.?files.orValue(0)) + " schema files in " + string(summary.?value.?repos.orValue([]).size()) + " repositories · " + string(doms.size()) + " domains, " + string(bad_domains) + " with errors" + (repo.trim() != "" ? " · under " + repo.trim() : "") + (summary.?value.?truncated.orValue(false) ? " · first " + string(summary.?value.?files.orValue(0)) + " files: the scan stopped" : ""))
+        Button (rescan.running ? "Rescanning…" : "Rescan") disabled=rescan.running
+            on click: rescan()
+        Button "Ask a model…" disabled=(file == "")
+            on click: set asking = true
+        Button "Save" tone=primary disabled=(!dirty || save.running)
+            on click: save()
+    if summary.?error.hasValue()
+        LoadError of=summary title="The schemas could not be listed" method="blood_code.oschema.scan_summary" retry=true
+            on retry: reload summary
+    Split height="760px"
+        Panel "Schemas" width=340
+            Column gap=2
+                TextInput value<=>find placeholder="Find a schema: repository, domain or file"
+                if !summary.?value.hasValue() && !summary.?error.hasValue()
+                    Skeleton rows=10
+                elif summary.?value.hasValue() && summary.?value.?files.orValue(0) == 0
+                    EmptyState ("No schema files under " + (repo.trim() == "" ? "the code root" : repo.trim()))
+                elif summary.?value.hasValue() && word != "" && near.size() == 0 && !found.loading
+                    EmptyState ("No schema matches “" + find.trim() + "”")
+                # Files, but in no domain of a repository: the tree had no row and
+                # stood blank ("3 schema files in 0 repositories").
+                elif summary.?value.hasValue() && size(items) == 0
+                    EmptyState (string(summary.?value.?files.orValue(0)) + " schema files, none in a repository's domain") sub="The tree lists the .oschema files of the repositories under the code root, by domain. Rescan reads the code root again."
+                else
+                    El style="max-height:680px;overflow:auto"
+                        Tree items lazy=true expanded<=>open_nodes selected=file loading=(dreading == "" ? [] : ["d:" + dreading]) failed=dfailed key="schema-tree"
+                            on select: if !key.startsWith("r:") && !key.startsWith("d:"): open_file(to=key, at=-1)
+        Panel "Editor"
+            Column gap=2
+                Row gap=1 align=center wrap=true
+                    for t in all_tabs key t max 12
+                        El tag="button" class=(t == file ? "hcu-tab on" : "hcu-tab") label=short(t)
+                            on click: open_file(to=t, at=-1)
+                            El (short(t) + (t == file && dirty ? " ●" : "")) tag="span"
+                    if file != ""
+                        IconButton "x" label="Close the tab"
+                            on click
+                                set tabs = all_tabs.filter(x, x != file)
+                                set file = dirty ? file : all_tabs.filter(x, x != file).first().orValue("")
+                if file == ""
+                    EmptyState "Pick a schema on the left. Every file in a domain directory shares one namespace." icon="doc"
+                elif content.loading && !content.?value.hasValue()
+                    Skeleton rows=12
+                elif content.?error.hasValue()
+                    LoadError of=content method="blood_code.file.file_read" retry=true
+                        on retry: reload content
+                else
+                    Text (repo_of + " · domain " + short(domain_of) + " · " + string(check.?value.?types.orValue(0)) + " types, " + string(check.?value.?services.orValue(0)) + " services, " + string(check.?value.?methods.orValue(0)) + " methods in scope") tone=mut size=12
+                    for v in [file + "#" + string(version)] key v max 1
+                        CodeEditor value=text lang="oschema" diagnostics=here hover=hover goto<=>goto height="520px"
+                            on input
+                                set draft = value
+                                set draft_of = file
+                            on pause
+                                set checked = value
+                                set checked_of = file
+                            on hover: set card = word
+                            on definition: definition(path=file, name=word, body=text)
+                    El style="border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto" label="Problems"
+                        Text ("Problems " + string(diags.size()) + " · domain " + short(domain_of) + (check.loading ? " · checking…" : check.?value.hasValue() ? (check.?value.?ok.orValue(false) ? " · no errors" : "") : "")) tone=mut size=12
+                        for d in diags key d.path + ":" + string(d.line) + ":" + string(d.column) + d.message max 200
+                            El tag="button" class="hcu-mi" label=(short(d.path) + ":" + string(d.line))
+                                on click: open_file(to=d.path, at=d.line)
+                                El ((string(d.severity) == "error" ? "✗ " : "! ") + short(d.path) + ":" + string(d.line)) tag="b" style=(string(d.severity) == "error" ? "color:var(--danger);font-family:monospace" : "color:var(--warn);font-family:monospace")
+                                El d.message tag="span" style="font-size:12px;color:var(--mut)"
+    Drawer ("Ask a model about " + short(file)) open=asking width=640
+        on close: set asking = false
+        Column gap=3
+            Field "What to write or change"
+                TextArea value<=>instruction rows=4 placeholder="a struct TestItem with a name and a count"
+            Grid columns=2 gap=3
+                Field "Model role (empty: the default)"
+                    TextInput value<=>role placeholder="code"
+                Field "Attempts"
+                    NumberInput value<=>attempts
+            Row gap=2
+                Button "Draft" disabled=(instruction.trim() == "" || generate.running)
+                    on click: generate(apply=false)
+                Button "Apply…" tone=primary disabled=(!generate.?result.?ok.orValue(false) || generate.running)
+                    on click: set applying = true
+            if generate.running
+                Text "The model is writing; every attempt is checked…" tone=mut
+            if generate.?result.hasValue()
+                Text ((generate.?result.?ok.orValue(false) ? "A valid candidate after " : "No valid candidate after ") + string(generate.?result.?attempts.orValue([]).size()) + " attempts" + (generate.?result.?applied.orValue(false) ? "; applied" : "; nothing written yet")) tone=mut
+                for a in generate.?result.?attempts.orValue([]) key a.attempt max 10
+                    Text ("Attempt " + string(a.attempt) + ": " + (a.ok ? "valid" : string(a.diagnostics.size()) + " problems")) size=12 tone=(a.ok ? "ok" : "danger")
+                DiffView before=original after=generate.?result.?content.orValue("") lang="oschema" mode="unified" height="320px"
+    Confirm open=applying title=("Write the candidate to " + short(file) + "?") effect="The file is replaced by the validated candidate; the old one is kept as a backup, named after Apply." object=[["File", file]] verb="Apply" tone=primary
+        on confirm: generate(apply=true)
+        on cancel: set applying = false
+    Modal ("Leave " + short(file) + " without saving?") open=(leaving != "")
+        on close: set leaving = ""
+        Text "The changes in the editor are not saved." tone=mut
+        slot actions
+            Button "Stay"
+                on click: set leaving = ""
+            Button "Discard" tone=danger
+                on click
+                    set draft_of = ""
+                    set version = version + 1
+                    set file = leaving
+                    set tabs = leaving in tabs ? tabs : tabs + [leaving]
+                    set leaving = ""

@@ -1,0 +1,240 @@
+# Scratchpad (CODE-EDIT-S03): one pad on its own address with the folder and
+# the open file in it (UI-R02): one folder level at a time, folders first; a
+# Markdown file rendered, text as text, anything else as a download; Share
+# behind a dialog, the pad's live links with Revoke, Download, copy the WebDAV
+# and raw addresses (CODE-PAD-R08..R14, R18..R26). Text files can be
+# uploaded into the folder shown.
+view scratchpad "Scratchpad"
+
+import "widgets/frame"
+import "widgets/pads"
+import "widgets/know"
+
+use blood_code.scratchpad
+use blood_code.file
+
+state name: string = "" route
+state dir: string = "" route
+state file: string = "" route
+state tab: string = "files" route
+
+state sharing: bool = false
+state editing: bool = false
+state e_title: string = ""
+state e_description: string = ""
+state e_tags: [string] = []
+
+query pads = blood_code.scratchpad.list()
+    remote
+query tree = blood_code.scratchpad.tree(input={name=name, path=dir})
+    remote
+    when name != ""
+query meta = blood_code.scratchpad.meta(input={name=name, path=file})
+    remote
+    when name != "" && file != ""
+query body = blood_code.file.file_read(input={path=file, root={kind="scratchpad", name=name}})
+    remote
+    when name != "" && file != "" && (meta.?value.?mime.orValue("").startsWith("text/") || file.endsWith(".md") || file.endsWith(".txt") || file.endsWith(".json") || file.endsWith(".toml") || file.endsWith(".html"))
+query shares = blood_code.scratchpad.share_list()
+    remote
+
+let node = ui.node == "" ? "local" : ui.node
+let base = "/" + node + "/blood_code"
+let pad = pads.?value.orValue([]).filter(p, p.canonical_name == name)
+let title = pad.map(p, p.display_name).first().orValue(name)
+let files_n = pad.map(p, p.file_count).first().orValue(0)
+let entries = tree.?value.?entries.orValue([])
+let sorted = entries.filter(e, string(e.kind) == "dir").sortBy(e, e.name) + entries.filter(e, string(e.kind) == "file").sortBy(e, e.name)
+let mime = meta.?value.?mime.orValue("")
+let is_md = file.endsWith(".md") || file.endsWith(".markdown") || mime == "text/markdown"
+let is_text = body.?value.hasValue()
+let is_image = mime.startsWith("image/")
+let up = dir.lastIndexOf("/") > 0 ? dir.substring(0, dir.lastIndexOf("/")) : ""
+let my_shares = shares.?value.orValue([]).filter(s, s.canonical_name == name).size()
+let has_site = pad.map(p, p.has_index_html).first().orValue(false)
+let fname = file.split("/").last().orValue(file)
+
+# Upload: one text file into the folder shown (hero_code writes text).
+action put(file_name: string, text: string) = call blood_code.file.file_write(input={path=(dir == "" ? file_name : dir + "/" + file_name), content=text, root={kind="scratchpad", name=name}})
+    remote
+    on ok: reload tree
+    on err: reload tree
+
+# Download one file: read it, then hand it to the host's save dialog.
+action fetch(p: string, file_name: string) = call blood_code.file.file_read(input={path=p, root={kind="scratchpad", name=name}})
+    remote
+    on ok: save {name=file_name, text=result.content}
+    on err: toast error err.message
+
+action drop(p: string, kind: string) = call blood_code.scratchpad.path_delete(input={name=name, path=p})
+    remote
+    confirm {title="Delete " + p + " from " + name + "?", effect=(kind == "dir" ? "The folder and everything in it are deleted from disk. " : "The file is deleted from disk. ") + "This cannot be undone.", object=[["Scratchpad", name], ["Path", p]], verb="Delete"}
+    on ok
+        if file == p: set file = ""
+        toast ok ("Deleted " + p)
+        reload tree
+        reload pads
+    on err: toast error err.message
+
+action remove = call blood_code.scratchpad.delete(name=name)
+    remote
+    confirm {title="Delete the scratchpad " + name + "?", effect="Its " + string(files_n) + " files are deleted from disk. This cannot be undone.", object=[["Scratchpad", name], ["Files", string(files_n)]], verb="Delete", type=name}
+    on ok
+        toast ok ("Deleted " + name)
+        go scratchpads
+    on err: toast error err.message
+
+action describe = call blood_code.scratchpad.update(input={name=name, display_name=e_title.trim(), description=e_description.trim()})
+    remote
+    on ok: reload pads
+    on err: toast error err.message
+
+action retag = call blood_code.scratchpad.tag_set(input={name=name, tags=e_tags})
+    remote
+    on ok
+        set editing = false
+        toast ok ("Saved " + name)
+        reload pads
+    on err: toast error err.message
+
+# The Upload box: in a widget of its own, because the view's `file` state
+# would hide the `file` its event hands over.
+component PadUpload()
+    event picked(file_name: string, text: string)
+    Upload text="Upload files" text_only=true max=1500000 hint="Text files, into this folder"
+        on file: emit picked(file_name=file.name, text=file.text)
+
+CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=name, to=""}] count=pads.?value.orValue([]).size()
+    PageHead title sub=(name + " · " + string(files_n) + (files_n == 1 ? " file" : " files") + " · " + (pad.size() > 0 ? "tags " + (pad.map(p, p.tags.join(", ")).first().orValue("") == "" ? "none" : pad.map(p, p.tags.join(", ")).first().orValue("")) : ""))
+        Button "Edit…"
+            on click
+                set e_title = title
+                set e_description = pad.map(p, p.description).first().orValue("")
+                set e_tags = pad.map(p, p.tags).first().orValue([])
+                set editing = true
+        MenuButton "Download" title="Download"
+            menu
+                MenuItem "Download all (archive)"
+                    on click: browse (base + "/scratchpads/" + name + "/download")
+                MenuItem "Copy WebDAV address"
+                    on click
+                        copy (base + "/webdav/scratch/" + name + "/")
+                        toast ("Copied the WebDAV address of " + name)
+                if has_site
+                    MenuItem "Open as a site"
+                        on click: browse (base + "/scratchpads/" + name + "/site/index.html")
+                MenuSeparator
+                MenuItem "Delete the scratchpad…" tone=danger
+                    on click: remove()
+        Button "Share…" tone=primary disabled=(!tree.?value.hasValue())
+            on click: set sharing = true
+    if tree.?error.hasValue() && !tree.?value.hasValue()
+        LoadError of=tree method="blood_code.scratchpad.tree" title=("No scratchpad " + name) hint="It may have been deleted or renamed. Go back to Scratchpads." retry=true
+            on retry: reload tree
+        Link "Back to Scratchpads"
+            on click: go scratchpads
+    else
+        KnowTabs tabs=[{label="Files", to="files"}, {label="Shares " + string(my_shares), to="shares"}] on=tab
+            on pick: set tab = to
+        # The Files tab is always drawn (taking a Split out of the page is not safe);
+        # the Shares tab adds the live links of this pad under it.
+        Column gap=3
+            Split height="620px"
+                Panel (name + " / " + dir) width=380
+                    Column gap=2
+                        PadUpload
+                            on picked: put(file_name=file_name, text=text)
+                        if dir != ""
+                            Button "Up" size=sm icon="arrow-up"
+                                on click
+                                    set dir = up
+                                    set file = ""
+                        if tree.loading && !tree.?value.hasValue()
+                            Skeleton rows=5
+                        elif size(sorted) == 0
+                            EmptyState "This folder is empty."
+                        else
+                            Table sorted as f key=f.path search=false page_size=0 selected=file
+                                on select
+                                    if entries.exists(x, x.path == key && string(x.kind) == "dir"): set dir = key
+                                    if entries.exists(x, x.path == key && string(x.kind) == "dir"): set file = ""
+                                    if entries.exists(x, x.path == key && string(x.kind) == "file"): set file = key
+                                Col "Name" by=f.name
+                                    Row gap=2 align=center
+                                        Icon (string(f.kind) == "dir" ? "folder" : "doc")
+                                        Text (f.name + (string(f.kind) == "dir" ? "/" : "")) mono=true
+                                Col "Size" width="80px" by=f.size align=right
+                                    if string(f.kind) == "file"
+                                        Size f.size
+                                Col "Changed" width="100px" by=f.modified
+                                    Ago f.modified
+                                Col "" width="60px" sort=false
+                                    MenuButton "⋯" size=sm title=("Actions for " + f.name)
+                                        menu
+                                            if string(f.kind) == "file"
+                                                MenuItem "Download"
+                                                    on click: fetch(p=f.path, file_name=f.name)
+                                                MenuItem "Copy raw address"
+                                                    on click
+                                                        copy (base + "/scratchpads/" + name + "/raw/" + f.path)
+                                                        toast ("Copied the address of " + f.name)
+                                            MenuSeparator
+                                            MenuItem "Delete…" tone=danger
+                                                on click: drop(p=f.path, kind=string(f.kind))
+                Panel (file == "" ? "File" : fname)
+                    Column gap=2 scroll=true
+                        if file == ""
+                            EmptyState "Pick a file on the left"
+                        else
+                            Row gap=2 align=center wrap=true
+                                Text file mono=true
+                                Spacer
+                                Link "Open raw ↗"
+                                    on click: browse (base + "/scratchpads/" + name + "/raw/" + file)
+                                Link "Copy address"
+                                    on click
+                                        copy (base + "/scratchpads/" + name + "/raw/" + file)
+                                        toast ("Copied the address of " + fname)
+                                Link "Delete…"
+                                    on click: drop(p=file, kind="file")
+                            LoadError of=meta method="blood_code.scratchpad.meta" retry=true
+                                on retry: reload meta
+                            LoadError of=body method="blood_code.file.file_read" retry=true
+                                on retry: reload body
+                            if body.loading || meta.loading
+                                Skeleton rows=6
+                            elif is_md && is_text
+                                Markdown body.?value.?content.orValue("")
+                            elif is_text
+                                FileText file text=body.?value.?content.orValue("")
+                            else
+                                Column gap=2
+                                    Text ((is_image ? "An image" : "A binary file") + " (" + mime + "): open it raw, or download it.") tone=mut
+                                    Row gap=2
+                                        Button "Open raw"
+                                            on click: browse (base + "/scratchpads/" + name + "/raw/" + file)
+                                        Button "Download"
+                                            on click: browse (base + "/scratchpads/" + name + "/raw/" + file)
+        if tab == "shares"
+            PadShares shares=shares.?value.orValue([]) of=shares pad=name
+                on changed: reload shares
+                on retry: reload shares
+    PadShareDialog pad=name title=title has_site=has_site file=file open=sharing
+        on close: set sharing = false
+        on made: reload shares
+    Modal ("Edit " + name) open=editing
+        on close: set editing = false
+        Column gap=3
+            Field "Display name" hint=("The folder stays " + name)
+                TextInput value<=>e_title
+            Field "Description"
+                TextInput value<=>e_description placeholder="What this pad holds"
+            Field "Tags"
+                TagInput value<=>e_tags placeholder="Add a tag"
+        slot actions
+            Button "Cancel"
+                on click: set editing = false
+            Button "Save" tone=primary disabled=(describe.running || retag.running)
+                on click
+                    describe()
+                    retag()

@@ -1,0 +1,88 @@
+# Skill (CODE-AGENT-S02): one skill on its own address (skill?name=…): what
+# it is for, its tags, technology and collection, its body rendered with a
+# table of contents, and its Markdown edited in place (CodeEditor). Save
+# writes the file after a confirmation that says it is not committed (Sync on
+# Skills commits it); leaving with unsaved edits asks first. Tags are
+# read-only: skills.tag_set answers that they cannot be changed.
+view skill "Skill"
+
+import "widgets/frame"
+import "widgets/agents"
+
+use blood_code.skills
+
+state name: string = "" route
+state editing: bool = false
+state draft: string = ""
+
+query sk = blood_code.skills.list(force=false)
+    remote
+query body = blood_code.skills.get(name=name)
+    when name != ""
+    remote
+
+let meta = sk.?value.?skills.orValue([]).filter(s, s.name == name)
+let text = body.?value.?markdown.orValue("")
+let path = body.?value.?path.orValue("")
+let dirty = editing && draft != text
+
+action save = call blood_code.skills.save(input={name=name, markdown=draft})
+    remote
+    confirm {title="Save the skill " + name + "?", effect="The file on disk is overwritten with your text. It is not committed: Sync on the Skills screen commits and pushes hero_skills.", object=[["Skill", name], ["File", path]], verb="Save", tone="primary"}
+    on ok
+        set editing = false
+        toast ok ("Saved " + name + ": not committed yet") action "Open Skills": go skills
+        reload body
+    on err: toast error ("skills.save: " + err.message)
+
+command save_key "Save" keys="Mod+S"
+    if dirty: save()
+
+CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}] dirty=dirty
+    PageHead name sub=(path != "" ? path : body.?error.hasValue() ? "The skill could not be read" : "Reading the skill…")
+        if editing
+            Button "Cancel"
+                on click
+                    set draft = text
+                    set editing = false
+            Button "Save" tone=primary disabled=(save.running || !dirty)
+                on click: save()
+        else
+            Button "Edit" tone=primary disabled=!body.?value.hasValue()
+                on click
+                    set draft = text
+                    set editing = true
+    match body
+        loading
+            Skeleton rows=10
+        err e
+            LoadError error=e method="blood_code.skills.get" title=("No skill " + name) hint="The skill could not be read: check its name, or pick it on the Skills screen." retry=true of=body
+                on retry: reload body
+            Button "Back to Skills"
+                on click: go skills
+        ok _
+            for m in meta key m.name max 1
+                Card
+                    Column gap=2
+                        Text m.?description.orValue("")
+                        Row gap=3 align=center wrap=true
+                            Text "Tags" tone=mut size=12
+                            TagList m.?tags.orValue([])
+                            Text ("Technology " + m.?technology.orValue([]).join(", ")) tone=mut size=12
+                            Text ("Collection " + m.?collection.orValue("")) tone=mut size=12
+                        Text "Tags are read from the skill's .toml sidecar and cannot be edited here." tone=faint size=12
+                        if m.?purposes.orValue([]).size() > 0
+                            Accordion
+                                AccordionItem ("Purposes (" + string(m.?purposes.orValue([]).size()) + ")")
+                                    for p in m.?purposes.orValue([]) key p max 60
+                                        Text ("· " + p) tone=mut size=12
+            if editing
+                Note "Editing the Markdown in place. Save writes the file; Cancel drops the edit."
+                CodeEditor value<=>draft lang="markdown" height="640px"
+            else
+                Row gap=4 align=start
+                    Card
+                        El style="min-width:0;max-width:860px"
+                            Markdown text
+                    El style="width:240px;flex-shrink:0;position:sticky;top:0"
+                        MarkdownToc text

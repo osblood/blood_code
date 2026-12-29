@@ -1,7 +1,6 @@
 /// hero_code in Blood: repos, files, git, jobs, skills, scratchpads and the rest of the workbench.
 Package {
     name: "workbench"
-    entry: "workbench.main"
     // `hero_carried_*`: services/hero_code in the program, from `oschema meta`.
     ffi: Ffi { symbols: ["mallopt", "hero_carried_*"], common: Link { c_sources: ["gen/carried.c"], include_dirs: ["gen"] } }
     deps: [

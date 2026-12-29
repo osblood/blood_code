@@ -1,0 +1,8 @@
+/// Program entry for `blood_code`.
+namespace workbench
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native, Inside, Allocator } {
+        run_main()
+    }
+}

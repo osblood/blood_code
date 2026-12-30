@@ -4,6 +4,6 @@ Package {
     name: "proc"
     deps: [
         Dep { name: "rpcbin" },
-        Dep { name: "store", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "store", caps: [.Clock, .Fs, .Random, .Stdio] },
     ]
 }

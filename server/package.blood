@@ -10,12 +10,12 @@ Package {
         Dep { name: "drive" },
         Dep { name: "foundry", caps: [.Fs, .Net] },
         Dep { name: "git_work", caps: [.Env, .Fs, .Process] },
-        Dep { name: "proc", caps: [.Clock, .Env, .Fs, .Net, .Stdio] },
+        Dep { name: "proc", caps: [.Clock, .Env, .Fs, .Net, .Random, .Stdio] },
         Dep { name: "schema_read" },
         Dep { name: "skill_book" },
-        Dep { name: "store", caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "store", caps: [.Clock, .Fs, .Random, .Stdio] },
         Dep { name: "regex", source: .Blood },
         Dep { name: "sql", source: .Blood, caps: [.Clock] },
-        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] },
+        Dep { name: "sql.sqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] },
     ]
 }

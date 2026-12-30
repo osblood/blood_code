@@ -17,7 +17,7 @@ priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.Abou
 
 /// What runs for each call. Each write of a row is a transaction of its own: a call here can also wait for git or for
 /// a job, and nothing else could be written meanwhile.
-priv layer App(methods: Vec<rpcbin.Method>, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>): rpcbin.Handler needs { sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks } {
+priv layer App(methods: Vec<rpcbin.Method>, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>): rpcbin.Handler needs { sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         may_call(who, methods[index].full)?
         provide { workbench.vfs.Drives.Of(desk, change, seen) } { answer(index, who, params)? }
@@ -40,7 +40,7 @@ priv fn may_call(who: rpcbin.SessionInfo, full: str) needs { workbench.Home, std
 }
 
 /// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
-priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks } fails { rpcbin.Fault, rpcbin.Malformed } {
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
     provide { rpcbin.Caller.Is(who) } {
         provide {
             workbench.collections.CollectionsRows.Stored, workbench.context.ContextRows.Stored, workbench.mcp.McpRows.Stored, workbench.skills.SkillsRows.Stored,

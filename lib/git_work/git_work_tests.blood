@@ -38,7 +38,7 @@ test "it sees the same as git" {
         let s = state(".", ignore_rules())?
         assert s.branch == run(".", ["branch", "--show-current"], 1)?.trim()
         assert s.head == run(".", ["rev-parse", "HEAD"], 1)?.trim()
-        let theirs = [l.clone() for l in run(".", ["status", "--porcelain", "--untracked-files=all"], 1)?.lines() if l != ""]
+        let theirs = [l.clone() for l in run(".", ["status", "--no-renames", "--porcelain", "--untracked-files=all"], 1)?.lines() if l != ""]
         assert s.changes.len() == theirs.len()
         let commits = log(".", "", 5)?
         assert commits[0].hash == s.head

@@ -7,7 +7,7 @@ priv fn differs(p: str, rules: Vec<str>) -> str needs { std.sys.Fs, std.sys.Proc
     let branch = git_work.run(p, ["branch", "--show-current"], 1) ?? "?"
     if branch.trim() != s.branch { out.push("branch ${branch.trim()} ${s.branch}; ") }
     let n: u64 = 0
-    let said = git_work.run(p, ["status", "--ignore-submodules", "--porcelain", "--untracked-files=all"], 1) ?? ""
+    let said = git_work.run(p, ["status", "--ignore-submodules", "--no-renames", "--porcelain", "--untracked-files=all"], 1) ?? ""
     for l in said.lines() { if l != "" { n += 1 } }
     if n != s.changes.len() { out.push("changes $n ${s.changes.len()}; ") }
     let apart = git_work.run(p, ["rev-list", "--left-right", "--count", "HEAD...@{upstream}"], 1) ?? ""

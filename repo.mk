@@ -19,6 +19,10 @@ ui: libs ## The window, in target/hcode_ui
 	@mkdir -p target
 	@$(BLOOD_LIB)/scripts/build_window.py code_ui.main target/hcode_ui.new && mv -f target/hcode_ui.new target/hcode_ui
 
+# The build farm makes `release` and then this one, and takes the programs that stand in target/.
+.PHONY: app
+app: ui
+
 install-ui: ui ## Build the window and put it in ~/hero/bin, as hcode_ui
 	@mkdir -p $(BIN) && cp target/hcode_ui $(BIN)/hcode_ui.new && mv -f $(BIN)/hcode_ui.new $(BIN)/hcode_ui
 

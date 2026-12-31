@@ -142,6 +142,9 @@ priv fn top(s: State, mut v: ui.View<Msg>) {
         hero.text(mut v, "page", status_word(s.page), t, hero.Text { size: 16.0, face: ui.FACE_SEMIBOLD })
         gap(mut v)
         hero.button(mut v, "find", "Go to a page or repository   ⌘K", t, hero.Button { variant: .Outline, size: .Sm, radius: .Md, icon: .Some(.Search) }, act(.Palette, ""))
+        if !s.dock_dir.is_empty() {
+            hero.button(mut v, "dock_back", "Back to Blood OS", t, hero.Button { variant: .Secondary, size: .Sm, radius: .Md, icon: .Some(.ArrowLeft) }, act(.DockBack, ""))
+        }
         icon_button(mut v, "stats", "System stats", .Activity, t, act(.Stats, ""))
         icon_button(mut v, "docs", "Documentation", .Book, t, .Go { page: .Docs })
         icon_button(mut v, "reload", "Read again", .RefreshCw, t, act(.Reload, ""))

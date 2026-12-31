@@ -491,6 +491,7 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
         .Shade => s.theme = github(!s.theme.is_dark())
         .Palette => palette(mut s, mut cmds)
         .Stats => { s.stats_open = !s.stats_open; if s.stats_open { read_stats(mut s)? } }
+        .DockBack => ()
         .Mark => flip(mut s.marked, key)
         .MarkAll => {
             let all = [r.path.clone() for r in s.shown_repos("local")]

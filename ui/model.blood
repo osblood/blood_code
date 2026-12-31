@@ -34,7 +34,7 @@ pub enum Ask { AddRepo, RepoTags, DropRepo, Push, NewBranch, DropBranch, NewFile
 /// What a button does. `key` in Msg.Do says with what.
 @derive(Copy, Eq)
 pub enum Act {
-    Reload, Back, Forward, Shade, Palette, Stats
+    Reload, Back, Forward, Shade, Palette, Stats, DockBack
     // Repositories. Without a key it is for all that are marked.
     Mark, MarkAll, MarkChanged, ChangedOnly, Kind, Row, Pull, Push, Build, Install, Restart, Check, Info, Hide, FetchAll, Clone, ToIde, ToDiffs, Branches, Switch
     // A repository of Foundry, and the network drive of hero_router.
@@ -262,6 +262,7 @@ pub struct State {
     pub palette: hero.PickerState
     pub notices: Vec<hero.Toast> = []
     pub notice: u64 = 0
+    pub dock_dir: str = ""
 }
 
 pub const NOBODY: str = "-"

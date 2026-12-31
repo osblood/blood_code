@@ -38,7 +38,8 @@ Open the **System** page in `hcode_ui` to inspect the running `blood_code` serve
 | `hcode_ui --file '<json>'` | — | Open a single file in a focused standalone editor window (`1100×800`). |
 | `hcode_ui --debug NAME [--visible]` | — | Launch with the `ui_debug` probe for automated UI inspection and tests. |
 | `CODE_SERVICE` | `blood_code` | Connect the window to an alternate service name. |
-| `CODE_PREFS` | `$PATH_VAR/code_app/theme` | Path to theme preference file (`.bar` and `.show` sidecars store rail width and repo kind toggles). |
+| `CODE_PREFS` | `$PATH_VAR/code_app/theme` | Where the window keeps the width of the rail and the repo kinds it shows, in this name with `.bar` and `.show`. |
+| `HERO_THEME_ENV` | `~/.config/hero-blood/theme.env` | Light or dark, one setting for all Blood windows. |
 | `CODE_POLL` | `3000` | Polling interval in milliseconds for background jobs and stats (`0` disables periodic polling). |
 
 ## Developer `make` Targets

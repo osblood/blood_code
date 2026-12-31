@@ -29,7 +29,8 @@ again, with `--file`. `⌘B` makes the bar at the left slim, `⌘⇧B` takes the
 | Variable | What it does |
 |---|---|
 | `CODE_SERVICE` | another service than `blood_code` |
-| `CODE_PREFS` | another file for the chosen theme. Beside it are `.bar` and `.show`, for the bar and the kinds of repositories |
+| `CODE_PREFS` | the name before `.bar` and `.show`, the files for the bar and the kinds of repositories |
+| `HERO_THEME_ENV` | another file for light or dark, which all Blood windows share: `~/.config/hero-blood/theme.env` |
 | `CODE_POLL` | milliseconds between two looks at what runs, 3000 without it, 0 for never |
 
 `make ui-test PICTURES=<folder>` does the main work in windows that are not on the screen.

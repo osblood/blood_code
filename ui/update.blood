@@ -487,10 +487,8 @@ pub fn does(mut s: State, act: Act, key: str, mut cmds: ui.Cmds<Msg>) needs { st
         .Reload => if s.alone == "" { load(mut s)? } else if s.tabs.len() == 0 { open_alone(mut s)? }
         .Back => if (try s.back.pop()) is .Ok(p) { s.forward.push(s.page); s.page = p; s.view = .None; load(mut s)? }
         .Forward => if (try s.forward.pop()) is .Ok(p) { s.back.push(s.page); s.page = p; s.view = .None; load(mut s)? }
-        .Shade => {
-            s.theme = github(!s.theme.is_dark())
-            if s.prefs != "" { std.sys.Fs.write_atomic(s.prefs, std.bytes.of_str(if s.theme.is_dark() { "dark" } else { "light" })) ?? () }
-        }
+        // `ui_debug.run_shaded` keeps it, for all windows.
+        .Shade => s.theme = github(!s.theme.is_dark())
         .Palette => palette(mut s, mut cmds)
         .Stats => { s.stats_open = !s.stats_open; if s.stats_open { read_stats(mut s)? } }
         .Mark => flip(mut s.marked, key)

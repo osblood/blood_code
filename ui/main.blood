@@ -44,8 +44,8 @@ pub fn main() -> u8 {
         let folder = "${std.sys.Env.var("PATH_VAR") ?? "$home/hero/var"}/code_app"
         std.sys.Fs.make_dir_all(folder) ?? ()
         let prefs = std.sys.Env.var("CODE_PREFS") ?? "$folder/theme"
-        // Without a kept choice it is dark, as hero_code is.
-        let s = State.new(std.sys.Env.var("CODE_SERVICE") ?? "blood_code", (std.sys.Fs.read_text(prefs) ?? "dark") != "light")
+        let shade = command_line.Shade.of(std.os.args())
+        let s = State.new(std.sys.Env.var("CODE_SERVICE") ?? "blood_code", shade.dark)
         s.prefs = prefs
         s.socket = rpcbin.socket_of(s.service)
         s.router = rpcbin.router()
@@ -61,6 +61,6 @@ pub fn main() -> u8 {
         s.ticking = false
         let title = if s.tabs.len() > 0 && s.alone != "" { name_of(s.tabs[0].path) } else { "Code" }
         let (wide, high): (f32, f32) = if s.alone != "" { (1100.0, 800.0) } else { (1440.0, 900.0) }
-        ui_debug.run(title, wide, high, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds })
+        ui_debug.run_shaded(title, wide, high, move shade, move s, { s, mut v => draw(s, mut v) }, { mut s, move msg, move cmds => step(mut s, msg, mut cmds); move cmds }, { s => s.theme.is_dark() }, { mut s, dark => { s.theme = github(dark) } })
     }
 }

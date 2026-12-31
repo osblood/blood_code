@@ -263,6 +263,7 @@ pub struct State {
     pub notices: Vec<hero.Toast> = []
     pub notice: u64 = 0
     pub dock_dir: str = ""
+    pub should_quit: bool = false
 }
 
 pub const NOBODY: str = "-"

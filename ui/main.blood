@@ -78,7 +78,7 @@ priv fn zone() -> i64 needs { std.sys.Process } {
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
+    provide { std.os.Libc, std.sys.Host, ui.WindowHost, std.tasks.PoolTasks } {
         if command_line.standard(command_line.About { name: "hcode_ui", version: workbench.VERSION, line: "The workbench of this Hero: repositories, files, changes, jobs, skills and more", serves: false, window: true }, std.os.args()) is .Some(code) { return code }
         let home = std.sys.Env.var("HOME") ?? ""
         let folder = "${std.sys.Env.var("PATH_VAR") ?? "$home/hero/var"}/code_app"

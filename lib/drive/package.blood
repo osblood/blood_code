@@ -1,2 +1,0 @@
-/// `drive`: folders of this disk as a drive that other programs read and change.
-Package { name: "drive" }

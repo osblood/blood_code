@@ -35,3 +35,12 @@ ui-run: ui ## Build it and open it. The server must run: make run
 ui-test: ui ## The main work in the window, on the real server, off the screen. PICTURES=<folder> keeps what it saw
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
 	@ui/test/window_test.py target/hcode_ui $(PICTURES)
+
+##@ Documentation
+HDOCS ?= $(BIN)/hdocs
+.PHONY: docs-check docs-build
+docs-check: ## Check manual chapter order and links
+	@$(HDOCS) check docs/blood_code_manual
+
+docs-build: ## Build the Blood Code Manual (PDF + ebook) in strict mode
+	@$(HDOCS) build docs/blood_code_manual --strict

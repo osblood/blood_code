@@ -1,0 +1,6 @@
+title    = "Blood Code Manual"
+subtitle = "Native Coding Workbench, Git Diffs, OSchema Explorer, and VFS Drives for Hero"
+author   = "Hero Engineering"
+date     = "2026"
+template = "clean-eu"
+formats  = ["pdf", "ebook"]

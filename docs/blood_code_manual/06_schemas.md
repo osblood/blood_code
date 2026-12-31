@@ -1,0 +1,1 @@
+!!oschemas path:../../services/hero_code/oschemas order:code,file,git,vfs,job,context,skills,collections,scratchpad,oschema,system,mcp,logs,dav,git_flow,build_flow,docs_build,mdedit,publish,repair,repo name:'Service Schemas'

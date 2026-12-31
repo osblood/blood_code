@@ -66,7 +66,6 @@ Thumbs.db
 # Our own libraries, ported from Rust: lib.own names them, and they are in Git here.
 !/lib/code_color/
 !/lib/code_tree/
-!/lib/drive/
 !/lib/foundry/
 !/lib/git_work/
 !/lib/proc/

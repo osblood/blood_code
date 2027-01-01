@@ -70,8 +70,6 @@ What Blood did not have is ported from Rust, as libraries that another program c
 | `scratchpad` | `explorer_url`, `share_create`, `share_list`, `share_revoke` |
 | `skills` | `fix` |
 
-This is research: no Hero runs on it.
-
 ## Licence
 
 Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Incubaid NV, Belgium. What comes from others is in [NOTICE](NOTICE).

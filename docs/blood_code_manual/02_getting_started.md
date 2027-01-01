@@ -34,7 +34,9 @@ Blood Code opens inside Hero Navigator:
 hnav --app ~/hero/code/blood_code/services/hero_code/happs2/code
 ```
 
-Choose the dark or the light theme at the top right. The old window is `hcode_ui`; the walkthrough below shows its pages, and the same pages are in Hero Navigator.
+Choose the dark or the light theme at the top right. The old window is `hcode_ui`; the walkthrough below shows its pages, and the same pages are in Hero Navigator. Both show the same data.
+
+You can also pass `--light` to `hnav` to start in the light theme.
 
 ## Five-Minute Walkthrough
 

@@ -13,7 +13,7 @@ Blood Code is organized as a single-service binary (`hcode`) with its screens as
 - Service Layer (hcode --server)
   - Binary RPC over rpc_bin.sock
   - Admin & VFS session authorization via hero_router
-  - 21 OSchema domains (207 methods)
+  - 21 OSchema domains (209 methods)
   - SQLite + store persistence (blood_code.sqlite)
 - Repo-Owned Blood Libraries (lib/)
   - git_work (status, diffs, hunks, history)
@@ -37,6 +37,16 @@ Blood Code is organized as a single-service binary (`hcode`) with its screens as
 - **Persistence:** Structured records for `collections`, `context`, `mcp`, and `skills` — plus repository visibility, tags, and scratchpad metadata — live in `$PATH_VAR/blood_code/blood_code.sqlite` with a background flush task (`store.keep_on_disk`).
 - **Carried metadata:** The `services/hero_code/` contract (all 21 `.oschema` domains and `happs`/`happs2` bundles) is compiled into the `hcode` binary (`server/gen/carried.blood`) so `hcode --meta` and Hero Navigator can inspect it without a source checkout.
 
+## How Blood Code Differs from `hero_code`
+
+Blood Code implements the `hero_code` service contract in Blood while introducing several focused improvements:
+
+- **Binary RPC only (`rpc_bin.sock`):** Blood Code exposes no HTTP server of its own. Files and network drives travel over the shared Hero `vfs` interface, and `hero_router` bridges WebDAV requests when you open a network drive.
+- **Built-in `git` domain:** Status, history, commit inspection, branch management, and hunk-level discards run directly inside `blood_code` through its `git_work` library rather than hopping through `hero_system_sal`.
+- **First-class Foundry roots:** Repositories hosted in Hero Foundry open in the IDE just like local Git repositories, complete with branch selection and commit-on-save semantics.
+- **No Slides surface:** Slide decks are intentionally excluded from both the window and the contract so the workbench stays focused on code, schemas, books, and operational jobs.
+- **Blood-aware builds:** Repositories containing a `package.lock` file build with `make`, while Rust and other Hero repositories build with `lab build`.
+
 ## Repo-Owned Blood Libraries
 
 Reusable functionality lives in eight standalone Blood packages under `lib/` (listed in `lib.own`) alongside shared packages synced from `blood_lib` via `lib.mk`:
@@ -54,21 +64,21 @@ Reusable functionality lives in eight standalone Blood packages under `lib/` (li
 
 ## Domain Implementation Coverage
 
-Blood Code carries the complete 21-domain `hero_code` contract (207 methods total): **127 methods** are implemented live in Blood today, while **80 methods** return `not written yet` (including six reserved domains kept in the compiled contract for wire compatibility: `build_flow` 6, `docs_build` 12, `mdedit` 11, `publish` 2, `repair` 12, and `repo` 14).
+Blood Code carries the complete 21-domain `hero_code` contract (209 methods, without those that every stored type gets, such as get, set and list): **129 methods** are implemented live in Blood today, while **80 methods** return `not written yet` (including six reserved domains kept in the compiled contract for wire compatibility: `build_flow` 6, `docs_build` 12, `mdedit` 11, `publish` 2, `repair` 12, and `repo` 14).
 
 ```chart
 type   = "bar"
 title  = "Live vs. Planned Methods Across Active Blood Code Domains"
 height = 420
-x      = ["code", "vfs", "git", "file", "scratchpad", "job", "mcp", "skills", "collections", "git_flow", "logs", "system", "oschema"]
+x      = ["code", "vfs", "git", "file", "scratchpad", "job", "mcp", "skills", "collections", "git_flow", "logs", "system", "oschema", "context", "dav"]
 
 [[series]]
 name = "Implemented"
-data = [20, 20, 13, 12, 12, 8, 8, 7, 5, 5, 5, 5, 4]
+data = [20, 20, 13, 12, 12, 8, 9, 7, 5, 5, 5, 5, 5, 2, 1]
 
 [[series]]
 name = "Not yet implemented"
-data = [2, 0, 0, 0, 5, 1, 1, 1, 3, 4, 0, 4, 1]
+data = [2, 0, 0, 0, 5, 1, 1, 1, 3, 4, 0, 4, 1, 0, 1]
 ```
 
 <!-- mdbooklet:page-break -->

@@ -467,11 +467,15 @@ def typed_on(s):
     """What is typed while a commit runs stays; what was committed is cleared."""
     hook = f"{REPO}/.git/hooks/pre-commit"
     os.makedirs(os.path.dirname(hook), exist_ok=True)
-    open(hook, "w").write("#!/bin/sh\nsleep 3\n")
+    # The commit waits for us, not for a clock: on a busy computer the typing came after it. At most a minute.
+    open(hook, "w").write("#!/bin/sh\nfor i in $(seq 600); do [ -e .git/test_go ] && exit 0; sleep 0.1; done\n")
     os.chmod(hook, 0o755)
     s.write("Commit message", "test one")
     s.press("Commit, not pushed")
     s.type_in("test one", " and the next")
+    s.wait("test one and the next", find="and the next")
+    assert git("log", "-1", "--format=%s").strip() != "test one", "the commit did not wait"
+    open(f"{REPO}/.git/test_go", "w").close()
     s.until(lambda: git("log", "-1", "--format=%s").strip() == "test one", 15)
     s.wait("Committed as", find="Committed as")
     s.wait("test one and the next", find="and the next")

@@ -6,7 +6,7 @@ This chapter walks you through installing, starting, and using Blood Code in fiv
 
 Before starting Blood Code, make sure your Hero workstation has:
 
-- **Blood toolchain** (0.0.25 or newer; 0.0.28 recommended) installed in `~/.local/blood/`.
+- **Blood toolchain** (0.0.29) installed in `~/.local/blood/`.
 - **`hero_router` and `hero_proc`** running locally so sessions, background jobs, and VFS network drives work seamlessly.
 - **Installed binaries** (`hcode`, `hcode_ui`, and optionally `hnav`) in `~/hero/bin/`.
 

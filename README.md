@@ -74,8 +74,6 @@ What Blood did not have is ported from Rust, as libraries that another program c
 | `skills` | `fix` |
 | `system` | `autoupdate_get`, `autoupdate_run`, `autoupdate_set`, `autoupdate_tick` |
 
-This is research: no Hero runs on it.
-
 ## Licence
 
 Apache License 2.0, see [LICENSE](LICENSE). Copyright 2026 Incubaid NV, Belgium. What comes from others is in [NOTICE](NOTICE).

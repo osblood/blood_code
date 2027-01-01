@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540" font-family="ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace" role="img" aria-label="The windows and network drives ask one service. It reads your repositories itself, and gives long work to hero_proc">
+<defs><marker id="r" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#ff4258"/></marker><marker id="d" markerWidth="9" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0L9 4L0 8z" fill="#c9c3bc"/></marker></defs>
+<rect width="960" height="540" fill="#0a0a0a"/>
+<rect x="20" y="20" width="111" height="24" fill="#ff4258"/>
+<text x="28" y="37" font-size="14" fill="#0a0a0a" font-weight="600">WHO USES IT</text>
+<rect x="20" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="32" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The window: hcode_ui</text>
+<text x="32" y="102" font-size="13" fill="#c9c3bc">the whole workbench</text>
+<rect x="335" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="347" y="79" font-size="15" fill="#f4f1ee" font-weight="600">The Navigator: hnav</text>
+<text x="347" y="102" font-size="13" fill="#c9c3bc">the same work, in a tab</text>
+<rect x="650" y="54" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="662" y="79" font-size="15" fill="#f4f1ee" font-weight="600">Any app that opens folders</text>
+<text x="662" y="102" font-size="13" fill="#c9c3bc">a network drive, WebDAV</text>
+<polyline points="165,116 165,226" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="480,116 480,226" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="795,116 795,146" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="650" y="148" width="290" height="62" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="662" y="173" font-size="15" fill="#f4f1ee" font-weight="600">hero_router</text>
+<text x="662" y="196" font-size="13" fill="#c9c3bc">makes the drive of it</text>
+<polyline points="795,210 795,226" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="20" y="194" width="93" height="24" fill="#ff4258"/>
+<text x="28" y="211" font-size="14" fill="#0a0a0a" font-weight="600">YOUR HERO</text>
+<rect x="20" y="228" width="920" height="82" rx="6" fill="#161413" stroke="#ff4258" stroke-width="2"/>
+<text x="32" y="253" font-size="15" fill="#f4f1ee" font-weight="600">The service: hcode</text>
+<text x="32" y="276" font-size="13" fill="#c9c3bc">lists, reads, edits, searches and compares. Knows skills, contexts and schemas</text>
+<text x="32" y="296" font-size="13" fill="#c9c3bc">only for this Hero and its admins. A drive has a key of its own</text>
+<polyline points="210,310 210,366" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="360,310 360,366" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="600,310 600,366" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<polyline points="835,310 835,366" fill="none" stroke="#ff4258" stroke-width="2" marker-end="url(#r)"/>
+<rect x="20" y="334" width="154" height="24" fill="#ff4258"/>
+<text x="28" y="351" font-size="14" fill="#0a0a0a" font-weight="600">WHAT IT WORKS ON</text>
+<rect x="20" y="368" width="210" height="122" rx="6" fill="#161413" stroke="#ff4258" stroke-width="2"/>
+<text x="32" y="393" font-size="15" fill="#f4f1ee" font-weight="600">Your code folder</text>
+<text x="32" y="416" font-size="13" fill="#c9c3bc">repositories in Git,</text>
+<text x="32" y="436" font-size="13" fill="#c9c3bc">on your disk, as</text>
+<text x="32" y="456" font-size="13" fill="#c9c3bc">they are</text>
+<rect x="255" y="368" width="210" height="122" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="267" y="393" font-size="15" fill="#f4f1ee" font-weight="600">Foundry</text>
+<text x="267" y="416" font-size="13" fill="#c9c3bc">repositories there.</text>
+<text x="267" y="436" font-size="13" fill="#c9c3bc">Each save is a</text>
+<text x="267" y="456" font-size="13" fill="#c9c3bc">commit</text>
+<rect x="490" y="368" width="220" height="122" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="502" y="393" font-size="15" fill="#f4f1ee" font-weight="600">hero_proc</text>
+<text x="502" y="416" font-size="13" fill="#c9c3bc">pull, push, build</text>
+<text x="502" y="436" font-size="13" fill="#c9c3bc">and scripts, as jobs</text>
+<text x="502" y="456" font-size="13" fill="#c9c3bc">that go on without</text>
+<text x="502" y="476" font-size="13" fill="#c9c3bc">the window</text>
+<rect x="735" y="368" width="205" height="122" rx="6" fill="#161413" stroke="#3a3431" stroke-width="1.5"/>
+<text x="747" y="393" font-size="15" fill="#f4f1ee" font-weight="600">One SQLite file</text>
+<text x="747" y="416" font-size="13" fill="#c9c3bc">tags, contexts,</text>
+<text x="747" y="436" font-size="13" fill="#c9c3bc">agent tools, and</text>
+<text x="747" y="456" font-size="13" fill="#c9c3bc">what you hid</text>
+<text x="480" y="520" font-size="14" fill="#c9c3bc" text-anchor="middle">Your files stay where they are. Every other tool sees them too.</text>
+</svg>

@@ -38,6 +38,8 @@ hcode_ui
 hnav --app ~/hero/code/blood_code/services/hero_code/happs2/code
 ```
 
+Both show the same data. The window of its own adds the **Today** page, **Search** in all repositories, the `⌘K` command palette, windows for a single file (`⌘⇧O`), and live CPU and memory graphs.
+
 Use the theme toggle button in the top-right corner of `hcode_ui` to switch between dark and light themes at any time (or pass `--light` to `hnav`).
 
 ## Five-Minute Walkthrough

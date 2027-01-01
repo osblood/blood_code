@@ -42,7 +42,7 @@ test "it sees the same as git" {
         assert s.changes.len() == theirs.len()
         let commits = log(".", "", 5)?
         assert commits[0].hash == s.head
-        assert commit_changes(".", s.head)?.len() == run(".", ["show", "--format=", "--name-only", "HEAD"], 1)?.trim().lines().len()
+        assert commit_changes(".", s.head)?.len() == run(".", ["show", "-m", "--first-parent", "--no-renames", "--format=", "--name-only", "HEAD"], 1)?.trim().lines().len()
     }
 }
 

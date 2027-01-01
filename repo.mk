@@ -7,7 +7,7 @@ CONTRACT = hero_code
 ##@ blood_code
 .PHONY: contract
 contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ../hero_lib_osis, and the calls of Foundry from ../blood_foundry. `git` and `builds` are ours and stay, slides go out. Commit it by itself
-	@rsync -a --delete --exclude=/oschemas/git --exclude=/oschemas/builds --exclude=/oschemas/vfs --exclude=/happs2 ../hero_code/services/hero_code/ services/hero_code/
+	@rsync -a --delete --exclude=/oschemas/git --exclude=/oschemas/builds --exclude=/oschemas/vfs --exclude=/happs --exclude=/happs2 ../hero_code/services/hero_code/ services/hero_code/
 	@rsync -a --delete ../hero_lib_osis/services/vfs/oschemas/vfs/ services/hero_code/oschemas/vfs/
 	@scripts/no_slides.py
 	@scripts/foundry_api.py

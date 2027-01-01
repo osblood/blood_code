@@ -29,12 +29,6 @@ def main():
     edit("oschemas/dav/intent.otoml", (r'\n\[\[method\]\]\nname    = "deck_slides"\n(?:(?!\[\[).*\n?)*', ""))
     for name in ("dav/intent", "dav/sentences", "collections/intent"):
         edit(f"oschemas/{name}.otoml", (r'^  ".*\b(?:[Ss]lides?|[Dd]ecks?)\b.*",\n', ""))
-    for name in ("slides", "deck"): (ROOT / f"happs/code/views/{name}.hview").unlink()
-    edit("happs/code/views/contexts.hview", (r', "slides"\]', "]"), (r', "Slides"\]', "]"))
-    edit("happs/code/widgets/frame.hview", (r'"slides", ', ""), (r'^ *CodeNav "Slides".*\n.*\n', ""))
-    edit("happs/code/widgets/method_kind.hview", (r', "slides?"', ""))
-    edit("happs/code/widgets/ops.hview",
-         (r'^ *query decks = .*\n *remote\n', ""), (r'\{id="slides".*?path="slides/"\}, ', ""), (r'root == "slides" \?.*?\) : ', ""))
     left = [str(f.relative_to(ROOT)) for f in ROOT.rglob("*") if f.is_file() and re.search(r"slide", f.read_text(errors="replace"), re.I)]
     if left: sys.exit(f"no_slides: still there in {', '.join(left)}")
 

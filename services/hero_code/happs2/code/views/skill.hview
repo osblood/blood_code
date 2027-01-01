@@ -139,7 +139,7 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
                                         Text ("· " + p) tone=mut size=12
             if editing
                 Note "Editing the Markdown in place. Save writes the file; Cancel drops the edit."
-                CodeEditor value<=>draft lang="markdown" height="640px"
+                CodeEditor value<=>draft file=path lang="markdown" height="640px"
             else
                 Row gap=4 align=start
                     Card

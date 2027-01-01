@@ -38,6 +38,8 @@ Because Blood Code speaks binary RPC only, it exposes workspace files through th
 <!-- mdbooklet:image width="100%" align="center" caption="Drives: a repository as a folder, and the button for the network drive." -->
 ![The page Drives](../img/08_drives.png)
 
+**Show in the file manager** opens the folder that you look at in the Finder, or in the file manager of Linux, when the drive is on this computer.
+
 ### Mounting a Network Drive
 
 Press **Open as a network drive** on the page **Drives** to ask `hero_router` (`router.drive_open`) for a local tokenized WebDAV URL. You can mount that address in macOS Finder or any WebDAV client on your machine. The URL remains valid across restarts until you close the drive, which immediately revokes the access key.

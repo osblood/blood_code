@@ -19,6 +19,12 @@ test "build_master: the socket of another Hero is beside ours" {
     assert is_hero(HERO) && is_hero(LOCAL) && !is_hero("") && !is_hero("builder") && !is_hero("F63D".repeat(16))
 }
 
+test "build_master: a session with another Hero names what is called there" {
+    let far = asking(HERO)
+    assert far.hero == .Some(HERO) && [c.r#service.clone() for c in far.clients] == [SERVICE]
+    assert asking(LOCAL).hero is .None && asking(LOCAL).clients.is_empty()
+}
+
 priv fn unknown(text: str) -> str { told(rpcbin.Fault { status: 14, code: -32601, text: text.clone() }).text }
 
 test "build_master: an error says what to do" {

@@ -76,6 +76,10 @@ class Screen:
         self.ui("ui_key", keys=["super+Down" if MOD == "super" else "ctrl+End"])
         self.ui("ui_type", text=text)
 
+    def editors(self):
+        """What each code editor shows: one that stays behind with an older text would be saved as another."""
+        return re.findall(r'code editor" = "(.*?)"(?= |$)', self.ui("ui_elements", find="code editor"), re.M)
+
     def until(self, what, seconds=8):
         end = time.time() + seconds
         while not what():
@@ -242,7 +246,8 @@ def clones(s):
 
 
 def drive(s):
-    """From a folder of a drive into the editor."""
+    """From a folder of a drive into the editor. The file manager is offered; to press it would open a window on this screen."""
+    s.wait('button "Show in the file manager"', find="file manager")
     s.press("[^\"]*one.txt[^\"]*", find="one.txt")
     s.wait("first", find="first")
 
@@ -380,6 +385,54 @@ def discard(s):
     s.wait("last commit", find="last commit")
     s.press("Discard file", last=True)
     s.until(lambda: git("status", "--porcelain").split() == ["A", "made.txt", "M", "other.txt"])
+
+
+def undo(s):
+    """Each file has its own undo: after another one was shown, and after the page was left."""
+    def back():
+        s.ui("ui_click", on=s.wait(r'^(\w+)\s+\w[^"]*"[^"]*code editor', find="code editor")[1])
+        key(s, "Mod+z")
+    s.press("kept.txt[^\"]*", find="kept.txt")
+    s.wait("code editor", find="code editor", seconds=20)
+    s.type_in("code editor", "K")
+    s.press("other.txt[^\"]*", find="other.txt")
+    s.wait("Close other.txt", find="Close other.txt")
+    time.sleep(1)
+    s.type_in("code editor", "O")
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+button "● kept.txt', find="● kept.txt")[1])
+    time.sleep(1)
+    back()
+    s.gone("● kept.txt")
+    s.wait("● other.txt", find="other.txt")
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+button "● other.txt', find="● other.txt")[1])
+    time.sleep(1)
+    key(s, "Mod+s")
+    s.gone("● other.txt")
+    assert open(f"{REPO}/other.txt").read().endswith("O")
+    s.press("Search", find="Search")
+    s.wait("Regular expression", find="Regular expression")
+    s.press("Editor", find="Editor")
+    s.write("Pick", NAME)
+    s.ui("ui_key", keys=["Enter"])
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+button "other.txt', find="other.txt", seconds=20)[1])
+    s.wait("code editor", find="code editor", seconds=20)
+    time.sleep(1)
+    back()
+    s.wait("● other.txt", find="● other.txt")
+    s.picture("undo")
+
+
+def one_text(s):
+    """The editor shows what would be saved: after Cancel, and after another program wrote the file."""
+    shows = lambda t: s.until(lambda: s.editors() == [t])
+    shows("one\\n")
+    s.type_in("code editor", "typed")
+    shows("one\\ntyped")
+    s.press("Cancel")
+    shows("one\\n")
+    open(f"{REPO}/small.txt", "w").write("two\n")
+    s.ui("ui_key", keys=["cmd+r" if MOD == "super" else "ctrl+r"])
+    shows("two\\n")
 
 
 def no_status(s):
@@ -594,7 +647,8 @@ def model(s):
         assert open(file).read() == was
         return print("     no model answers on this Hero: only that is seen")
     s.press("Put it in the editor")
-    s.wait("not saved|●", seconds=10)
+    s.until(lambda: len(s.editors()) == 1 and "other: str" in s.editors()[0])
+    assert "disabled" not in s.wait(r'button "Save".*')[0]
     assert open(file).read() == was, "the file was written before one saved it"
     s.picture("model_in")
 
@@ -666,7 +720,7 @@ def main():
     hnav, pictures = [*sys.argv[1:], *[os.path.expanduser("~/hero/bin/hnav"), ""][len(sys.argv) - 1:]]
     bad = 0
     with Ui() as ui:
-        for name, page, use in [c for c in [("files", f"editor?pad={NAME}", files), ("server", "mcps", server), ("paste", "mcps", paste), ("source", f"editor?repo={NAME}", source), ("search", f"search?repo={NAME}", search), ("schema", f"schemas?file={NAME}/oschemas/test/schema.oschema", schema), ("clones", "repos", clones), ("drive", f"drives?drive=scratchpads&path={NAME}", drive), ("script", "run", script), ("foundry", "foundry", foundry), ("context", "contexts", context), ("big", f"editor?pad={NAME}", big), ("save_bytes", f"editor?pad={NAME}&file={NAME}.bin", save_bytes), ("link", f"editor?repo={NAME}&file=docs/page.md", link), ("discard", f"changes?repo={NAME}", discard), ("no_status", f"changes?repo={NAME}", no_status), ("other_repo", f"editor?repo={NAME}", other_repo), ("typed_on", f"editor?repo={NAME}", typed_on), ("delete", f"repo?name={NAME}", delete), ("delete_pushed", f"repo?name={NAME}", delete_pushed), ("pushes", f"editor?repo={NAME}", pushes), ("pulls", f"editor?repo={NAME}", pulls), ("keys", f"editor?repo={NAME}&file=docs/page.md", keys), ("folder_up", f"drives?drive=scratchpads&path={NAME}", folder_up), ("open_work", "main", open_work), ("new_context", "contexts", new_context), ("model", f"schemas?file={NAME}/oschemas/test/schema.oschema", model), ("skill", "skill?name=blood", skill), ("lookup", f"schemas?file={NAME}/oschemas/test/schema.oschema", lookup), ("compared", f"changes?repo={NAME}&vs=origin/side", compared), ("folder", f"editor?repo={NAME}&file=docs/page.md", folder), ("auto", "service?tab=auto", auto)] if not ONLY or c[0] in ONLY]:
+        for name, page, use in [c for c in [("files", f"editor?pad={NAME}", files), ("server", "mcps", server), ("paste", "mcps", paste), ("source", f"editor?repo={NAME}", source), ("search", f"search?repo={NAME}", search), ("schema", f"schemas?file={NAME}/oschemas/test/schema.oschema", schema), ("clones", "repos", clones), ("drive", f"drives?drive=scratchpads&path={NAME}", drive), ("script", "run", script), ("foundry", "foundry", foundry), ("context", "contexts", context), ("big", f"editor?pad={NAME}", big), ("save_bytes", f"editor?pad={NAME}&file={NAME}.bin", save_bytes), ("link", f"editor?repo={NAME}&file=docs/page.md", link), ("discard", f"changes?repo={NAME}", discard), ("undo", f"editor?repo={NAME}", undo), ("one_text", f"editor?repo={NAME}&file=small.txt", one_text), ("no_status", f"changes?repo={NAME}", no_status), ("other_repo", f"editor?repo={NAME}", other_repo), ("typed_on", f"editor?repo={NAME}", typed_on), ("delete", f"repo?name={NAME}", delete), ("delete_pushed", f"repo?name={NAME}", delete_pushed), ("pushes", f"editor?repo={NAME}", pushes), ("pulls", f"editor?repo={NAME}", pulls), ("keys", f"editor?repo={NAME}&file=docs/page.md", keys), ("folder_up", f"drives?drive=scratchpads&path={NAME}", folder_up), ("open_work", "main", open_work), ("new_context", "contexts", new_context), ("model", f"schemas?file={NAME}/oschemas/test/schema.oschema", model), ("skill", "skill?name=blood", skill), ("lookup", f"schemas?file={NAME}/oschemas/test/schema.oschema", lookup), ("compared", f"changes?repo={NAME}&vs=origin/side", compared), ("folder", f"editor?repo={NAME}&file=docs/page.md", folder), ("auto", "service?tab=auto", auto)] if not ONLY or c[0] in ONLY]:
             ask("scratchpad", "create", {"input": {"name": NAME}})
             ask("mcp", "add", {"input": {"name": NAME, "transport": "stdio", "command": "true", "args": ["-y", "two words"], "env": {k: "test" for k in "ABCDE"}, "url": "", "headers": {}, "description": "", "tags": [], "enabled": False}})
             repository()
@@ -684,6 +738,7 @@ def main():
                     os.mkdir(f"{REPO}/docs")
                     open(f"{REPO}/docs/page.md", "w").write("# Page\n\nSee [the other file](../kept.txt).\n")
                     open(f"{REPO}/docs/more.md", "w").write("more\n")
+                if name == "one_text": open(f"{REPO}/small.txt", "w").write("one\n")
                 if name == "no_status": git("config", "status.renames", "bogus")
                 if name == "other_repo": subprocess.run(["git", "clone", "-q", REPO, os.path.expanduser(f"~/hero/code/{OTHER}")], check=True)
                 if name in ("discard", "no_status"):

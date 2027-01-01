@@ -67,7 +67,7 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
         remote
     El style="display:flex;flex-direction:column;gap:8px;flex:1"
         if show == "text"
-            TextEditor text<=>text lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>goto link="source"
+            TextEditor text<=>text file=(abs != "" ? abs : string(root.kind) + ":" + root.name + "/" + path) lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>goto link="source"
                 # Not `value`: hnav tells an input too when it writes `goto` back, and then it is that number.
                 on input: emit edited(text=text)
                 on link: emit link(href=href)

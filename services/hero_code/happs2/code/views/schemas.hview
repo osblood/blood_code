@@ -30,7 +30,6 @@ state draft_of: string = ""
 # The text the last pause sent to the check, and its file ("" = from disk).
 state checked: string = ""
 state checked_of: string = ""
-state version: int = 0
 state goto: int = -1
 state card: string = ""
 state leaving: string = ""
@@ -191,7 +190,6 @@ CodeFrame "schemas"
                 on click
                     set draft_of = ""
                     set checked_of = ""
-                    set version = version + 1
                     set clash = false
                     reload content
             Button "Write mine over it" tone=danger disabled=save.running
@@ -264,8 +262,8 @@ CodeFrame "schemas"
                                 Text s.doc tone=mut size=12
                     if card.trim() != "" && size(looked_up) == 0 && scope.?value.hasValue()
                         Text ("Nothing in this domain has “" + card.trim() + "” in its name") tone=mut size=12
-                    for v in [file + "#" + string(version)] key v max 1
-                        CodeEditor value=text lang="oschema" goto<=>goto height="520px"
+                    for v in [file] key v max 1
+                        CodeEditor value=text file=file lang="oschema" goto<=>goto height="520px"
                             # First: hnav gives what it writes back to the first of `goto` and `input`.
                             on goto: set goto = -1
                             on input
@@ -309,7 +307,6 @@ CodeFrame "schemas"
                         set draft_of = file
                         set checked = generate.?result.?content.orValue("")
                         set checked_of = file
-                        set version = version + 1
                         set asking = false
                         set instruction = ""
             if !generate.running && generate_error != ""
@@ -331,7 +328,6 @@ CodeFrame "schemas"
             Button "Discard" tone=danger
                 on click
                     set draft_of = ""
-                    set version = version + 1
                     set file = leaving
                     set tabs = leaving in tabs ? tabs : tabs + [leaving]
                     set leaving = ""

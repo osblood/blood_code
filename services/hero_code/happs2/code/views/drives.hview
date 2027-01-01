@@ -33,6 +33,8 @@ let rows = all.filter(e, string(e.kind) == "dir").sortBy(e, e.name.lowerAscii())
 let top = drive == "collections" ? 2 : 1
 let url = net.?value.?url.orValue("")
 fn quoted(v: string) -> string = v.replace("%", "%25").replace("&", "%26").replace("=", "%3D").replace("+", "%2B").replace("#", "%23")
+# What lies `p` deep in a drive, in the folder `at` of this disk.
+fn on_disk(at: string, p: string, deep: int) -> string = ([at] + p.split("/").slice(deep, size(p.split("/")))).join("/")
 fn joined(a: string, b: string) -> string = a == "" ? b : a + "/" + b
 
 action into(to: string) = local
@@ -57,7 +59,11 @@ action open_file(p: string) = call blood_code.dav.resolve(input={category=(drive
     on err: toast error ("dav.resolve: " + err.message)
 action copy_path(p: string) = call blood_code.dav.resolve(input={category=(drive == "scratchpads" ? "scratch" : drive), names=p.split("/").slice(0, top)})
     remote
-    on ok: copy ((result.path + "/" + p.split("/").slice(top, size(p.split("/"))).join("/")))
+    on ok: copy (on_disk(result.path, p, top))
+    on err: toast error ("dav.resolve: " + err.message)
+action show_here(p: string) = call blood_code.dav.resolve(input={category=(drive == "scratchpads" ? "scratch" : drive), names=p.split("/").slice(0, top)})
+    remote
+    on ok: show_folder (on_disk(result.path, p, top))
     on err: toast error ("dav.resolve: " + err.message)
 
 action net_open = call hero_router.router.drive_open()
@@ -99,6 +105,9 @@ CodeFrame "drives"
         if size(parts) >= top
             IconButton "copy" label="Copy the path of this folder"
                 on click: copy_path(p=path)
+            if ui.node == "" || ui.node == "local"
+                Button "Show in the file manager" size=sm
+                    on click: show_here(p=path)
     LoadError of=dir method="blood_code.vfs.dir_list" title="This folder could not be read" retry=true
         on retry: reload dir
     if dir.loading

@@ -56,7 +56,6 @@ state failed_dirs: [string] = []
 # it is now. Another file can be opened meanwhile; a save compares `was` with
 # the disk first.
 state drafts: [{path: string, was: string, text: string}] = []
-state version: int = 0
 # The tab that is asked about before it closes, the one to close once it is
 # saved, and the screen to go to that waits for an answer (CodeFrame).
 state closing: string = ""
@@ -392,7 +391,6 @@ command save_file "Save the file" keys="Mod+S"
 action drop_draft(p: string) = local
     do
         set drafts = drafts.filter(d, d.path != p)
-        set version = version + 1
         reload stat
         reload content
 
@@ -694,7 +692,7 @@ CodeFrame "editor" fill=true alone=wide
                         Button "Save a copy" disabled=(fetching != "")
                             on click: set fetching = in_drive + file
                 else
-                    for v in [file + "#" + string(version)] key v max 1
+                    for v in [file] key v max 1
                         if only_read
                             Alert ("Too large to change here: " + bytes(stat.?value.?size.orValue(0)) + ". Up to 1.8 MB can be saved.") tone=info
                         SourceEditor file mode<=>mode show<=>show original=original text=shown root=root abs=abs repo=repo_path goto<=>line busy=writing readonly=only_read

@@ -1,0 +1,120 @@
+# The drives of hcode: its repositories, collections and scratchpads as
+# folders, the same that hero_router shows as a network drive. A file opens
+# in the editor.
+view drives "Drives"
+
+import "widgets/frame"
+
+use blood_code.vfs
+use blood_code.dav
+use hero_router.router
+
+state drive: string = "repos" route
+state path: string = "" route
+state hidden: bool = false route
+state find: string = ""
+# What came after the first 1000 of a folder.
+state more: [blood_code/vfs/VfsEntry] = []
+state more_of: string = ""
+state more_next: string = ""
+
+query drives = blood_code.vfs.vfs_list()
+    remote
+query dir = blood_code.vfs.dir_list(req={vfs=drive, path=path})
+    remote
+query net = hero_router.router.drive_get()
+
+let parts = path == "" ? [] : path.split("/")
+let extra = more_of == drive + "/" + path ? more : []
+let next = more_of == drive + "/" + path ? more_next : dir.?value.?next.orValue("")
+let all = (dir.?value.?items.orValue([]) + extra).filter(e, (hidden || !e.name.startsWith(".")) && (find.trim() == "" || e.name.lowerAscii().contains(find.trim().lowerAscii())))
+let rows = all.filter(e, string(e.kind) == "dir").sortBy(e, e.name.lowerAscii()) + all.filter(e, string(e.kind) != "dir").sortBy(e, e.name.lowerAscii())
+# A folder of a repository or a pad is one name deep; one of a collection has its type before it.
+let top = drive == "collections" ? 2 : 1
+let url = net.?value.?url.orValue("")
+fn quoted(v: string) -> string = v.replace("%", "%25").replace("&", "%26").replace("=", "%3D").replace("+", "%2B").replace("#", "%23")
+fn joined(a: string, b: string) -> string = a == "" ? b : a + "/" + b
+
+action into(to: string) = local
+    do
+        set find = ""
+        set path = to
+action read_more = call blood_code.vfs.dir_list(req={vfs=drive, path=path, after=next})
+    remote
+    on ok
+        set more = extra + result.items
+        set more_next = result.?next.orValue("")
+        set more_of = drive + "/" + path
+    on err: toast error ("vfs.dir_list: " + err.message)
+
+# Where a file is on this disk: the editor opens it there, and its path can be copied.
+action open_file(p: string) = call blood_code.dav.resolve(input={category=(drive == "scratchpads" ? "scratch" : drive), names=p.split("/").slice(0, top)})
+    remote
+    on ok
+        if drive == "repos": browse ("editor?repo=" + quoted(result.path.split("/").last().orValue("")) + "&file=" + quoted(p.split("/").slice(top, size(p.split("/"))).join("/")))
+        if drive == "scratchpads": browse ("editor?pad=" + quoted(p.split("/")[0]) + "&file=" + quoted(p.split("/").slice(top, size(p.split("/"))).join("/")))
+        if drive == "collections": browse ("editor?open=" + quoted(result.path + "/" + p.split("/").slice(top, size(p.split("/"))).join("/")))
+    on err: toast error ("dav.resolve: " + err.message)
+action copy_path(p: string) = call blood_code.dav.resolve(input={category=(drive == "scratchpads" ? "scratch" : drive), names=p.split("/").slice(0, top)})
+    remote
+    on ok: copy ((result.path + "/" + p.split("/").slice(top, size(p.split("/"))).join("/")))
+    on err: toast error ("dav.resolve: " + err.message)
+
+action net_open = call hero_router.router.drive_open()
+    on ok: reload net
+    on err: toast error ("router.drive_open: " + err.message)
+action net_close = call hero_router.router.drive_close()
+    confirm {title="Close the network drive?", effect="Every program that uses it loses it, and its address no longer works.", object=[["Drive", "the services of this Hero"]], verb="Close the drive"}
+    on ok: reload net
+    on err: toast error ("router.drive_close: " + err.message)
+
+CodeFrame "drives"
+    PageHead "Drives" sub="Your repositories, collections and scratchpads as folders"
+        if net.?value.?open.orValue(false)
+            if url != ""
+                CopyButton url label="Copy the drive's address" what="the address. It has a key in it: whoever has it reads and writes these files"
+            Button "Close the network drive…"
+                on click: net_close()
+        elif net.?value.hasValue()
+            Button "Open as a network drive" disabled=net_open.running
+                on click: net_open()
+    LoadError of=drives method="blood_code.vfs.vfs_list" title="The drives could not be read"
+    LoadError of=net method="hero_router.router.drive_get" title="hero_router does not say whether the network drive is open"
+    Row gap=2 align=center wrap=true
+        Segmented (drives.?value.?items.orValue([]).map(d, d.id)) labels=(drives.?value.?items.orValue([]).map(d, d.name)) value<=>drive
+            on change: into(to="")
+        TextInput value<=>find placeholder="Filter this folder" width="220px"
+        Switch "Hidden files" value<=>hidden
+    Row gap=1 align=center wrap=true
+        Link drive
+            on click: into(to="")
+        for i, p in parts key i max 40
+            Row gap=1 align=center
+                Text "/" tone=faint
+                Link p
+                    on click: into(to=parts.slice(0, i + 1).join("/"))
+        if size(parts) >= top
+            IconButton "copy" label="Copy the path of this folder"
+                on click: copy_path(p=path)
+    LoadError of=dir method="blood_code.vfs.dir_list" title="This folder could not be read" retry=true
+        on retry: reload dir
+    if dir.loading
+        Skeleton rows=8
+    elif dir.?value.hasValue()
+        Table rows as e key=e.name search=false page_size=200 density=compact
+            on select
+                if rows.exists(e, e.name == key && string(e.kind) == "dir"): into(to=joined(path, key))
+                if rows.exists(e, e.name == key && string(e.kind) != "dir"): open_file(p=joined(path, key))
+            Col "Name" by=e.name.lowerAscii()
+                Row gap=1 align=center
+                    Icon (string(e.kind) == "dir" ? "folder" : "file") size=15 tone=mut
+                    Text e.name
+            Col "Size" width="100px" by=e.size
+                Text (string(e.kind) == "dir" ? "" : bytes(e.size)) tone=mut size=12
+            Col "Changed" width="140px" by=e.modified
+                Time e.modified
+            empty
+                EmptyState (find.trim() == "" ? "This folder is empty" : "Nothing here has this in its name")
+        if next != ""
+            Button "Show more" disabled=read_more.running
+                on click: read_more()

@@ -1,0 +1,69 @@
+/// Who follows a job with `job.watch`, and the task that tells them. hero_proc is asked only for jobs that somebody follows.
+namespace workbench.job
+
+priv const EVERY_NS: u64 = 1_500_000_000
+/// A job that nobody follows any more is forgotten after this many looks: the first one can come before the stream is open.
+priv const IDLE: u64 = 3
+
+pub struct Watched { pub sid: str, pub last: str, pub idle: u64 }
+
+/// How it stands: the job is over, and somebody listens.
+@derive(Copy)
+pub struct Now { pub ended: bool, pub followed: bool }
+
+pub shareable service Watches {
+    fn add(sid: str)
+    fn all() -> Vec<str>
+    /// One look at a job: what is to be told, when that is something, and whether it was the end.
+    fn look(sid: str, json: str, now: Now) -> bool
+}
+
+pub layer Watches.On(list: std.sync.Mutex<Vec<Watched>>): Watches {
+    fn add(sid: str) { list.with { mut l => if ![w.sid.clone() for w in l].contains(sid) { l.push(Watched { sid: sid.clone(), last: "", idle: 0 }) } } }
+    fn all() -> Vec<str> { list.with { mut l => [w.sid.clone() for w in l] } }
+    fn look(sid: str, json: str, now: Now) -> bool {
+        list.with { mut l =>
+            let news = false
+            let left: Vec<Watched> = []
+            for w in l {
+                if w.sid != sid { left.push(Watched { sid: w.sid.clone(), last: w.last.clone(), idle: w.idle }); continue }
+                let idle = if now.followed { 0 } else { w.idle + 1 }
+                news = now.followed && json != "" && json != w.last
+                if (news && now.ended) || idle >= IDLE { continue }
+                left.push(Watched { sid: w.sid.clone(), last: if news { json.clone() } else { w.last.clone() }, idle })
+            }
+            l = left
+            news
+        }
+    }
+}
+
+/// Whether somebody listens to a topic. A task cannot hold the bus itself.
+pub shareable service Ears { fn on(topic: str) -> bool }
+pub layer Ears.Of(state: std.sync.Mutex<rpcbin.BusState>): Ears { fn on(topic: str) -> bool { rpcbin.is_followed(state, topic) } }
+
+pub fn topic_of(sid: str) -> str { "job/$sid" }
+
+/// Tells each follower what its job is now, also the first time: it may have ended before the stream was open.
+priv fn tell(sid: str, job: Option<Job>, now: Now) needs { Watches, rpcbin.Live } {
+    let json = if job is .Some(j) { std.json.encode(j) } else { "" }
+    if !Watches.look(sid, json, now) { return }
+    if now.ended { rpcbin.Live.finish(topic_of(sid), "job.changed", json) } else { rpcbin.Live.publish(topic_of(sid), "job.changed", json) }
+}
+
+pub fn keep_telling() needs { Watches, Ears, rpcbin.Live, workbench.Home, std.sys.Net, std.tasks.Tasks } {
+    scope {
+        let until = std.tasks.scope_token()
+        while !until.wait_timeout(EVERY_NS) {
+            let sids = Watches.all()
+            if sids.len() == 0 { continue }
+            // hero_proc is away: nothing is told, and who still follows is counted.
+            let peer = (try proc.open(workbench.Home.proc_place())).ok()
+            for sid in sids {
+                let followed = Ears.on(topic_of(sid))
+                let got: Option<proc.jobs.JobInfo> = if peer is .Some(p) { (try proc.info(p, sid)).ok() } else { .None }
+                if got is .Some(i) { tell(sid, .Some(job_of(i)), Now { ended: proc.ended(i.job.status), followed }) } else { tell(sid, .None, Now { ended: false, followed }) }
+            }
+        }
+    }
+}

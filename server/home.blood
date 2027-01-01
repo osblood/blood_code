@@ -14,6 +14,8 @@ pub struct Facts {
     pub lab: str,
     pub rules: Vec<str>,
     pub search: Vec<str>,
+    /// The Hero with the build master: the key of its router, or `local`.
+    pub build_master: str,
     /// Of the monotonic clock, in ns.
     pub started: u64,
 }
@@ -36,7 +38,7 @@ pub fn read_facts(service: str) -> Facts needs { std.sys.Env, std.sys.Fs, std.sy
     for more in ["$home/.local/bin", "$root/bin", "$home/.local/blood", "/opt/homebrew/bin", "/usr/local/bin"] { search.push(more.clone()) }
     let lab = "lab"
     for d in ["$home/.local/bin", "$root/bin"] { if std.sys.Fs.exists("$d/lab") ?? false { lab = "$d/lab"; break } }
-    Facts { code: std.sys.Env.var("PATH_CODE") ?? "$root/code", data: "$data/blood_code", pads: "$data/scratchpads", scratch: "$data/scratch", home: home.clone(), socket: rpcbin.socket_of(service), user: std.sys.Env.var("USER") ?? "", lab, rules: git_work.ignore_rules(), search, started: std.sys.Clock.now() }
+    Facts { code: std.sys.Env.var("PATH_CODE") ?? "$root/code", data: "$data/blood_code", pads: "$data/scratchpads", scratch: "$data/scratch", home: home.clone(), socket: rpcbin.socket_of(service), user: std.sys.Env.var("USER") ?? "", lab, rules: git_work.ignore_rules(), search, build_master: std.sys.Env.var("HERO_BUILDS_HERO") ?? build_master.HERO, started: std.sys.Clock.now() }
 }
 
 /// The caller gave something that cannot be.

@@ -1,0 +1,8 @@
+namespace workbench.mcp
+
+test "each service of the router has a row, and each of its domains" {
+    let all = endpoints_of("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":[{\"service_id\":\"s1\",\"service\":\"demo\",\"title\":\"Demo\",\"url\":\"/local/demo/mcp\",\"domains\":[\"a\",\"b\"],\"domain_tools\":[{\"domain\":\"a\",\"tools_count\":2}],\"tools_count\":5}]}")?
+    assert [e.url.clone() for e in all] == ["/local/demo/mcp", "/local/demo/mcp/a", "/local/demo/mcp/b"]
+    assert all[0].aggregated && all[0].tools_count == 5 && !all[1].aggregated && all[1].domain == .Some("a")
+    assert (try endpoints_of("{\"error\":{\"code\":1,\"message\":\"no\"}}")) is .Err(_)
+}

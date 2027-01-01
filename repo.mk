@@ -6,12 +6,16 @@ CONTRACT = hero_code
 
 ##@ blood_code
 .PHONY: contract
-contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ../hero_lib_osis, and the calls of Foundry from ../blood_foundry. `git` is ours and stays, slides go out. Commit it by itself
-	@rsync -a --delete --exclude=/oschemas/git --exclude=/oschemas/vfs --exclude=/happs2 ../hero_code/services/hero_code/ services/hero_code/
+contract: ## Copy the contract again from ../hero_code, the shared `vfs` from ../hero_lib_osis, and the calls of Foundry from ../blood_foundry. `git` and `builds` are ours and stay, slides go out. Commit it by itself
+	@rsync -a --delete --exclude=/oschemas/git --exclude=/oschemas/builds --exclude=/oschemas/vfs --exclude=/happs2 ../hero_code/services/hero_code/ services/hero_code/
 	@rsync -a --delete ../hero_lib_osis/services/vfs/oschemas/vfs/ services/hero_code/oschemas/vfs/
 	@scripts/no_slides.py
 	@scripts/foundry_api.py
 	@git status --short services
+
+.PHONY: clients
+clients: ## Make the calls to the build master again, from ../blood_buildmaster. Needed when its schemas change: the id of a method comes from their shape
+	@$(BLOOD_LIB)/scripts/calls.py lib/build_master/api.blood build_master blood_buildmaster/services/blood_buildmaster/oschemas blood_buildmaster build:build_search,build_get,build_log_read,build_start,build_cancel,queue_state releases:branches_state builders:builders_state
 
 ##@ The window (ui/): hcode_ui
 .PHONY: ui ui-run ui-test install-ui

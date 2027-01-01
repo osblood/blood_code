@@ -1,151 +1,157 @@
-# Builds (CODE-BUILD-S01): the forge CI state of every clone's current
-# branch, broken first, and the fleet builds. The CI states are looked up
-# one repository at a time (repo.commit_status: the server has no call for
-# many), 8 at a time, the page on screen first, and the lookups stop when the
-# screen is left (CODE-FORGE-R17). The chips count what is looked up so far
-# and say so. Fleet builds come from build_flow.run_list, newest first.
+# Builds: what goes on at the build master (blood_buildmaster, behind
+# https://builds.twin.tf). hcode asks it over its packed calls: a screen here
+# only calls services of this Hero. Each branch that is watched with how the
+# build and the tests of its newest commit went, broken first; the builds,
+# newest first; and the machines that build.
 view builds "Builds"
 
 import "widgets/frame"
-import "widgets/code"
 import "widgets/repos"
 
-use blood_code.code
-use blood_code.build_flow
+use blood_code.builds
 
-state tab: string = "ci" route
-state q: string = "" route
-state ci: string = "" route
-state page: int = 0 route
+state tab: string = "branches" route
+state only: string = "" route
 state run_state: string = "" route
 
-state seen: [{name: string, state: string, short: string, message: string, author: string, at: int, url: string, error: string}] = []
+# The form for a new build.
+state asking: bool = false
+state f_repo: string = ""
+state f_ref: string = "development"
+state f_tests: bool = false
+state f_force: bool = false
 
-query repos = blood_code.code.list(input={force=false})
+query branches = blood_code.builds.branch_list()
     remote
-query runs = blood_code.build_flow.run_list(input={limit=100, repo=""})
+    refresh every 10s
+query line = blood_code.builds.queue()
     remote
-    refresh every 15s
-    when tab == "fleet"
+    refresh every 10s
+query runs = blood_code.builds.build_list(input={limit=200})
+    remote
+    refresh every 5s
+    when tab == "builds"
+query machines = blood_code.builds.builder_list()
+    remote
+    refresh every 60s
+    when tab == "builders"
 
-fn rank(s: string) -> int = s in ["failure", "error"] ? 0 : s == "pending" ? 1 : s == "lookup failed" ? 2 : s == "success" ? 4 : s == "" ? 6 : 3
-fn word(s: string) -> string = s == "success" ? "passed" : s in ["failure", "error"] ? "failed" : s == "pending" ? "running" : s == "none" || s == "unknown" ? "no CI" : s == "lookup failed" ? "lookup failed" : ""
-# What a failed lookup says in the row. The forge answers a repository or
-# branch it does not have with its API's JSON; the CI cell keeps that under
-# its tooltip.
-fn lookup_said(e: string) -> string = e.startsWith("Resource not found") ? "The forge does not have this repository or branch" : e
+let heads = branches.?value.orValue([]).map(b, {key=b.repo + " " + b.branch, repo=b.repo, branch=b.branch, kind=b.kind, commit=b.commit, seen_at=b.seen_at, build=string(b.?build_state.orValue("")), tests=string(b.?test_state.orValue("")), served=b.served, build_sid=b.?build_sid.orValue(""), test_sid=b.?test_sid.orValue(""), sum=branch_state(string(b.?build_state.orValue("")), string(b.?test_state.orValue("")))})
+let n_failed = heads.filter(h, h.sum == "failed").size()
+let n_running = heads.filter(h, h.sum in ["running", "queued"]).size()
+let n_done = heads.filter(h, h.sum == "done").size()
+let n_none = heads.filter(h, h.sum in ["", "cancelled"]).size()
+let rows = heads.filter(h, only == "" || (only == "failed" && h.sum == "failed") || (only == "running" && h.sum in ["running", "queued"]) || (only == "done" && h.sum == "done") || (only == "none" && h.sum in ["", "cancelled"])).sortBy(h, h.repo).sortBy(h, build_rank(h.sum))
+let builds = runs.?value.orValue([]).filter(b, run_state == "" || string(b.state) == run_state)
 
-let forge_rows = repos.?value.?repos.orValue([]).filter(r, !r.?hidden.orValue(false) && r.?full_name.orValue("") != "")
-let looked = seen.filter(c, forge_rows.exists(r, r.?full_name.orValue("") == c.name))
-let n_failed = looked.filter(c, c.state in ["failure", "error"]).size()
-let n_running = looked.filter(c, c.state == "pending").size()
-let n_passed = looked.filter(c, c.state == "success").size()
-let n_none = looked.filter(c, c.state in ["none", "unknown"]).size()
-let n_lookup = looked.filter(c, c.state == "lookup failed").size()
-let word_q = q.trim().lowerAscii()
-let rows = forge_rows.map(r, {name=r.name, full_name=r.?full_name.orValue(""), branch=r.?branch.orValue(""), state=seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("")}).filter(r, (word_q == "" || r.name.lowerAscii().contains(word_q) || r.full_name.lowerAscii().contains(word_q)) && (ci == "" || word(r.state) == ci))
-# Broken first, then running, then the rest by name (CODE-FORGE-R19).
-let ordered = rows.sortBy(r, r.name).sortBy(r, rank(r.state))
-let size = 25
-let from = page * size < ordered.size() ? page * size : 0
-let to = from + size < ordered.size() ? from + size : ordered.size()
-let page_rows = ordered.slice(from, to)
-# The page on screen first, then every other row: 8 lookups at a time.
-let waiting = page_rows.filter(r, r.state == "") + forge_rows.filter(r, !seen.exists(c, c.name == r.?full_name.orValue(""))).map(r, {name=r.name, full_name=r.?full_name.orValue(""), branch=r.?branch.orValue(""), state=""})
-let probes = waiting.slice(0, waiting.size() < 8 ? waiting.size() : 8)
-let run_rows = runs.?value.orValue([]).filter(b, run_state == "" || string(b.state) == run_state)
+fn took(s: int) -> string = s < 60 ? string(s) + " s" : string(s / 60) + " min " + string(s % 60) + " s"
+
+action ask = call blood_code.builds.build_start(input={repo=f_repo.trim(), git_ref=f_ref.trim(), tests=f_tests, force=f_force})
+    remote
+    on ok
+        set asking = false
+        go build(sid=result.sid)
+    on err: toast error ("The build did not start: " + err.message)
 
 CodeFrame "builds"
-    PageHead "Builds" sub=("CI of every clone's current branch on the forge · " + string(looked.size()) + " of " + string(forge_rows.size()) + " looked up · fleet builds")
-    Tabs value<=>tab
-        Tab "Forge CI" value="ci"
-        Tab ("Fleet builds" + (runs.?value.hasValue() ? " " + string(runs.?value.orValue([]).size()) : "")) value="fleet"
-    if repos.?error.hasValue()
-        LoadError error=repos.?error.orValue({message="", code=0}) method="blood_code.code.list" retry=true of=repos
-            on retry: reload repos
-    if tab == "ci"
+    PageHead "Builds" sub=("What the build master does, behind builds.twin.tf" + (line.?value.hasValue() ? " · " + string(line.?value.?running.orValue(0)) + " running · " + string(line.?value.?waiting.orValue(0)) + " waiting" : ""))
+        Button "New build" tone=primary icon="plus"
+            on click: set asking = true
+    Segmented ["branches", "builds", "builders"] labels=["Repositories", "Builds", "Builders"] value<=>tab
+    if tab == "branches"
+        LoadError of=branches title="The build master could not be asked" method="blood_code.builds.branch_list" retry=true
+            on retry: reload branches
         Row gap=2 align=center wrap=true
-            Chip ("Failed " + string(n_failed)) on=(ci == "failed")
-                on click
-                    set ci = ci == "failed" ? "" : "failed"
-                    set page = 0
-            Chip ("Running " + string(n_running)) on=(ci == "running")
-                on click
-                    set ci = ci == "running" ? "" : "running"
-                    set page = 0
-            Chip ("Passed " + string(n_passed)) on=(ci == "passed")
-                on click
-                    set ci = ci == "passed" ? "" : "passed"
-                    set page = 0
-            Chip ("No CI " + string(n_none)) on=(ci == "no CI")
-                on click
-                    set ci = ci == "no CI" ? "" : "no CI"
-                    set page = 0
-            Chip ("Lookup failed " + string(n_lookup)) on=(ci == "lookup failed")
-                on click
-                    set ci = ci == "lookup failed" ? "" : "lookup failed"
-                    set page = 0
-            Text ("counts cover the " + string(looked.size()) + " looked up so far") tone=mut size=12
-        if looked.size() < forge_rows.size()
-            ProgressBar (forge_rows.size() == 0 ? 0 : looked.size() * 100 / forge_rows.size()) label=("Looking up " + string(looked.size()) + " of " + string(forge_rows.size()) + ", 8 at a time, this page first")
-        if repos.loading && !repos.?value.hasValue()
-            Skeleton rows=10
-        elif repos.?value.hasValue() && forge_rows.size() == 0
-            EmptyState "No clone on the forge: add a repository on Repositories" icon="files"
-        else
-            Table page_rows as r key=r.name server=true search=true total=ordered.size() page_size=size page<=>page find<=>q placeholder="Find a repository" href=("repo?name=" + r.name)
-                Col "Repository"
-                    El r.name tag="b"
-                Col "Branch" width="160px" clamp=true
-                    Text r.branch mono=true
-                Col "CI" width="150px"
-                    CiCell r.state error=seen.filter(c, c.name == r.full_name).map(c, c.error).first().orValue("") looking=probes.exists(p, p.name == r.name)
-                Col "Commit"
-                    if r.state == "lookup failed"
-                        Text lookup_said(seen.filter(c, c.name == r.full_name).map(c, c.error).first().orValue("")) tone=danger size=12
-                    elif r.state in ["none", "unknown"]
-                        Text "no CI status on this commit" tone=mut size=12
-                    else
-                        Row gap=2 align=center
-                            Text seen.filter(c, c.name == r.full_name).map(c, c.short).first().orValue("") mono=true
-                            Text seen.filter(c, c.name == r.full_name).map(c, c.message).first().orValue("") size=12
-                Col "When" width="110px"
-                    Time seen.filter(c, c.name == r.full_name).map(c, c.at).first().orValue(0) never=""
-                Col "Run" width="110px"
-                    if seen.filter(c, c.name == r.full_name).map(c, c.url).first().orValue("") != ""
-                        CopyButton seen.filter(c, c.name == r.full_name).map(c, c.url).first().orValue("") label="Run" what=("the CI run of " + r.name) size=sm
-                empty
-                    EmptyState "No repository matches"
+            Chip ("Failed " + string(n_failed)) on=(only == "failed")
+                on click: set only = only == "failed" ? "" : "failed"
+            Chip ("Running " + string(n_running)) on=(only == "running")
+                on click: set only = only == "running" ? "" : "running"
+            Chip ("Good " + string(n_done)) on=(only == "done")
+                on click: set only = only == "done" ? "" : "done"
+            Chip ("Not built " + string(n_none)) on=(only == "none")
+                on click: set only = only == "none" ? "" : "none"
+        Table rows as h key=h.key placeholder="Find a repository or branch" loading=branches.loading page_size=50
+            on select
+                if heads.exists(h, h.key == key && h.build_sid + h.test_sid != ""): go build(sid=heads.filter(h, h.key == key).map(h, h.build_sid == "" || (h.tests == "failed" && h.build != "failed" && h.test_sid != "") ? h.test_sid : h.build_sid).first().orValue(""))
+            Col "Repository" by=h.repo
+                Text h.repo weight=medium
+            Col "Branch" width="140px" by=h.branch
+                Text h.branch mono=true
+            Col "Newest commit" width="190px" by=h.seen_at
+                Row gap=2
+                    Text h.commit.substring(0, size(h.commit) < 7 ? size(h.commit) : 7) mono=true size=12
+                    Time h.seen_at
+            Col "Build" width="120px" by=build_rank(h.build)
+                if h.kind == ""
+                    Text "Nothing to build" tone=mut size=12
+                else
+                    BuildPill h.build
+            Col "Tests" width="120px" by=build_rank(h.tests)
+                BuildPill h.tests
+            Col "To download" width="150px" by=(h.served == "" ? "" : h.served == h.commit ? "newest" : "older")
+                Text (h.served == "" ? "" : h.served == h.commit ? "The newest" : "Older: " + h.served.substring(0, 7)) tone=mut size=12
+            empty
+                EmptyState (branches.?error.hasValue() ? "Nothing to show: see the error above" : heads.size() == 0 ? "The build master watches nothing yet" : "No repository matches") icon="wrench"
+    elif tab == "builds"
+        LoadError of=runs title="The builds could not be read" method="blood_code.builds.build_list" retry=true
+            on retry: reload runs
+        Segmented ["", "queued", "running", "done", "failed", "cancelled"] labels=["All", "Waiting", "Running", "Good", "Failed", "Stopped"] value<=>run_state
+        Table builds as b key=b.sid placeholder="Find a repository, branch or commit" loading=runs.loading page_size=25
+            on select: go build(sid=key)
+            Col "Repository" by=b.repo
+                Column
+                    Text b.repo weight=medium
+                    if b.?error.orValue("") != ""
+                        Text b.?error.orValue("") tone=danger size=12 clamp=1
+            Col "Of" width="190px" by=(b.git_ref + " " + b.commit)
+                Row gap=2
+                    Text b.git_ref
+                    if b.commit != "" && b.commit != b.git_ref
+                        Text b.commit.substring(0, 7) mono=true tone=mut size=12
+            Col "Kind" width="170px" by=(b.tests ? "tests" : b.kind)
+                Text ((b.tests ? "Tests, " : "") + b.kind + (size(b.platforms) == 0 ? "" : ", " + b.platforms.join(", "))) size=12
+            Col "Builder" width="130px" by=b.builder
+                Text (b.builder == "local" ? "build master" : b.builder) tone=mut size=12
+            Col "Asked" width="110px" by=b.?asked_at.orValue(0)
+                Time b.?asked_at.orValue(0) never=""
+            Col "Took" width="100px" by=(b.?ended_at.orValue(0) - b.?started_at.orValue(0)) align=right
+                Text (b.?ended_at.orValue(0) > 0 && b.?started_at.orValue(0) > 0 ? took(b.?ended_at.orValue(0) - b.?started_at.orValue(0)) : "") size=12
+            Col "State" width="110px" by=string(b.state)
+                BuildPill string(b.state)
+            empty
+                EmptyState (runs.?error.hasValue() ? "Nothing to show: see the error above" : "No build matches") icon="wrench"
     else
-        Row gap=2 align=center wrap=true
-            Segmented ["", "queued", "running", "succeeded", "failed", "cancelled"] labels=["All", "Queued", "Running", "Succeeded", "Failed", "Cancelled"] value<=>run_state
-        if runs.?error.hasValue()
-            LoadError error=runs.?error.orValue({message="", code=0}) method="blood_code.build_flow.run_list" retry=true of=runs
-                on retry: reload runs
-        elif runs.loading && !runs.?value.hasValue()
-            Skeleton rows=6
-        else
-            Table run_rows as b key=b.id page_size=25 placeholder="Find a build" href=("fleet?run=" + b.id)
-                Col "Build" width="110px"
-                    Text b.id mono=true
-                Col "Repository"
-                    El b.repo tag="b"
-                Col "Branch" width="160px" clamp=true
-                    Text b.?branch.orValue("") mono=true
-                Col "State" width="130px" by=string(b.state)
-                    JobWord string(b.state)
-                Col "Source" width="90px"
-                    Text b.?source.orValue("") tone=mut
-                Col "Builder" width="130px"
-                    Text b.?builder.orValue("") tone=mut
-                Col "Started" width="110px" by=b.?started_at.orValue(0)
-                    Time b.?started_at.orValue(0)
-                Col "Took" width="90px"
-                    if b.?ended_at.orValue(0) > 0
-                        Duration (b.?ended_at.orValue(0) - b.?started_at.orValue(0))
-                empty
-                    EmptyState "No fleet build yet: start one from a repository, Run › Build on the fleet" icon="play"
-    for p in probes key p.full_name max 8
-        CiProbe p.full_name branch=p.branch
-            on done
-                if !seen.exists(c, c.name == name): set seen = seen + [{name=name, state=state, short=short, message=message, author=author, at=at, url=url, error=error}]
+        LoadError of=machines title="The builders could not be read" method="blood_code.builds.builder_list" retry=true
+            on retry: reload machines
+        Table machines.?value.orValue([]) as m key=m.name placeholder="Find a builder" loading=machines.loading page_size=50
+            Col "Builder" by=m.name
+                Text m.name weight=medium
+            Col "Builds for" by=m.platforms.join(" ")
+                Text m.platforms.join(", ") tone=mut size=12
+            Col "Running" width="90px" by=m.running align=right
+                Text string(m.running)
+            Col "Waiting" width="90px" by=m.queued align=right
+                Text string(m.queued)
+            Col "Free" width="80px" by=m.free_slots align=right
+                Text string(m.free_slots)
+            Col "State" width="200px" by=(m.answers ? "a" : "b")
+                if m.answers
+                    Pill "Answers" tone=success
+                else
+                    Tooltip m.?error.orValue("it does not answer")
+                        Pill "No answer" tone=danger
+            empty
+                EmptyState (machines.?error.hasValue() ? "Nothing to show: see the error above" : "The build master has no builders") icon="wrench"
+    Modal "New build" open=asking
+        on close: set asking = false
+        Field "Repository" hint="As owner/name on the Forge"
+            TextInput value<=>f_repo placeholder="blood_code/blood_navigator"
+        Field "Branch, tag or commit"
+            TextInput value<=>f_ref placeholder="development"
+        Checkbox "Run its tests, and make no programs" value<=>f_tests
+        Checkbox "Also when this commit was built already" value<=>f_force
+        slot actions
+            Button "Cancel"
+                on click: set asking = false
+            Button "Build" tone=primary disabled=(ask.running || f_repo.trim() == "")
+                on click: ask()

@@ -1,0 +1,26 @@
+namespace workbench.job
+
+test "who follows a job hears what it is, each change once, and the end" {
+    let list: std.sync.Mutex<Vec<Watched>> = std.sync.Mutex.new([])
+    defer { let _ = std.sync.Mutex.into_inner(move list) }
+    hears(list)
+}
+
+priv fn hears(list: std.sync.Mutex<Vec<Watched>>) {
+    provide { Watches.On(list) } {
+        Watches.add("1")
+        Watches.add("1")
+        Watches.add("2")
+        assert Watches.all() == ["1", "2"]
+        // The stream is not open yet: nothing is told, and nothing is lost.
+        assert !Watches.look("1", "running", Now { ended: false, followed: false })
+        assert Watches.look("1", "running", Now { ended: false, followed: true })
+        assert !Watches.look("1", "running", Now { ended: false, followed: true })
+        // hero_proc did not answer.
+        assert !Watches.look("1", "", Now { ended: false, followed: true })
+        assert Watches.look("1", "done", Now { ended: true, followed: true })
+        assert Watches.all() == ["2"]
+        for _ in 0..3 { assert !Watches.look("2", "running", Now { ended: false, followed: false }) }
+        assert Watches.all().len() == 0
+    }
+}

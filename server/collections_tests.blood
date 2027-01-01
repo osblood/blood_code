@@ -1,0 +1,62 @@
+namespace workbench.collections
+
+priv fn put(path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.parent(path) ?? "/")?
+    std.sys.write_text(path, "x")?
+}
+
+priv fn groups() -> Vec<Group> { [Group { name: "manuals", marker: "docs", path: "a/docs" }, Group { name: "people", marker: "data_person", path: "b/people" }, Group { name: "odd", marker: "odd", path: "b/odd" }] }
+
+test "each folder of a group has a row that keeps its sid, and the row goes with its folder" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, sql.sqlite.Memory, store.Place.Is("hero_code", 0) } {
+        store.make_tables()?
+        open_rows()?
+        for p in ["/c/a/docs/One Book/index.md", "/c/a/docs/One Book/img/a.png", "/c/a/docs/One Book/book.toml", "/c/a/docs/One Book/_draft/b.md", "/c/a/docs/loose.md", "/c/b/people/ann/x.json"] { put(p)? }
+        let first = bring_in("/c", groups())?
+        assert first.created == 3 && first.updated == 0 && first.removed == 0
+        assert [c.kind for c in first.conflicts] == [.UnknownType]
+        let rows = store.all<Collection>()?
+        rows.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
+        assert [c.path.clone() for c in rows] == ["a/docs", "a/docs/One Book", "b/people/ann"]
+        assert [c.name.clone() for c in rows] == ["manuals", "one_book", "ann"]
+        assert rows[0].pages == 1 && rows[0].files == 0
+        assert rows[1].pages == 1 && rows[1].files == 1 && rows[1].state == .Ok
+        assert rows[2].r#type == .Data && rows[2].kind == .Some("person")
+        // The same page name twice is an error of that collection, which stays registered.
+        put("/c/a/docs/One Book/part/Index.md")?
+        let second = bring_in("/c", groups())?
+        assert second.created == 0 && second.updated == 1
+        let book = store.get<Collection>(rows[1].sid ?? "")?
+        assert book.state == .Error && book.errors == ["duplicate page 'index': index.md, part/Index.md"]
+        std.sys.Fs.remove_tree("/c/b/people/ann")?
+        let third = bring_in("/c", groups())?
+        assert third.removed == 1 && third.created == 0 && store.all<Collection>()?.len() == 2
+    }
+}
+
+test "of two collections with one name the one that was first keeps it, also when the other comes before it" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, sql.sqlite.Memory, store.Place.Is("hero_code", 0) } {
+        store.make_tables()?
+        open_rows()?
+        let two: Vec<Group> = [Group { name: "m", marker: "docs", path: "b" }, Group { name: "n", marker: "docs", path: "a" }]
+        put("/c/b/guide/x.md")?
+        let _ = bring_in("/c", two)?
+        let sid = store.all<Collection>()?[0].sid ?? ""
+        put("/c/a/guide/x.md")?
+        let r = bring_in("/c", two)?
+        assert r.created == 0 && r.conflicts.len() == 1 && r.conflicts[0].kind == .DuplicateCollection && r.conflicts[0].paths == ["/c/b/guide", "/c/a/guide"]
+        let all = store.all<Collection>()?
+        assert all.len() == 1 && all[0].path == "b/guide" && (all[0].sid ?? "") == sid
+    }
+}
+
+test "a code folder that cannot be seen takes no row away" {
+    provide { std.sys.Clock.Live, std.sys.Random.Live, std.sys.MemFs, std.sys.Stdio.Capture, std.tasks.PoolTasks, sql.sqlite.Memory, store.Place.Is("hero_code", 0) } {
+        store.make_tables()?
+        open_rows()?
+        put("/c/b/guide/x.md")?
+        let _ = bring_in("/c", [Group { name: "m", marker: "docs", path: "b" }])?
+        std.sys.Fs.remove_tree("/c")?
+        assert bring_in("/c", [])?.removed == 0 && store.all<Collection>()?.len() == 1
+    }
+}

@@ -1,0 +1,203 @@
+/// The calls to blood_buildmaster that we make. Written by `blood_lib/scripts/calls.py`. Do not edit: it is written again.
+namespace build_master
+
+/// Written by the service only.
+@derive(rpcbin.Wire, std.Json)
+pub struct Build {
+    /// owner/name on the Forge
+    pub repo: str,
+    /// branch, tag or commit that was asked for
+    pub git_ref: str = "",
+    /// 40-hex; ""=not known yet
+    pub commit: str = "",
+    pub kind: BuildKind,
+    pub level: BuildLevel,
+    /// book: its folder in the repo; ""=not a book
+    pub path: str = "",
+    /// []=that of the builder, for Blood linux-x86_64
+    pub platforms: std.Vec<str> = [],
+    pub state: BuildState,
+    /// local, or Builder.name; ""=none yet
+    pub builder: str = "",
+    /// its job there
+    pub builder_job: str = "",
+    /// box, or a router key
+    pub asked_by: str = "",
+    pub started_at: std.Option<rpcbin.Time> = .None,
+    pub ended_at: std.Option<rpcbin.Time> = .None,
+    pub error: std.Option<str> = .None,
+    /// queued: why
+    pub waits_for: std.Option<str> = .None,
+    /// so often its builder was restarted in the middle, and it was asked for again
+    pub again: std.Option<u32> = .None,
+    pub files: std.Vec<BuiltFile> = [],
+    /// Given by the server: empty makes a new row.
+    pub sid: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub created_at: std.Option<str> = .None,
+    /// Seconds since 1970. Set by the server.
+    pub updated_at: std.Option<str> = .None,
+}
+
+/// auto=workspace.blood or package.blood: blood, Cargo.toml: rust; book needs a path
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum BuildKind {
+    Auto,
+    Blood,
+    Rust,
+    Book,
+}
+
+/// build=release files; test=the tests of the repo, no files
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum BuildLevel {
+    Build,
+    Test,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct BuildReq {
+    pub repo: str = "",
+    pub git_ref: str = "development",
+    pub kind: BuildKind = .Auto,
+    pub level: BuildLevel = .Build,
+    /// book: folder with booklet.toml or pages, rel: repo root
+    pub path: std.Option<str> = .None,
+    /// rust, e.g. linux-musl-x86_64; []=that of the builder
+    pub platforms: std.Vec<str> = [],
+    /// false=gives back a queued or running build of the same, and a done one of the same 40-hex commit
+    pub force: bool = false,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct BuildSearch {
+    pub repo: std.Option<str> = .None,
+    pub kind: std.Option<BuildKind> = .None,
+    pub state: std.Option<BuildState> = .None,
+    /// max 500
+    pub limit: u32 = 50,
+}
+
+@derive(rpcbin.Wire, std.Json, std.Copy, std.Eq, std.Show)
+@std.Json(rename_all: "snake_case")
+pub enum BuildState {
+    Queued,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
+/// A file that a build made
+@derive(rpcbin.Wire, std.Json)
+pub struct BuiltFile {
+    pub name: str = "",
+    pub platform: str = "",
+    pub bytes: u64 = 0,
+    /// ""=not here, only in the drop pool
+    pub sha256: str = "",
+    /// 48-hex drop id in the pool of the builder
+    pub drop: std.Option<str> = .None,
+    pub pool: std.Option<str> = .None,
+    /// of the same file as zstd, which is kept too; ?=it is not
+    pub packed_bytes: std.Option<u64> = .None,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct LogPart {
+    /// max 256 KiB
+    pub text: str = "",
+    pub next: u64 = 0,
+    /// ended, and nothing after next
+    pub done: bool = false,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct LogRead {
+    pub build_sid: str,
+    /// bytes
+    pub offset: u64 = 0,
+}
+
+@derive(rpcbin.Wire, std.Json)
+pub struct QueueState {
+    pub local_running: u32 = 0,
+    pub local_waiting: u32 = 0,
+    pub builder_running: u32 = 0,
+    pub builder_waiting: u32 = 0,
+}
+
+/// What a builder says of itself
+@derive(rpcbin.Wire, std.Json)
+pub struct BuilderState {
+    pub name: str = "",
+    pub answers: bool = false,
+    pub error: std.Option<str> = .None,
+    /// which builder answers there: hero_builder (Rust) or blood_builder (Blood)
+    pub r#service: str = "",
+    /// of its program
+    pub commit: str = "",
+    pub platforms: std.Vec<str> = [],
+    pub running: u32 = 0,
+    pub queued: u32 = 0,
+    pub free_slots: u32 = 0,
+    pub cpu_cores: u32 = 0,
+    /// memory
+    pub free_mb: u64 = 0,
+    /// free
+    pub disk_mb: u64 = 0,
+}
+
+/// A branch: its newest commit, and how the builds of that went
+@derive(rpcbin.Wire, std.Json)
+pub struct Branch {
+    pub repo: str = "",
+    pub branch: str = "",
+    pub kind: str = "",
+    pub private: bool = false,
+    pub commit: str = "",
+    pub seen_at: rpcbin.Time,
+    /// of this commit
+    pub build_sid: std.Option<str> = .None,
+    /// queued | running | done | failed | cancelled
+    pub build_state: std.Option<str> = .None,
+    pub test_sid: std.Option<str> = .None,
+    pub test_state: std.Option<str> = .None,
+    /// commit of the programs to download now; ""=none
+    pub served: str = "",
+    pub served_sid: std.Option<str> = .None,
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "build")
+pub shareable service BuildCalls {
+    @rpcbin.Op(reads: true)
+    fn build_search(req: BuildSearch) -> std.Vec<Build> fails { rpcbin.Fault }
+    @rpcbin.Op(reads: true)
+    fn build_get(sid: str) -> Build fails { rpcbin.Fault }
+    @rpcbin.Op(reads: true)
+    fn build_log_read(req: LogRead) -> LogPart fails { rpcbin.Fault }
+    fn build_start(req: BuildReq) -> Build fails { rpcbin.Fault }
+    fn build_cancel(build_sid: str) -> bool fails { rpcbin.Fault }
+    @rpcbin.Op(reads: true)
+    fn queue_state() -> QueueState fails { rpcbin.Fault }
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "releases")
+pub shareable service ReleasesCalls {
+    @rpcbin.Op(reads: true)
+    fn branches_state() -> std.Vec<Branch> fails { rpcbin.Fault }
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "builders")
+pub shareable service BuildersCalls {
+    @rpcbin.Op(reads: true)
+    fn builders_state() -> std.Vec<BuilderState> fails { rpcbin.Fault }
+}
+
+/// What each call is known by at a service named `blood_buildmaster`: a test holds ours against it.
+pub const IDS: [(str, str, str); 8] = [("build", "build_search", "90dfeed5ab3b425f"), ("build", "build_get", "4f6528e325adf824"), ("build", "build_log_read", "087d30cce664cec7"), ("build", "build_start", "1edf9fb1adbab03c"), ("build", "build_cancel", "2a8c7bcbe175faee"), ("build", "queue_state", "a1b738aa887f491e"), ("releases", "branches_state", "a5003909e224f9e7"), ("builders", "builders_state", "bc7d2ce5b0a272e0")]

@@ -1,0 +1,74 @@
+# Search in the text of every repository, or of one: what it finds opens in
+# the editor at its line. hcode reads the files itself (file.file_grep), so
+# what is not committed counts too.
+view search "Search"
+
+import "widgets/frame"
+
+use blood_code.file
+use blood_code.code
+
+# What is asked for. A search of every repository takes a second, so it
+# starts with Enter and not with each letter.
+state word: string = "" route
+state repo: string = "" route
+state names: string = "" route
+state cased: bool = false route
+state regex: bool = false route
+state typed: string = ""
+
+query repos = blood_code.code.list(input={force=false})
+    remote
+query hits = blood_code.file.file_grep(input={path="", root=(repo == "" ? {kind="code", name=""} : {kind="repo", name=repo}), pattern=word, patterns=names.split(",").map(p, p.trim()).filter(p, p != ""), recursive=true, max_depth=0, ignore=[], skip_default_ignore=false, case_sensitive=cased, context_lines=0, max_file_size=1000000, max_matches=400, regex=regex})
+    remote
+    when word != ""
+
+let all = repos.?value.?repos.orValue([])
+let found = hits.?value.?matches.orValue([])
+let files = found.map(h, h.path).distinct()
+
+fn quoted(v: string) -> string = v.replace("%", "%25").replace("&", "%26").replace("=", "%3D").replace("+", "%2B").replace("#", "%23")
+
+action start = local
+    do
+        if typed.trim() != "": set word = typed.trim()
+        reload hits
+
+# The repository of a file, by its whole path: one can lie deeper than the code folder.
+fn place(r: {name: string, path: string}, path: string, at: int) -> string = "editor?repo=" + quoted(r.name) + "&file=" + quoted(path.substring(size(r.path) + 1)) + "&line=" + string(at)
+action open_hit(path: string, at: int) = local
+    do
+        if all.exists(r, path.startsWith(r.path + "/")): browse place(all.filter(r, path.startsWith(r.path + "/"))[0], path, at)
+        if !all.exists(r, path.startsWith(r.path + "/")): toast error ("No repository has " + path)
+
+CodeFrame "search"
+    PageHead "Search" sub=(word == "" ? "In the text of every file" : hits.loading ? "Searching…" : hits.?value.hasValue() ? string(size(found)) + (size(found) == 1 ? " hit in " : " hits in ") + string(size(files)) + (size(files) == 1 ? " file" : " files") + (hits.?value.?truncated.orValue(false) ? " · there are more: say it more exactly" : "") : "")
+    Row gap=2 align=center wrap=true
+        El style="flex:1;min-width:240px"
+            TextInput value<=>typed placeholder=(word == "" ? "Text to look for" : word) grow=true
+                on enter: start()
+        Button "Search" tone=primary disabled=((typed.trim() == "" && word == "") || hits.loading)
+            on click: start()
+    Row gap=2 align=center wrap=true
+        SearchSelect (all.map(r, {key=r.name, label=r.name})) multi=false value=(repo == "" ? [] : [repo]) placeholder="Every repository" width="260px"
+            on change: set repo = value.first().orValue("")
+        TextInput value<=>names placeholder="Files: *.blood, *.md" width="220px"
+        Switch "Capitals count" value<=>cased
+        Switch "Regular expression" value<=>regex
+    LoadError of=hits title="The search failed" method="blood_code.file.file_grep" retry=true
+        on retry: reload hits
+    if hits.loading && word != ""
+        Skeleton rows=8
+    elif hits.?value.hasValue() && word != ""
+        Table found as h key=(h.path + ":" + string(h.line_number)) search=false page_size=100 density=compact
+            on select: open_hit(path=key.substring(0, key.lastIndexOf(":")), at=int(key.substring(key.lastIndexOf(":") + 1)))
+            Col "File" width="340px" by=h.rel_path
+                Text ((repo == "" ? "" : repo + "/") + h.rel_path) mono=true size=12
+            Col "Line" width="70px" by=h.line_number
+                Text string(h.line_number) mono=true tone=faint size=12
+            Col "Text" sort=false
+                Text (h.line.trim().size() > 200 ? h.line.trim().substring(0, 200) + "…" : h.line.trim()) mono=true size=12
+            empty
+                EmptyState ("Nothing has “" + word + "”" + (repo == "" ? "" : " in " + repo))
+    else
+        EmptyState "Type what to look for and press Enter"

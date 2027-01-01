@@ -17,12 +17,15 @@ priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.Abou
 
 /// What runs for each call. Each write of a row is a transaction of its own: a call here can also wait for git or for
 /// a job, and nothing else could be written meanwhile.
-priv layer App(methods: Vec<rpcbin.Method>, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>): rpcbin.Handler needs { sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } {
+priv layer App(methods: Vec<rpcbin.Method>, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>): rpcbin.Handler needs { workbench.job.Watches, sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         may_call(who, methods[index].full)?
         provide { workbench.vfs.Drives.Of(desk, change, seen) } { answer(index, who, params)? }
     }
-    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } { rpcbin.no_stream()? }
+    fn follow(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow fails { rpcbin.Fault, rpcbin.Malformed } {
+        may_call(who, methods[index].full)?
+        provide { workbench.vfs.Drives.Of(desk, change, seen) } { follow_for(index, who, query)? }
+    }
 }
 
 /// As in hero_code: who can read files and start scripts here can do all, so it is for an admin. The files of `vfs` are
@@ -40,17 +43,32 @@ priv fn may_call(who: rpcbin.SessionInfo, full: str) needs { workbench.Home, std
 }
 
 /// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
-priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { workbench.job.Watches, sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
     provide { rpcbin.Caller.Is(who) } {
         provide {
             workbench.collections.CollectionsRows.Stored, workbench.context.ContextRows.Stored, workbench.mcp.McpRows.Stored, workbench.skills.SkillsRows.Stored,
-            workbench.build_flow.BuildFlowApi.Live, workbench.code.CodeApi.Live, workbench.collections.CollectionsApi.Live, workbench.context.ContextApi.Live,
+            workbench.build_flow.BuildFlowApi.Live, workbench.builds.BuildsApi.Live, workbench.code.CodeApi.Live, workbench.collections.CollectionsApi.Live, workbench.context.ContextApi.Live,
             workbench.dav.DavApi.Live, workbench.docs_build.DocsBuildApi.Live, workbench.file.FileApi.Live, workbench.git.GitApi.Live, workbench.git_flow.GitFlowApi.Live,
             workbench.job.JobApi.Live, workbench.logs.LogsApi.Live, workbench.mcp.McpApi.Live, workbench.mdedit.MdeditApi.Live,
             workbench.oschema.OschemaApi.Live, workbench.publish.PublishApi.Live, workbench.repair.RepairApi.Live, workbench.repo.RepoApi.Live,
             workbench.scratchpad.ScratchpadApi.Live, workbench.skills.SkillsApi.Live, workbench.system.SystemApi.Live,
             workbench.vfs.VfsApi.Live,
         } { rpc_dispatch(index, who, params)? }
+    }
+}
+
+/// The same for a stream.
+priv fn follow_for(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow needs { workbench.job.Watches, sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
+    provide { rpcbin.Caller.Is(who) } {
+        provide {
+            workbench.collections.CollectionsRows.Stored, workbench.context.ContextRows.Stored, workbench.mcp.McpRows.Stored, workbench.skills.SkillsRows.Stored,
+            workbench.build_flow.BuildFlowApi.Live, workbench.builds.BuildsApi.Live, workbench.code.CodeApi.Live, workbench.collections.CollectionsApi.Live, workbench.context.ContextApi.Live,
+            workbench.dav.DavApi.Live, workbench.docs_build.DocsBuildApi.Live, workbench.file.FileApi.Live, workbench.git.GitApi.Live, workbench.git_flow.GitFlowApi.Live,
+            workbench.job.JobApi.Live, workbench.logs.LogsApi.Live, workbench.mcp.McpApi.Live, workbench.mdedit.MdeditApi.Live,
+            workbench.oschema.OschemaApi.Live, workbench.publish.PublishApi.Live, workbench.repair.RepairApi.Live, workbench.repo.RepoApi.Live,
+            workbench.scratchpad.ScratchpadApi.Live, workbench.skills.SkillsApi.Live, workbench.system.SystemApi.Live,
+            workbench.vfs.VfsApi.Live,
+        } { rpc_follow(index, who, query)? }
     }
 }
 
@@ -74,13 +92,22 @@ priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
     defer { let _ = std.sync.Mutex.into_inner(move change) }
     let seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>> = std.sync.Mutex.new(Map.new())
     defer { let _ = std.sync.Mutex.into_inner(move seen) }
-    serve_with(server, bus, watch, desk, change, seen)
+    let watched: std.sync.Mutex<Vec<workbench.job.Watched>> = std.sync.Mutex.new([])
+    defer { let _ = std.sync.Mutex.into_inner(move watched) }
+    serve_with(server, bus, watch, desk, change, seen, watched)
 }
 
-priv fn serve_with(server: rpcbin.Server, bus: rpcbin.Bus, watch: std.sys.SignalWatcher, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>) -> u8
+priv fn serve_with(server: rpcbin.Server, bus: rpcbin.Bus, watch: std.sys.SignalWatcher, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>, watched: std.sync.Mutex<Vec<workbench.job.Watched>>) -> u8
     needs { std.os.Libc, sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Process, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
-    provide { App(server.methods, desk, change, seen) } { rpcbin.serve_until_told(server, bus, watch) }
+    provide { workbench.job.Watches.On(watched), workbench.job.Ears.Of(bus.state), rpcbin.Live.On(bus.state, bus.due) } {
+        scope {
+            let teller = fork { workbench.job.keep_telling() }
+            let code = provide { App(server.methods, desk, change, seen) } { rpcbin.serve_until_told(server, bus, watch) }
+            std.tasks.Task.cancel(move teller)
+            code
+        }
+    }
 }
 
 /// The server, with the task that brings its rows to the disk.

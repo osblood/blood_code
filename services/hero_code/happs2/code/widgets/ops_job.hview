@@ -88,6 +88,9 @@ component JobDetail(sid: string)
                 Spacer
                 CopyButton lines.map(l, l.text).join("\n") label="Copy" what="the output" disabled=(size(lines) == 0)
                 Download (sid + ".log") label="Download" text=lines.map(l, l.text).join("\n")
+                if script != ""
+                    Button "Run again…"
+                        on click: go run(from=sid)
                 if active
                     Button "Cancel job…" tone=danger
                         on click: emit cancel(sid=sid, name=what)

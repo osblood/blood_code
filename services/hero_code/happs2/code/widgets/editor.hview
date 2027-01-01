@@ -5,6 +5,7 @@
 
 use blood_code.file
 use blood_code.git_flow
+use blood_code.git
 use hero_system_sal.git
 
 # The highlighter for a file name (NEW-CodeIntel's `lang`).
@@ -14,9 +15,10 @@ component LangOf(path: string)
 # The bar above a file: its name (● until saved), its language, read-only,
 # what to show of it (the text, what is not saved yet, what changed since
 # the last commit) and Save.
-component SourceBar(path: string, dirty: bool = false, readonly: bool = false, busy: bool = false)
+component SourceBar(path: string, dirty: bool = false, readonly: bool = false, busy: bool = false, text: string = "")
     bind show: string = "text"
     event save()
+    event revert()
     # Raised over the list scrolled under it, so it keeps its taps (#29).
     El style="display:flex;flex-direction:column;position:relative;z-index:2"
         Row gap=2 align=center wrap=true
@@ -25,26 +27,30 @@ component SourceBar(path: string, dirty: bool = false, readonly: bool = false, b
             if readonly
                 Pill "read-only"
             Segmented ["text", "changes", "git"] labels=["Edit", "Not saved yet", "Since the last commit"] value<=>show
+            CopyButton text label="Copy the text" what="the text" icon=true size=sm
             if !readonly
+                if dirty
+                    Button "Cancel" size=sm
+                        on click: emit revert()
                 Button "Save" tone=primary disabled=(not dirty or busy)
                     on click: emit save()
 
 # The text of one file as it is edited, in the generic editor (TextEditor):
-# `original` is what was read, the edited copy is the widget's own. Every
-# edit raises `edited` with the text, so the view knows it is not saved (●
-# and the leave dialog). `saved` once written. `abs` is the file's path on
+# `original` is what was read. Every edit raises `edited` with the text: the
+# view keeps it, and writes it on `save`; `revert` drops it. `abs` is the file's path on
 # disk and `repo` its repository's path, for the compare with the last
 # commit; `readonly` has no Save. Markdown has the editor, split and preview
 # modes; full screen with its button or Cmd+Shift+F, Escape returns; Cmd+Z
 # undoes typing. It fills the panel it is in.
-component SourceEditor(path: string, original: string, root: blood_code/file/FileRoot, abs: string = "", repo: string = "", readonly: bool = false, goto: int = -1)
+component SourceEditor(path: string, original: string, root: blood_code/file/FileRoot, abs: string = "", repo: string = "", readonly: bool = false, busy: bool = false)
     bind text: string = ""
-    event saved()
+    bind goto: int = -1
+    event save()
+    event revert()
     event edited(text: string)
     state show: string = "text"
     state mode: string = "edit"
     state full: bool = false
-    state at: int = goto
     let dirty = text != original
     let lang = path.endsWith(".rs") ? "rust" : path.endsWith(".blood") ? "blood" : path.endsWith(".otoml") ? "otoml" : path.endsWith("Dockerfile") ? "dockerfile" : path.endsWith(".ini") || path.endsWith(".conf") || path.endsWith(".service") || path.endsWith(".gitignore") || path.endsWith(".env") ? "ini" : path.endsWith(".swift") ? "swift" : path.endsWith(".scss") ? "scss" : path.endsWith(".lua") ? "lua" : path.endsWith(".java") ? "java" : path.endsWith(".php") ? "php" : path.endsWith(".rb") ? "ruby" : path.endsWith(".diff") || path.endsWith(".patch") ? "diff" : path.endsWith(".py") || path.endsWith(".pyflow") ? "python" : path.endsWith(".md") || path.endsWith(".markdown") ? "markdown" : path.endsWith(".toml") || path.endsWith(".otoml") || path.endsWith(".tomlflow") || path.endsWith("Cargo.lock") || path.endsWith(".lock") ? "toml" : path.endsWith(".json") || path.endsWith(".jsonl") ? "json" : path.endsWith(".oschema") ? "oschema" : path.endsWith(".hview") ? "hview" : path.endsWith(".hflow") ? "hflow" : path.endsWith(".ts") || path.endsWith(".tsx") ? "typescript" : path.endsWith(".js") || path.endsWith(".jsx") || path.endsWith(".mjs") || path.endsWith(".cjs") || path.endsWith(".jsflow") ? "javascript" : path.endsWith(".yaml") || path.endsWith(".yml") ? "yaml" : path.endsWith(".sh") || path.endsWith(".bash") || path.endsWith(".zsh") ? "bash" : path.endsWith("Makefile") || path.endsWith(".mk") ? "makefile" : path.endsWith(".css") || path.endsWith(".scss") ? "css" : path.endsWith(".html") || path.endsWith(".htm") || path.endsWith(".xml") || path.endsWith(".svg") ? "html" : path.endsWith(".sql") ? "sql" : path.endsWith(".go") ? "go" : path.endsWith(".c") || path.endsWith(".h") || path.endsWith(".cpp") || path.endsWith(".hpp") || path.endsWith(".cc") ? "cpp" : "plain"
     let in_repo = repo != "" && abs.startsWith(repo + "/")
@@ -55,25 +61,19 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
     query committed = hero_system_sal.git.diff(input={at={path=repo}, paths=[rel]})
         when in_repo && show == "git"
         remote
-    action save = call blood_code.file.file_write(input={path=path, content=text, root=root})
-        remote
-        on ok
-            toast ok ("Saved " + path)
-            emit saved()
-            reload committed
-        on err: toast error ("file.file_write: " + err.message)
-    command save_file "Save the file" keys="Mod+S"
-        if dirty && !readonly: save()
     El style="display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;flex:1"
         if show == "text"
-            TextEditor text<=>text lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>at link="source"
-                on input: emit edited(text=value)
+            TextEditor text<=>text lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>goto link="source"
+                # Not `value`: hnav tells an input too when it writes `goto` back, and then it is that number.
+                on input: emit edited(text=text)
                 slot tools
-                    SourceBar path dirty=dirty readonly=readonly busy=save.running show<=>show
-                        on save: save()
+                    SourceBar path dirty=dirty readonly=readonly busy=busy text=text show<=>show
+                        on save: emit save()
+                        on revert: emit revert()
         else
-            SourceBar path dirty=dirty readonly=readonly busy=save.running show<=>show
-                on save: save()
+            SourceBar path dirty=dirty readonly=readonly busy=busy text=text show<=>show
+                on save: emit save()
+                on revert: emit revert()
             El style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto"
                 if show == "changes"
                     if dirty
@@ -97,6 +97,9 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
 component SourceControl(repo: string, path: string, closable: bool = false)
     event open(file: string)
     event close()
+    # Another screen of the app, and: the files on the disk are others now.
+    event leave(to: string)
+    event changed()
     state message: string = ""
     state asking: bool = false
     state pulling: bool = false
@@ -122,10 +125,37 @@ component SourceControl(repo: string, path: string, closable: bool = false)
             toast ok (result.?pull_request.orValue("") != "" ? "Pull request opened: " + result.?pull_request.orValue("") : result.?pushed_to.orValue("") != "" ? "Pushed " + repo + " to " + result.?pushed_to.orValue("") : result.?outcome.orValue("") == "synced" ? "Pushed " + repo + (result.?committed.orValue(false) ? ", with a new commit" : "") : "Push of " + repo + ": " + result.?outcome.orValue("done"))
             reload st
             reload head
+            reload log
+            emit changed()
         on err
             set asking = false
             toast error ("git_flow.push: " + err.message)
             reload st
+    query log = blood_code.git.log(input={repo=repo, limit=12})
+        when repo != ""
+        remote
+    state dropping: string = ""
+    # Here only: nothing goes to the forge.
+    action commit = call blood_code.git.commit(input={repo=repo, message=message.trim(), files=[]})
+        remote
+        on ok
+            set message = ""
+            toast ok ("Committed as " + result.substring(0, math.least(7, size(result))) + ", not pushed")
+            reload st
+            reload head
+            reload log
+            emit changed()
+        on err: toast error ("git.commit: " + err.message)
+    action discard(file: string) = call blood_code.git.discard(input={repo=repo, files=[file]})
+        remote
+        on ok
+            set dropping = ""
+            toast ok ("Discarded the changes in " + file)
+            reload st
+            emit changed()
+        on err
+            set dropping = ""
+            toast error ("git.discard: " + err.message)
     action pull = call blood_code.git_flow.pull(input={repo_name=repo, opts={}})
         remote
         on ok
@@ -133,6 +163,8 @@ component SourceControl(repo: string, path: string, closable: bool = false)
             toast ok ("Pulled " + repo + ": " + result.?outcome.orValue("done"))
             reload st
             reload head
+            reload log
+            emit changed()
         on err
             set pulling = false
             toast error ("git_flow.pull: " + err.message)
@@ -145,6 +177,8 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                     on click
                         reload st
                         reload head
+                        reload log
+                        emit changed()
                 if closable
                     IconButton "chevron" label="Minimize source control"
                         on click: emit close()
@@ -153,16 +187,32 @@ component SourceControl(repo: string, path: string, closable: bool = false)
             Text (st.?value.?branch.orValue("…") + " · ↑" + string(st.?value.?ahead.orValue(0)) + " ↓" + string(st.?value.?behind.orValue(0))) mono=true tone=mut size=12
             Text ("Changed " + string(changed.size())) tone=mut size=12
             for e in changed key e.path max 200
-                Link (e.code.trim() + "  " + e.path)
-                    on click: emit open(file=e.path)
+                Row gap=1 align=center
+                    Column fill=true
+                        Link (e.code.trim() + "  " + e.path)
+                            on click: emit open(file=e.path)
+                    IconButton "undo" label=("Discard the changes in " + e.path)
+                        on click: set dropping = e.path
             if changed.size() == 0
                 Text "none" tone=faint size=12
             Text ("Untracked " + string(untracked.size()) + " · Deleted " + string(deleted.size())) tone=mut size=12
             for e in untracked key e.path max 200
-                Link ("?  " + e.path)
-                    on click: emit open(file=e.path)
+                Row gap=1 align=center
+                    Column fill=true
+                        Link ("?  " + e.path)
+                            on click: emit open(file=e.path)
+                    IconButton "undo" label=("Remove the new file " + e.path)
+                        on click: set dropping = e.path
             for e in deleted key e.path max 200
-                Text ("D  " + e.path) mono=true size=12
+                Row gap=1 align=center
+                    Column fill=true
+                        Link ("D  " + e.path)
+                            on click: emit leave(to="changes?repo=" + repo)
+                    IconButton "undo" label=("Bring back " + e.path)
+                        on click: set dropping = e.path
+            if size(entries) > 0
+                Link "See all differences"
+                    on click: emit leave(to="changes?repo=" + repo)
             Text "Last commit" tone=mut size=12
             if head.?value.hasValue()
                 Text (head.?value.?short_id.orValue("") + " " + head.?value.?subject.orValue("")) mono=true size=12
@@ -176,8 +226,18 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                 on click
                     if message.trim() == "" && !model_ok: set need_message = true
                     if message.trim() != "" || model_ok: set asking = true
+            Button "Commit, not pushed" disabled=(entries.size() == 0 || message.trim() == "" || commit.running)
+                on click: commit()
             Button "Pull…" disabled=pull.running
                 on click: set pulling = true
+            Text "Recent commits" tone=mut size=12
+            for c in log.?value.orValue([]) key c.hash max 12
+                Column gap=0
+                    Link c.summary
+                        on click: emit leave(to="changes?repo=" + repo + "&vs=" + c.hash)
+                    Row gap=1 align=center
+                        Text (c.hash.substring(0, math.least(7, size(c.hash))) + " · " + c.author + " ·") tone=faint size=12
+                        Ago c.when
         Modal ("Commit and push " + repo + "?") open=asking width=640
             on close: set asking = false
             Column gap=3
@@ -198,6 +258,9 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                     on click: set asking = false
                 Button ("Commit and push " + string(entries.size()) + (entries.size() == 1 ? " file" : " files")) tone=primary disabled=(push.running || (message.trim() == "" && !model_ok))
                     on click: push()
+        Confirm open=(dropping != "") title=(untracked.exists(e, e.path == dropping) ? "Remove the new file " + dropping + "?" : "Discard the changes in " + dropping + "?") effect=(untracked.exists(e, e.path == dropping) ? "Git does not know it: it is gone for good." : "It becomes what was committed last. This cannot be undone.") object=[["Repository", repo], ["File", dropping]] verb="Discard"
+            on confirm: discard(file=dropping)
+            on cancel: set dropping = ""
         Confirm open=pulling title=("Pull " + repo + "?") effect=("Fetches the forge and merges into " + st.?value.?branch.orValue("the branch") + ". Local changes stay; a conflict is handed to the conflict agent.") object=[["Repository", repo]] verb="Pull" tone=primary
             on confirm: pull()
             on cancel: set pulling = false

@@ -65,6 +65,27 @@ priv fn tried(e: McpEntry) -> McpTestResult needs { workbench.Home, git_work.Loo
     McpTestResult { ok, detail: if code == "000" || code == "" { "nothing answers at $url" } else { "$url answers with $code" } }
 }
 
+@derive(std.Json)
+priv struct AtRouter { priv service_id: str = "", priv service: str = "", priv title: str = "", priv url: str = "", priv domains: Vec<str> = [], priv tools_count: u32 = 0 }
+
+@derive(std.Json)
+priv struct RouterSays { priv result: Vec<AtRouter> = [], priv error: Option<RouterError> = .None }
+
+@derive(std.Json)
+priv struct RouterError { priv message: str = "" }
+
+/// The answer of the router as rows: one for a service, and one for each of its domains.
+pub fn endpoints_of(json: str) -> Vec<McpDiscoveredEndpoint> fails { rpcbin.Fault } {
+    let said = std.json.decode<RouterSays>(json) catch { _ => fail workbench.broken("the answer of hero_router cannot be read") }
+    if said.error is .Some(e) { fail workbench.broken("hero_router: ${e.message}") }
+    let out: Vec<McpDiscoveredEndpoint> = []
+    for s in said.result {
+        out.push(McpDiscoveredEndpoint { service_id: s.service_id.clone(), r#service: s.service.clone(), title: s.title.clone(), url: s.url.clone(), aggregated: true, tools_count: s.tools_count })
+        for d in s.domains { out.push(McpDiscoveredEndpoint { service_id: s.service_id.clone(), r#service: s.service.clone(), domain: .Some(d.clone()), title: s.title.clone(), url: "${s.url}/$d" }) }
+    }
+    out
+}
+
 pub layer McpApi.Live: McpApi needs { workbench.Home, git_work.Look, sql.Db, std.sys.Fs, std.sys.Process } {
     fn list() -> Vec<McpEntry> fails { rpcbin.Fault } { [closed(e) for e in every()?] }
     fn add(input: McpEntry) -> Vec<McpEntry> fails { rpcbin.Fault } {
@@ -91,5 +112,10 @@ pub layer McpApi.Live: McpApi needs { workbench.Home, git_work.Look, sql.Db, std
     }
     fn r#test(name: str) -> McpTestResult fails { rpcbin.Fault } { tried(find(name)? ?? fail workbench.missing("there is no MCP server '$name'"))? }
     fn test_entry(input: McpEntry) -> McpTestResult fails { rpcbin.Fault } { tried(input)? }
-    fn endpoints() -> Vec<McpDiscoveredEndpoint> fails { rpcbin.Fault } { rpcbin.not_made("endpoints")? }
+    fn endpoints() -> Vec<McpDiscoveredEndpoint> fails { rpcbin.Fault } {
+        let socket = std.text.replace(workbench.Home.proc_place().router.path, "rpc_bin.sock", "rpc.sock")
+        let out = workbench.run("/usr/bin/curl", ["-s", "-m", "20", "--unix-socket", socket, "-H", "Content-Type: application/json", "-d", "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"mcp_endpoint_list\",\"params\":{}}", "http://router/api/router/rpc"], "/", 25)?
+        if !workbench.went_well(out) { fail workbench.broken("hero_router does not answer") }
+        endpoints_of(out.stdout)?
+    }
 }

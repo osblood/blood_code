@@ -2,9 +2,8 @@
 # CPU, jobs by status, socket, code root, engines, the caller, the forge
 # account, the heads cache), the auto-update (settings, status, Run now), the
 # file roots it serves over WebDAV, and its script engines. The tab and an
-# opened file root are in the address (UI-R02). No Shutdown: hero_proc
-# supervises the service (CODE-SYS-S02.7, the introduction's *Server Functions
-# Left Out*).
+# opened file root are in the address (UI-R02). Stop ends the service;
+# hero_proc may start it again.
 view service "Service"
 
 import "widgets/frame"
@@ -57,6 +56,12 @@ action run_now = call blood_code.system.autoupdate_run()
 let node = ui.node == "" ? "local" : ui.node
 # The Navigator's own "too many calls at once" (-33003) says nothing
 # of the service (UX 17 Dec re-test 2, as Proc).
+action stop = call blood_code.system.shutdown(force=false)
+    remote
+    confirm {title="Stop the server?", effect="hero_proc may start it again. Until it runs, every program that uses it gets no answer.", object=[["Service", "blood_code"], ["Node", node]], verb="Stop it"}
+    on ok: toast ok "The server stops"
+    on err: toast error ("system.shutdown: " + err.message)
+
 let down = stats.?error.hasValue() && stats.?error.?code.orValue(0) != -33003
 let up = stats.?value.?uptime_secs.orValue(0)
 fn fmt_up(secs: int) -> string = (secs >= 86400 ? string(secs / 86400) + " d " : "") + (secs >= 3600 ? string(secs % 86400 / 3600) + " h " : "") + (secs >= 60 ? string(secs % 3600 / 60) + " min " : "") + string(secs % 60) + " s"
@@ -68,6 +73,8 @@ let tabs = [{label="Health", id="health"}, {label="Auto-update", id="auto"}, {la
 
 CodeFrame "service"
     PageHead "Service" sub=("hero_code on node " + node + (down ? " · not answering" + (last_ok > 0 ? " since " + string(timestamp(last_ok)).substring(11, 16) + " UTC" : "") : stats.?value.hasValue() ? " · answering · version " + stats.?value.?version.orValue("") : " · connecting…"))
+        Button "Stop the server…" tone=danger disabled=(down || stop.running)
+            on click: stop()
     OpsTabs tabs on=tab
         on pick: set tab = id
     if tab == "health"

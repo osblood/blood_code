@@ -1,0 +1,166 @@
+/// Every collection of the code folder, as rows. A folder with a marker is a group; each folder in it is a collection, and for
+/// `docs` also the files beside them. A row is found again by its root and path, and keeps its sid.
+namespace workbench.collections
+
+priv const DEPTH: u64 = 12
+
+/// A collection on the disk. `loose`: only the files that lie in the group itself.
+pub struct Unit { pub name: str, pub kind: CollectionType, pub data: Option<str>, pub path: str, pub group: str, pub loose: bool }
+
+/// A group, with its path below the root.
+pub struct Group { pub name: str, pub marker: str, pub path: str }
+
+priv fn type_of(marker: str) -> Option<(CollectionType, Option<str>)> {
+    if marker.starts_with("data_") && marker.len() > 5 { return .Some((.Data, .Some(marker[5..].clone()))) }
+    let t: CollectionType = match marker { "docs" => .Docs, "md" => .Md, "persona" => .Persona, "meeting" => .Meeting, "skills" => .Skills, "data" => .Data, "html" => .Html, "navigator_apps" => .NavigatorApps, _ => return .None }
+    .Some((t, .None))
+}
+
+pub fn type_word(t: CollectionType) -> str {
+    match t { .Docs => "docs", .Md => "md", .Persona => "persona", .Meeting => "meeting", .Skills => "skills", .Data => "data", .Html => "html", .NavigatorApps => "navigator_apps" }
+}
+
+priv fn left_out(name: str) -> bool { code_tree.is_hidden(name) || code_tree.is_skipped(name) || name.starts_with("_") }
+
+/// The name of a file in the one flat list of its collection, and whether it is a page. Settings in `.toml` are no part of it.
+priv fn entry_of(name: str) -> Option<(str, bool)> {
+    let ext = code_tree.split_ext(name).1
+    if ext == "toml" { return .None }
+    let page = ext == "md"
+    let flat = if page { code_tree.name_fix_drop_ext(name) } else { code_tree.name_fix_keep_ext(name) }
+    if flat == "" { .None } else { .Some((flat, page)) }
+}
+
+pub fn units_of(root: str, g: Group) -> Vec<Unit> needs { std.sys.Fs } {
+    let out: Vec<Unit> = []
+    let .Some((kind, data)) = type_of(g.marker) else { return out }
+    let loose = false
+    for e in std.sys.Fs.list("$root/${g.path}") ?? [] {
+        if left_out(e.name) { continue }
+        if !(e.kind is .Dir) { loose = loose || entry_of(e.name) is .Some(_); continue }
+        let name = code_tree.name_fix(e.name)
+        if name != "" { out.push(Unit { name, kind, data: data.clone(), path: "${g.path}/${e.name}", group: g.path.clone(), loose: false }) }
+    }
+    if loose && kind == .Docs && g.name != "" { out.push(Unit { name: g.name.clone(), kind, data: data.clone(), path: g.path.clone(), group: g.path.clone(), loose: true }) }
+    out
+}
+
+/// What is in a collection: how many pages and files, and what is wrong in it.
+pub struct Count { pub pages: u32, pub files: u32, pub errors: Vec<str> }
+
+pub fn count(root: str, u: Unit) -> Count needs { std.sys.Fs } {
+    let pages: Map<str, Vec<str>> = Map.new()
+    let files: Map<str, Vec<str>> = Map.new()
+    let errors: Vec<str> = []
+    count_in("$root/${u.path}", "", u.loose, DEPTH, mut pages, mut files, mut errors)
+    let (p, f) = (pages.len().to_u32(), files.len().to_u32())
+    for (word, all) in [("page", pages), ("file", files)] {
+        for (name, paths) in all.entries() {
+            if paths.len() < 2 { continue }
+            let sorted = paths.clone()
+            sorted.sort()
+            errors.push("duplicate $word '$name': ${std.text.join(sorted, ", ")}")
+        }
+    }
+    errors.sort()
+    Count { pages: p, files: f, errors }
+}
+
+priv fn count_in(dir: str, rel: str, loose: bool, deep: u64, mut pages: Map<str, Vec<str>>, mut files: Map<str, Vec<str>>, mut errors: Vec<str>) needs { std.sys.Fs } {
+    let .Ok(entries) = try std.sys.Fs.list(dir) else { errors.push("unreadable directory '${if rel == "" { "." } else { rel }}'"); return }
+    for e in entries {
+        if left_out(e.name) { continue }
+        let at = if rel == "" { e.name.clone() } else { "$rel/${e.name}" }
+        if e.kind is .Dir {
+            if !loose && deep > 1 { count_in("$dir/${e.name}", at, false, deep - 1, mut pages, mut files, mut errors) }
+            continue
+        }
+        let .Some((name, page)) = entry_of(e.name) else { continue }
+        if page { add(mut pages, name, at) } else { add(mut files, name, at) }
+    }
+}
+
+priv fn add(mut to: Map<str, Vec<str>>, name: str, at: str) {
+    let all = to.get(name) ?? []
+    all.push(at.clone())
+    to.insert(name.clone(), all)
+}
+
+/// Where a row is. A row is never taken away because its folder could not be read.
+priv fn is_gone(root: str, path: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.list(root) ?? []).len() > 0 && !(std.sys.Fs.exists("$root/$path") ?? true) }
+
+priv fn key(t: CollectionType, name: str) -> str { "${type_word(t)}/$name" }
+
+/// Makes the rows what the disk says. Of two with one type and name only one has a row: the one that had it, or the first by path.
+pub fn bring_in(root: str, groups: Vec<Group>) -> RegistryScanResult needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let units: Vec<Unit> = []
+    let conflicts: Vec<CollectionConflict> = []
+    for g in groups {
+        if type_of(g.marker) is .None {
+            conflicts.push(CollectionConflict { kind: .UnknownType, name: g.name.clone(), r#type: g.marker.clone(), paths: ["$root/${g.path}"], message: "the marker '${g.marker}' is not a type of a collection: the group is left out" })
+        }
+        for u in units_of(root, g) { units.push(u.clone()) }
+    }
+    units.sort_by { a, b => std.Ord.cmp(a.path, b.path) }
+    let counts = std.tasks.par_map(units.view_of(), { u => count(root, u) })
+    // The rows are read and written in one go: two callers at once would each make them.
+    try {
+        sql.tx_write() { tx => provide { sql.InTx(tx.id()) } { write_rows(root, units, counts, conflicts)? } }?
+    } catch {
+        rpcbin.Fault { status, code, text, data } => fail rpcbin.Fault { status, code, text, data },
+        e => fail store.broken(e),
+    }
+}
+
+priv fn write_rows(root: str, units: Vec<Unit>, counts: Vec<Count>, before: Vec<CollectionConflict>) -> RegistryScanResult needs { sql.Db, store.Place, std.sys.Fs, std.sys.Clock } fails { rpcbin.Fault } {
+    let r = RegistryScanResult { conflicts: before.clone() }
+    let rows: Map<str, Collection> = Map.new()
+    for c in store.all<Collection>()? { rows.insert("${c.root}/${c.path}", c.clone()) }
+    // Who has a name: first a row whose folder still has it, or is only out of reach.
+    let holder: Map<str, str> = Map.new()
+    let here: Map<str, u64> = Map.new()
+    for i in 0..units.len() {
+        let u = units[i]
+        here.insert("$root/${u.path}", i)
+        if rows.lookup("$root/${u.path}") is .Some(c) { if c.name == u.name && c.r#type == u.kind { holder.insert(key(u.kind, u.name), c.path.clone()) } }
+    }
+    for (at, c) in rows.entries() {
+        if c.root != root || here.contains(at) { continue }
+        if is_gone(root, c.path) || (try std.sys.Fs.list(at)) is .Ok(_) {
+            if store.delete<Collection>(c.sid ?? "")? { r.removed += 1 }
+        } else { holder.insert(key(c.r#type, c.name), c.path.clone()) }
+    }
+    for i in 0..units.len() {
+        let u = units[i]
+        let k = key(u.kind, u.name)
+        let first = holder.get(k) ?? u.path.clone()
+        let old = rows.lookup("$root/${u.path}")
+        if first != u.path {
+            if old is .Some(c) { if store.delete<Collection>(c.sid ?? "")? { r.removed += 1 } }
+            r.conflicts.push(CollectionConflict { kind: .DuplicateCollection, name: u.name.clone(), r#type: type_word(u.kind), paths: ["$root/$first", "$root/${u.path}"], message: "the collection '${u.name}' of the type ${type_word(u.kind)} is $root/$first already: $root/${u.path} is left out until one of them has another name" })
+            continue
+        }
+        holder.insert(k, u.path.clone())
+        let n = counts[i]
+        let now = Collection { name: u.name.clone(), r#type: u.kind, kind: u.data.clone(), root: root.clone(), path: u.path.clone(), group: u.group.clone(), vault: 0, state: if n.errors.len() == 0 { .Ok } else { .Error }, errors: n.errors.clone(), pages: n.pages, files: n.files }
+        let sid = ""
+        if old is .Some(c) {
+            sid = (c.sid ?? "").clone()
+            now.sid = c.sid.clone()
+            now.created_at = c.created_at.clone()
+            if !same(c, now) { let _ = store.set<Collection>(now)?; r.updated += 1 }
+        } else { sid = store.set<Collection>(now)?; r.created += 1 }
+        if n.errors.len() > 0 { r.conflicts.push(CollectionConflict { kind: .DuplicateEntry, name: u.name.clone(), r#type: type_word(u.kind), sid: .Some(sid.clone()), paths: ["$root/${u.path}"], message: std.text.join(n.errors, "; ") }) }
+    }
+    r
+}
+
+priv fn same(a: Collection, b: Collection) -> bool {
+    a.name == b.name && a.r#type == b.r#type && a.kind == b.kind && a.group == b.group && a.errors == b.errors && a.pages == b.pages && a.files == b.files
+}
+
+/// The registry, after a look at the disk.
+pub fn refreshed() -> RegistryScanResult needs { workbench.Home, git_work.Look, sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let root = workbench.Home.facts().code
+    bring_in(root, [Group { name: c.name.clone(), marker: c.kind.clone(), path: c.path[root.len() + 1..].clone() } for c in workbench.collections_here() if c.path.starts_with("$root/")])?
+}

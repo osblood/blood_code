@@ -1,0 +1,34 @@
+namespace build_master
+
+test "build_master: each call has the id that the server knows it by" {
+    let all = BuildCalls.Rpc.methods(SERVICE)
+    for m in ReleasesCalls.Rpc.methods(SERVICE) { all.push(m.clone()) }
+    for m in BuildersCalls.Rpc.methods(SERVICE) { all.push(m.clone()) }
+    assert all.len() == IDS.len()
+    for x in IDS {
+        let hex = ""
+        for m in all { if m.full == "$SERVICE/${x.0}/${x.1}" { std.enc.push_hex(mut hex, m.id.view_of(), m.id.len()) } }
+        assert hex == x.2
+    }
+}
+
+test "build_master: the socket of another Hero is beside ours" {
+    let router = "/x/sockets/local/hero_router/rpc_bin.sock"
+    assert socket_at(router, HERO) == "/x/sockets/f63d3e66847eaef2/blood_buildmaster/rpc_bin.sock"
+    assert socket_at(router, LOCAL) == "/x/sockets/local/blood_buildmaster/rpc_bin.sock"
+    assert is_hero(HERO) && is_hero(LOCAL) && !is_hero("") && !is_hero("builder") && !is_hero("F63D".repeat(16))
+}
+
+priv fn unknown(text: str) -> str { told(rpcbin.Fault { status: 14, code: -32601, text: text.clone() }).text }
+
+test "build_master: an error says what to do" {
+    assert unknown("there is no Hero f63d here").contains("add it as a remote")
+    assert unknown("there is no such method").contains("update hcode")
+    assert told(rpcbin.Fault { status: 1, code: -32000, text: "no access" }).text == "the build master: no access"
+}
+
+test "build_master: of a long error only the first line" {
+    assert first_line("\n[load] rejected\nmore") == "[load] rejected"
+    assert first_line("é".repeat(200)).len() <= 204
+    assert first_line("") == ""
+}

@@ -127,9 +127,21 @@ action definition(path: string, name: string, body: string) = call blood_code.os
         if result.found && result.path != file && !dirty: set file = result.path
         if result.found && result.path != file && dirty: toast error ("Save " + short(file) + " first: " + name + " is in " + short(result.path) + ":" + string(result.line))
     on err: toast error ("oschema.definition: " + err.message)
+# The disk is read before it is written: another program may have changed the file.
+state theirs: string = ""
+state clash: bool = false
+action check_disk = call blood_code.file.file_read(input={path=file, root={kind="code", name=""}})
+    remote
+    on ok
+        if result.content == original: save()
+        if result.content != original
+            set theirs = result.content
+            set clash = true
+    on err: toast error ("Nothing was saved. file.file_read: " + err.message)
 action save = call blood_code.file.file_write(input={path=file, content=text, root={kind="code", name=""}})
     remote
     on ok
+        set clash = false
         toast ok ("Saved " + short(file))
         set draft_of = ""
         set checked_of = ""
@@ -155,7 +167,7 @@ action generate(apply: bool) = call blood_code.oschema.generate(input={path=file
         toast error ("oschema.generate: " + err.message)
 
 command save_schema "Save the schema" keys="Mod+S"
-    if dirty: save()
+    if dirty: check_disk()
 
 # Open a file of the tree (or a problem's file): with unsaved changes, ask.
 action open_file(to: string, at: int) = local
@@ -168,9 +180,27 @@ action open_file(to: string, at: int) = local
 let diags = check.?value.?diagnostics.orValue([])
 let here = diags.filter(d, d.path == file).map(d, {line=d.line, column=d.column, severity=string(d.severity), message=d.message})
 let symbols = scope.?value.?symbols.orValue([]) + scope.?value.?builtins.orValue([])
+let outline = scope.?value.?symbols.orValue([]).filter(s, s.path == file).sortBy(s, s.line)
 let hover = card == "" ? "" : symbols.filter(s, s.name == card).map(s, "`" + s.signature + "`" + (s.doc != "" ? "\n\n" + s.doc : "")).first().orValue("")
 
 CodeFrame "schemas" dirty=dirty
+    Modal (short(file) + " was changed by another program") open=clash width=860
+        on close: set clash = false
+        Column gap=3
+            Text "Nothing was written. Red is what the disk has now, green is what you typed." tone=mut
+            DiffView before=theirs after=text height="420px"
+        slot actions
+            Button "Go on editing"
+                on click: set clash = false
+            Button "Take what is on the disk" tone=danger
+                on click
+                    set draft_of = ""
+                    set checked_of = ""
+                    set version = version + 1
+                    set clash = false
+                    reload content
+            Button "Write mine over it" tone=danger disabled=save.running
+                on click: save()
     # The next opened domain whose files are not read yet.
     for d in [next_dom].filter(x, x != "") key d max 1
         Debounce d
@@ -182,8 +212,8 @@ CodeFrame "schemas" dirty=dirty
             on click: rescan()
         Button "Ask a model…" disabled=(file == "")
             on click: set asking = true
-        Button "Save" tone=primary disabled=(!dirty || save.running)
-            on click: save()
+        Button "Save" tone=primary disabled=(!dirty || save.running || check_disk.running)
+            on click: check_disk()
     if summary.?error.hasValue()
         LoadError of=summary title="The schemas could not be listed" method="blood_code.oschema.scan_summary" retry=true
             on retry: reload summary
@@ -228,6 +258,8 @@ CodeFrame "schemas" dirty=dirty
                     Text (repo_of + " · domain " + short(domain_of) + " · " + string(check.?value.?types.orValue(0)) + " types, " + string(check.?value.?services.orValue(0)) + " services, " + string(check.?value.?methods.orValue(0)) + " methods in scope") tone=mut size=12
                     for v in [file + "#" + string(version)] key v max 1
                         CodeEditor value=text lang="oschema" diagnostics=here hover=hover goto<=>goto height="520px"
+                            # First: hnav gives what it writes back to the first of `goto` and `input`.
+                            on goto: set goto = -1
                             on input
                                 set draft = value
                                 set draft_of = file
@@ -236,6 +268,14 @@ CodeFrame "schemas" dirty=dirty
                                 set checked_of = file
                             on hover: set card = word
                             on definition: definition(path=file, name=word, body=text)
+                    Accordion
+                        AccordionItem ("Outline (" + string(size(outline)) + ")")
+                            El style="display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto"
+                                for s in outline key s.name + string(s.line) max 300
+                                    El tag="button" class="hcu-mi" label=("Go to " + s.name)
+                                        on click: open_file(to=file, at=s.line)
+                                        El (string(s.kind) + "  " + s.name) tag="b" style="font-family:monospace"
+                                        El (string(s.line) + (s.doc != "" ? " · " + s.doc : "")) tag="span" style="font-size:12px;color:var(--mut)"
                     El style="border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto" label="Problems"
                         Text ("Problems " + string(diags.size()) + " · domain " + short(domain_of) + (check.loading ? " · checking…" : check.?value.hasValue() ? (check.?value.?ok.orValue(false) ? " · no errors" : "") : "")) tone=mut size=12
                         for d in diags key d.path + ":" + string(d.line) + ":" + string(d.column) + d.message max 200

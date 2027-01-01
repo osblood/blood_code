@@ -1,0 +1,109 @@
+# One build at the build master: how it goes, what went wrong, its files and
+# its log, which is read on from where it was.
+view build "Build"
+
+import "widgets/frame"
+import "widgets/repos"
+
+use blood_code.builds
+
+state sid: string = "" route
+state log: string = ""
+state at: int = 0
+state log_done: bool = false
+state whole: bool = false
+state log_error: string = ""
+
+query one = blood_code.builds.build_get(sid=sid)
+    remote
+    when sid != ""
+    refresh every 3s
+
+let there = one.?value.hasValue()
+let repo = one.?value.?repo.orValue("")
+let git_ref = one.?value.?git_ref.orValue("")
+let commit = one.?value.?commit.orValue("")
+let tests = one.?value.?tests.orValue(false)
+let mark = there ? string(one.?value.?state.orValue("queued")) : ""
+let live = mark in ["queued", "running"]
+let files = one.?value.?files.orValue([])
+let started = one.?value.?started_at.orValue(0)
+let ended = one.?value.?ended_at.orValue(0)
+let builder = one.?value.?builder.orValue("")
+let lines = log.split("\n")
+let few = live ? 30 : 80
+
+fn size_of(n: int) -> string = n < 1048576 ? string(n / 1024) + " KB" : string(n / 1048576) + " MB"
+
+action read_log = call blood_code.builds.log_read(input={sid=sid, offset=at})
+    remote
+    on ok
+        set log = log + result.text
+        set at = result.next
+        set log_done = result.done
+        set log_error = ""
+    on err: set log_error = err.message
+
+action again = call blood_code.builds.build_start(input={repo=repo, git_ref=git_ref, tests=tests, force=true})
+    remote
+    on ok: browse ("build?sid=" + result.sid)
+    on err: toast error ("The build did not start: " + err.message)
+
+action stop = call blood_code.builds.build_cancel(sid=sid)
+    remote
+    confirm {title="Stop this build?", effect="It stops at the build master, for everybody. What it made so far is lost.", object=[["Build", sid], ["Repository", repo]], verb="Stop it"}
+    on ok: reload one
+    on err: toast error ("Could not stop it: " + err.message)
+
+every 1s
+    if sid != "" && !log_done && !read_log.running && log_error == "": read_log()
+
+CodeFrame "build" crumbs=[{label="Builds", to="builds"}, {label=(repo == "" ? sid : repo), to=""}]
+    PageHead (repo == "" ? "Build" : repo) sub=((tests ? "Tests of " : "") + git_ref + (commit == "" || commit == git_ref ? "" : " · " + commit) + " · build " + sid)
+        if live
+            Button "Stop" tone=danger disabled=stop.running
+                on click: stop()
+        if there && !live
+            Button "Build again" tone=primary disabled=again.running
+                on click: again()
+    LoadError of=one title="The build could not be read" method="blood_code.builds.build_get" retry=true
+        on retry: reload one
+    if there
+        Row gap=3 align=center wrap=true
+            BuildPill mark
+            Text (one.?value.?kind.orValue("") + (builder == "" ? "" : ", on " + (builder == "local" ? "the build master" : builder))) tone=mut
+            if started > 0
+                Time started
+            if started > 0 && ended > 0
+                Text "took" tone=mut size=12
+                Duration (ended - started)
+        if mark == "queued" && one.?value.?waits_for.orValue("") != ""
+            Alert one.?value.?waits_for.orValue("") title="It waits" tone=info
+        if one.?value.?error.orValue("") != ""
+            Card "What went wrong"
+                Scroll axis="both" max_height="200px"
+                    Code one.?value.?error.orValue("")
+        if size(files) > 0
+            Card "Files"
+                Table files as f key=(f.platform + f.name) search=false
+                    Col "Name" by=f.name
+                        Text f.name weight=medium
+                    Col "For" width="160px" by=f.platform
+                        Text f.platform
+                    Col "Size" width="110px" by=f.bytes align=right
+                        Text size_of(f.bytes)
+        Card "Log"
+            slot actions
+                if size(lines) > few
+                    Button (whole ? "Only the end" : "Whole log") size=sm
+                        on click: set whole = !whole
+                CopyButton log label="Copy" what="the log" size=sm disabled=(log == "")
+            if log_error != ""
+                Alert log_error title="The log could not be read" tone=warning
+                Button "Try again" size=sm
+                    on click: set log_error = ""
+            if log == ""
+                Text (live ? "The log begins when a builder has it." : log_done ? "No log" : "Reading the log…") tone=mut
+            else
+                Scroll axis="both" max_height="560px"
+                    Code (whole || size(lines) <= few ? log : lines.slice(size(lines) - few, size(lines)).join("\n"))

@@ -54,11 +54,27 @@ let my_shares = shares.?value.orValue([]).filter(s, s.canonical_name == name).si
 let has_site = pad.map(p, p.has_index_html).first().orValue(false)
 let fname = file.split("/").last().orValue(file)
 
+# A file with this name is there already: it is replaced only after a yes.
+state again: string = ""
+state again_text: string = ""
+action upload(file_name: string, text: string) = call blood_code.file.file_stat(input={path=(dir == "" ? file_name : dir + "/" + file_name), root={kind="scratchpad", name=name}})
+    remote
+    on ok
+        if !result.exists: put(file_name=file_name, text=text)
+        if result.exists
+            set again_text = text
+            set again = file_name
+    on err: toast error ("file.file_stat: " + err.message)
+
 # Upload: one text file into the folder shown (hero_code writes text).
 action put(file_name: string, text: string) = call blood_code.file.file_write(input={path=(dir == "" ? file_name : dir + "/" + file_name), content=text, root={kind="scratchpad", name=name}})
     remote
-    on ok: reload tree
-    on err: reload tree
+    on ok
+        reload tree
+        reload body
+    on err
+        toast error ("file.file_write: " + err.message)
+        reload tree
 
 # Download one file: read it, then hand it to the host's save dialog.
 action fetch(p: string, file_name: string) = call blood_code.file.file_read(input={path=p, root={kind="scratchpad", name=name}})
@@ -105,6 +121,11 @@ component PadUpload()
         on file: emit picked(file_name=file.name, text=file.text)
 
 CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=name, to=""}] count=pads.?value.orValue([]).size()
+    Confirm open=(again != "") title=("Replace " + again + "?") effect="A file with this name is in this folder. What it holds now is gone for good." object=[["Scratchpad", name], ["File", (dir == "" ? again : dir + "/" + again)]] verb="Replace"
+        on confirm
+            put(file_name=again, text=again_text)
+            set again = ""
+        on cancel: set again = ""
     PageHead title sub=(name + " · " + string(files_n) + (files_n == 1 ? " file" : " files") + " · " + (pad.size() > 0 ? "tags " + (pad.map(p, p.tags.join(", ")).first().orValue("") == "" ? "none" : pad.map(p, p.tags.join(", ")).first().orValue("")) : ""))
         Button "Edit…"
             on click
@@ -143,7 +164,7 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                 Panel (name + " / " + dir) width=380
                     Column gap=2
                         PadUpload
-                            on picked: put(file_name=file_name, text=text)
+                            on picked: upload(file_name=file_name, text=text)
                         if dir != ""
                             Button "Up" size=sm icon="arrow-up"
                                 on click

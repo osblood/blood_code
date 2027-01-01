@@ -1,10 +1,9 @@
 # Repositories (CODE-REPO-S01): every local clone under the code root on one
-# list, with its sync and CI state, filters that are part of the address, and
+# list, with its sync state and how its branch went at the build master, filters that are part of the address, and
 # actions on a selection. `code.list` is bounded (≈170 rows, 44 KB): it is
 # loaded once and found, filtered, sorted and paged here, 50 rows a page
-# (UI-R04). The CI state is looked up only for the rows on the page, 8 at a
-# time (CODE-FORGE-R17); Broken only looks up every row, 8 at a time, and
-# says how far it is. `place=forge` is the other list: every repository the
+# (UI-R04). `builds.branch_list` is one call for the builds of all of them.
+# `place=forge` is the other list: every repository the
 # Hero's Forge account (its FORGE_TOKEN) can see, cloned here or not.
 view repos "Repositories"
 
@@ -15,6 +14,7 @@ import "widgets/repos"
 use blood_code.code
 use blood_code.job
 use blood_code.repo
+use blood_code.builds
 
 state place: string = "here" route
 state in_org: string = "" route
@@ -39,7 +39,6 @@ state scanned_at: int = 0
 # A hide, unhide or tag changed what code.list says: the server patches its
 # cache, so the list is read again, once, when the calls are done.
 state stale: bool = false
-state seen: [{name: string, state: string, short: string, message: string, author: string, at: int, url: string, error: string}] = []
 # The last bulk run started here, followed below the list (CODE-FORGE-R35).
 state run_op: string = ""
 state run_id: string = ""
@@ -63,6 +62,10 @@ query remote_rows = blood_code.code.remote_list(input={org=org.trim(), force=fal
 
 # No org: every repository the account sees (≈900 rows, 160 KB), from
 # hero_code's cache; read only while that list is shown.
+# How the newest commit of each branch went at the build master: one call for all.
+query heads = blood_code.builds.branch_list()
+    remote
+    refresh every 30s
 query forge = blood_code.code.remote_list(input={force=false})
     remote
     when place == "forge"
@@ -80,9 +83,27 @@ action rescan = call blood_code.code.list(input={force=true})
     on ok
         set scanned_at = int(ui.now)
         set stale = false
-        set seen = []
+        reload heads
         reload repos
     on err: toast error ("Rescan failed (code.list): " + err.message)
+
+# Several at once: one after the other, and one that fails does not stop the rest.
+state to_clone: [string] = []
+state cloned: [string] = []
+state not_cloned: [string] = []
+action clone_next = call blood_code.code.add(input={url_or_name=to_clone.first().orValue(""), branch=add_branch.trim()})
+    remote
+    on ok
+        set cloned = cloned + [to_clone.first().orValue("")]
+        set to_clone = to_clone.slice(1, size(to_clone))
+        if size(to_clone) > 0: clone_next()
+        if size(to_clone) == 0: reload repos
+    on err
+        set not_cloned = not_cloned + [to_clone.first().orValue("") + ": " + err.message]
+        set to_clone = to_clone.slice(1, size(to_clone))
+        if size(to_clone) > 0: clone_next()
+        if size(to_clone) == 0: reload repos
+let several = pattern.replace(",", " ").split(" ").map(w, w.trim()).filter(w, w != "").distinct()
 
 action clone(name: string) = call blood_code.code.add(input={url_or_name=name, branch=add_branch.trim()})
     remote
@@ -159,22 +180,16 @@ action check_one(path: string, name: string) = call blood_code.code.check(path=p
 
 let all = repos.?value.?repos.orValue([])
 let word = q.trim().lowerAscii()
-fn ci_rank(s: string) -> int = s in ["failure", "error"] ? 0 : s == "lookup failed" ? 1 : s == "pending" ? 2 : s == "" ? 5 : s == "success" ? 4 : 3
 fn sync_rank(dirty: int, ahead: int, behind: int) -> int = dirty * 1000 + ahead * 10 + behind
 let tags_in_use = all.map(r, r.?tags.orValue([])).flatten().distinct().sort()
-let filtered = all.filter(r, (show == "all" || (show == "hidden") == r.?hidden.orValue(false)) && (!changed || r.?dirty.orValue(0) + r.?ahead.orValue(0) + r.?behind.orValue(0) > 0) && (tag == "" || tag in r.?tags.orValue([])) && (word == "" || r.name.lowerAscii().contains(word) || r.?full_name.orValue("").lowerAscii().contains(word)))
-let on_forge = filtered.filter(r, r.?full_name.orValue("") != "")
-let looked = on_forge.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") != "").size()
-let shown = broken ? filtered.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") in ["failure", "error"]) : filtered
-let ordered = sort == "name" ? shown.sortBy(r, r.name) : sort == "-name" ? shown.sortBy(r, r.name).reverse() : sort == "branch" ? shown.sortBy(r, r.?branch.orValue("")) : sort == "-branch" ? shown.sortBy(r, r.?branch.orValue("")).reverse() : sort == "sync" ? shown.sortBy(r, sync_rank(r.?dirty.orValue(0), r.?ahead.orValue(0), r.?behind.orValue(0))).reverse() : sort == "-sync" ? shown.sortBy(r, sync_rank(r.?dirty.orValue(0), r.?ahead.orValue(0), r.?behind.orValue(0))) : sort == "ci" ? shown.sortBy(r, ci_rank(seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue(""))) : sort == "-ci" ? shown.sortBy(r, ci_rank(seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue(""))).reverse() : shown
+let filtered = all.filter(r, (show == "all" || (show == "hidden") == r.?hidden.orValue(false)) && (!changed || r.?dirty.orValue(0) + r.?ahead.orValue(0) + r.?behind.orValue(0) > 0) && (tag == "" || tag in r.?tags.orValue([])) && (word == "" || r.name.lowerAscii().contains(word) || r.?full_name.orValue("").lowerAscii().contains(word) || r.?branch.orValue("").lowerAscii().contains(word) || r.?tags.orValue([]).exists(t, t.lowerAscii().contains(word))))
+let seen = heads.?value.orValue([]).map(b, {name=b.repo + " " + b.branch, state=branch_state(string(b.?build_state.orValue("")), string(b.?test_state.orValue("")))})
+let shown = broken ? filtered.filter(r, seen.filter(c, c.name == r.?full_name.orValue("") + " " + r.?branch.orValue("")).map(c, c.state).first().orValue("") == "failed") : filtered
+let ordered = sort == "name" ? shown.sortBy(r, r.name) : sort == "-name" ? shown.sortBy(r, r.name).reverse() : sort == "branch" ? shown.sortBy(r, r.?branch.orValue("")) : sort == "-branch" ? shown.sortBy(r, r.?branch.orValue("")).reverse() : sort == "sync" ? shown.sortBy(r, sync_rank(r.?dirty.orValue(0), r.?ahead.orValue(0), r.?behind.orValue(0))).reverse() : sort == "-sync" ? shown.sortBy(r, sync_rank(r.?dirty.orValue(0), r.?ahead.orValue(0), r.?behind.orValue(0))) : sort == "ci" ? shown.sortBy(r, build_rank(seen.filter(c, c.name == r.?full_name.orValue("") + " " + r.?branch.orValue("")).map(c, c.state).first().orValue(""))) : sort == "-ci" ? shown.sortBy(r, build_rank(seen.filter(c, c.name == r.?full_name.orValue("") + " " + r.?branch.orValue("")).map(c, c.state).first().orValue(""))).reverse() : shown
 let size = 50
 let from = page * size < ordered.size() ? page * size : 0
 let to = from + size < ordered.size() ? from + size : ordered.size()
 let page_rows = ordered.slice(from, to)
-# The rows to look up now: those on the page (or, with Broken only, every
-# filtered row), not looked up yet, 8 at a time.
-let want = broken ? on_forge : page_rows.filter(r, r.?full_name.orValue("") != "")
-let probes = want.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") == "").slice(0, want.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") == "").size() < 8 ? want.filter(r, seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") == "").size() : 8)
 let cached = repos.?value.?cached.orValue(false)
 # When the clones were scanned: the server's time (code.list scanned_at), else
 # the Rescan pressed here.
@@ -234,7 +249,7 @@ CodeFrame "repos" count=all.size()
             Text "Listing the repositories on the forge…" tone=mut
             Skeleton rows=10
         elif forge.?value.hasValue()
-            Table forge_page as r key=r.?full_name.orValue(r.name) server=true search=true total=forge_rows.size() page_size=size page<=>page find<=>q placeholder="Find a repository by name or org/repo"
+            Table forge_page as r key=r.?full_name.orValue(r.name) server=true search=true total=forge_rows.size() page_size=size page<=>page find<=>q placeholder="Find by name, org/repo, branch or tag"
                 Col "Name" sort=false
                     Column gap=0
                         El r.name tag="b"
@@ -276,7 +291,7 @@ CodeFrame "repos" count=all.size()
                     set tag = value
                     set page = 0
             if broken
-                Text (string(looked) + " of " + string(on_forge.size()) + " looked up · " + string(shown.size()) + " broken so far") tone=mut size=12
+                Text (heads.?error.hasValue() ? "the build master could not be asked" : string(shown.size()) + " with a failed build or failed tests") tone=mut size=12
             if q != "" || show != "visible" || changed || broken || tag != ""
                 Link "Clear filters"
                     on click
@@ -302,7 +317,12 @@ CodeFrame "repos" count=all.size()
                     set add_mode = "search"
                     set adding = true
         elif repos.?value.hasValue()
-            Table page_rows as r key=r.path server=true search=true total=ordered.size() page_size=size page<=>page find<=>q sort<=>sort placeholder="Find a repository by name or org/repo" multi=true selection<=>sel href=("repo?name=" + r.name)
+            Row gap=3 align=center
+                Link "Select those with work in them"
+                    on click: set sel = shown.filter(r, r.?dirty.orValue(0) + r.?ahead.orValue(0) > 0).map(r, r.path)
+                if size(sel) > 0
+                    Text (string(size(sel)) + " selected, also on other pages") tone=mut size=12
+            Table page_rows as r key=r.path server=true search=true total=ordered.size() page_size=size page<=>page find<=>q sort<=>sort placeholder="Find by name, org/repo, branch or tag" multi=true selection<=>sel href=("repo?name=" + r.name)
                 Col "Name" field="name"
                     Column gap=0
                         El r.name tag="b"
@@ -312,11 +332,11 @@ CodeFrame "repos" count=all.size()
                 Col "Sync" width="190px" field="sync"
                     Tooltip ("ahead " + string(r.?ahead.orValue(0)) + " · behind " + string(r.?behind.orValue(0)) + " · " + string(r.?dirty.orValue(0)) + " uncommitted file(s)")
                         SyncState r.?ahead.orValue(0) behind=r.?behind.orValue(0) dirty=r.?dirty.orValue(0)
-                Col "CI" width="150px" field="ci"
+                Col "Build" width="150px" field="ci"
                     if r.?full_name.orValue("") == ""
                         Text "local only" tone=faint size=12
                     else
-                        CiCell seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.state).first().orValue("") error=seen.filter(c, c.name == r.?full_name.orValue("")).map(c, c.error).first().orValue("") looking=(r in probes)
+                        BuildPill seen.filter(c, c.name == r.?full_name.orValue("") + " " + r.?branch.orValue("")).map(c, c.state).first().orValue("")
                 Col "Tags" width="140px" sort=false
                     TagList r.?tags.orValue([]) max=3
                 Col "" width="56px" sort=false
@@ -401,17 +421,28 @@ CodeFrame "repos" count=all.size()
         on close: set adding = false
         Segmented ["search", "org"] labels=["Search", "Browse an org"] value<=>add_mode
         if add_mode == "search"
-            Field "Name, part of one, glob or URL" hint="A bare word is a substring: hero_code finds lhumina_code/blood_code. A URL clones that URL."
+            Field "Name, part of one, glob or URL" hint="A bare word is a substring: hero_code finds lhumina_code/blood_code. A URL clones that URL. Several names or URLs, with spaces between them, are cloned one after the other."
                 TextInput value<=>pattern placeholder="blood_code"
         else
             Field "Org on the forge" hint="Every repository of the org your forge account can see"
                 TextInput value<=>org placeholder="lhumina_code"
         Field "Branch (optional)" hint="Checked out after the clone; empty is the repository's default"
             TextInput value<=>add_branch placeholder="development"
-        if add_mode == "search" && pattern.trim().contains("://")
+        if add_mode == "search" && size(several) > 1
+            Button (size(to_clone) > 0 ? "Cloning " + to_clone.first().orValue("") + "…" : "Clone these " + string(size(several))) tone=primary disabled=(size(to_clone) > 0)
+                on click
+                    set to_clone = several
+                    set cloned = []
+                    set not_cloned = []
+                    clone_next()
+            if size(cloned) > 0
+                Text ("Cloned: " + cloned.join(", ")) tone=mut size=12
+            for w in not_cloned key w max 50
+                Alert w tone=danger
+        elif add_mode == "search" && pattern.trim().contains("://")
             Button ("Clone " + pattern.trim()) tone=primary disabled=clone.running
                 on click: clone(name=pattern.trim())
-        if add_mode == "search"
+        if add_mode == "search" && size(several) < 2
             if found.loading
                 Spinner "Searching the clones and the forge"
             elif found.?error.hasValue()
@@ -434,7 +465,7 @@ CodeFrame "repos" count=all.size()
                                 on click: clone(name=h.?full_name.orValue(""))
                     empty
                         EmptyState ("Nothing found for " + pattern.trim())
-        else
+        elif add_mode == "org"
             if remote_rows.loading
                 Spinner "Listing the org on the forge"
             elif remote_rows.?error.hasValue()
@@ -473,9 +504,3 @@ CodeFrame "repos" count=all.size()
                                     on click: check_one(path=r.path, name=r.name)
                     empty
                         EmptyState ("No repository in " + org.trim())
-    # The lookups of this moment, drawn last so they never move the fields
-    # above them.
-    for p in probes.filter(p, place != "forge") key p.?full_name.orValue("") max 8
-        CiProbe p.?full_name.orValue("") branch=p.?branch.orValue("")
-            on done
-                if !seen.exists(c, c.name == name): set seen = seen + [{name=name, state=state, short=short, message=message, author=author, at=at, url=url, error=error}]

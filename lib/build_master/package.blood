@@ -1,0 +1,8 @@
+/// `build_master`: the build master (blood_buildmaster) of another Hero from a program: what each branch has, the builds and their logs.
+/// `api.blood` is written by `make clients`.
+Package {
+    name: "build_master"
+    deps: [
+        Dep { name: "rpcbin" },
+    ]
+}

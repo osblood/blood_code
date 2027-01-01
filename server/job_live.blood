@@ -34,7 +34,7 @@ priv fn drop(sids: Vec<str>) -> u32 needs { workbench.Home, git_work.Look, std.s
     }
 }
 
-pub layer JobApi.Live: JobApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.sys.Clock } {
+pub layer JobApi.Live: JobApi needs { Watches, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.sys.Clock } {
     fn list(input: JobListRequest) -> Vec<Job> fails { rpcbin.Fault } { [job_of(i) for i in workbench.our_jobs(input.status ?? "", input.limit ?? 1000, (input.offset ?? 0).to_u64())?] }
     fn get(id: str) -> Job fails { rpcbin.Fault } { job_of(ours(proc.open(workbench.Home.proc_place())?, id)?) }
     fn logs(input: JobLogsRequest) -> Vec<str> fails { rpcbin.Fault } {
@@ -57,7 +57,11 @@ pub layer JobApi.Live: JobApi needs { workbench.Home, git_work.Look, std.sys.Fs,
         let sids = proc.submit(workbench.Home.proc_place(), workbench.RUN_JOB, [proc.Work { name: "script", script, dir, tag: workbench.TAG, interpreter: engine, env: if input.env_vars is .Some(e) { e.clone() } else { Map.new() }, timeout_ms: input.timeout_ms ?? (if engine is .Ai { 1_800_000 } else { 30_000 }) }], 50)?
         sids[0].clone()
     }
-    fn watch(sid: str) -> rpcbin.Follow fails { rpcbin.Fault } { rpcbin.not_made("watch")? }
+    fn watch(sid: str) -> rpcbin.Follow fails { rpcbin.Fault } {
+        let _ = ours(proc.open(workbench.Home.proc_place())?, sid)?
+        Watches.add(sid)
+        rpcbin.Follow { topic: topic_of(sid) }
+    }
     fn cancel(id: str) -> Job fails { rpcbin.Fault } {
         let peer = proc.open(workbench.Home.proc_place())?
         provide { proc.jobs.JobsApi.Remote(peer.clone()) } {

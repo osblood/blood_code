@@ -1,0 +1,132 @@
+/// What the domain `builds` does: the calls to the build master, with the names of our schema.
+namespace workbench.builds
+
+/// How long one call may take. The builders are asked one by one.
+priv const PATIENCE_MS: i64 = 30_000
+
+priv fn late() -> rpcbin.Fault { rpcbin.Fault { status: 8, code: -32058, text: "the build master did not answer in time" } }
+
+priv fn said(status: u8, code: i64, text: str, data: Option<str>) -> rpcbin.Fault { build_master.told(rpcbin.Fault { status, code, text: text.clone(), data: data.clone() }) }
+
+/// A session for one call. `closed` ends it, or the router keeps it.
+priv fn opened() -> rpcbin.Peer needs { workbench.Home, std.sys.Net } fails { rpcbin.Fault } { build_master.open(workbench.Home.proc_place().router, workbench.Home.facts().build_master)? }
+
+priv fn closed(at: rpcbin.Peer) needs { workbench.Home, std.sys.Net } { build_master.close(workbench.Home.proc_place().router, at) }
+
+priv fn state(s: build_master.BuildState) -> MasterBuildState { match s { .Queued => .Queued, .Running => .Running, .Done => .Done, .Failed => .Failed, .Cancelled => .Cancelled } }
+
+priv fn state_back(s: MasterBuildState) -> build_master.BuildState { match s { .Queued => .Queued, .Running => .Running, .Done => .Done, .Failed => .Failed, .Cancelled => .Cancelled } }
+
+/// The list of branches has a word.
+priv fn state_of(word: Option<str>) -> Option<MasterBuildState> {
+    match word ?? "" { "queued" => .Some(.Queued), "running" => .Some(.Running), "done" => .Some(.Done), "failed" => .Some(.Failed), "cancelled" => .Some(.Cancelled), _ => .None }
+}
+
+priv fn kind(k: build_master.BuildKind) -> str { match k { .Auto => "auto", .Blood => "blood", .Rust => "rust", .Book => "book" } }
+
+/// A row says it in seconds, as text.
+priv fn time_of(said: Option<str>) -> Option<rpcbin.Time> {
+    let secs = std.num.parse_i64(said ?? "") catch { std.Malformed { .. } => 0, std.Overflow { .. } => 0 }
+    if secs == 0 { .None } else { .Some(rpcbin.Time { secs }) }
+}
+
+priv fn build(b: build_master.Build, whole: bool) -> MasterBuild {
+    MasterBuild {
+        sid: (b.sid ?? "").clone(), repo: b.repo.clone(), git_ref: b.git_ref.clone(), commit: b.commit.clone(), kind: kind(b.kind), tests: b.level == .Test, platforms: b.platforms.clone(), state: state(b.state),
+        builder: b.builder.clone(), asked_by: b.asked_by.clone(), asked_at: time_of(b.created_at),
+        started_at: b.started_at, ended_at: b.ended_at,
+        error: if b.error is .Some(e) { .Some(if whole { e.clone() } else { build_master.first_line(e) }) } else { .None },
+        waits_for: b.waits_for.clone(),
+        files: [MasterFile { name: f.name.clone(), platform: f.platform.clone(), bytes: f.bytes } for f in b.files],
+    }
+}
+
+priv fn branch(b: build_master.Branch) -> MasterBranch {
+    MasterBranch {
+        repo: b.repo.clone(), branch: b.branch.clone(), kind: b.kind.clone(), commit: b.commit.clone(), seen_at: b.seen_at, build_sid: b.build_sid.clone(), build_state: state_of(b.build_state),
+        test_sid: b.test_sid.clone(), test_state: state_of(b.test_state), served: b.served.clone(),
+    }
+}
+
+priv fn builder(b: build_master.BuilderState) -> MasterBuilder {
+    MasterBuilder {
+        name: b.name.clone(), answers: b.answers, error: b.error.clone(), r#service: b.r#service.clone(), platforms: b.platforms.clone(), running: b.running, queued: b.queued, free_slots: b.free_slots,
+        cpu_cores: b.cpu_cores,
+    }
+}
+
+/// How many builds a list has when nobody says it, and at most.
+priv const USUAL: u32 = 100
+priv const MOST: u32 = 500
+
+pub layer BuildsApi.Live: BuildsApi needs { workbench.Home, std.sys.Net, std.tasks.Tasks } {
+    fn branch_list() -> Vec<MasterBranch> fails { rpcbin.Fault } {
+        let all = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.ReleasesCalls.Remote(at) } { build_master.ReleasesCalls.branches_state()? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        [branch(b) for b in all]
+    }
+    fn build_list(input: MasterBuildsRequest) -> Vec<MasterBuild> fails { rpcbin.Fault } {
+        let n = input.limit ?? 0
+        let req = build_master.BuildSearch { repo: if (input.repo ?? "") == "" { .None } else { input.repo.clone() }, state: if input.state is .Some(s) { .Some(state_back(s)) } else { .None }, limit: if n == 0 { USUAL } else { std.num.min(n, MOST) } }
+        let all = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildCalls.Remote(at) } { build_master.BuildCalls.build_search(req.clone())? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        [build(b, false) for b in all]
+    }
+    fn build_get(sid: str) -> MasterBuild fails { rpcbin.Fault } {
+        let b = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildCalls.Remote(at) } { build_master.BuildCalls.build_get(sid)? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        build(b, true)
+    }
+    fn log_read(input: MasterLogRequest) -> MasterLogPart fails { rpcbin.Fault } {
+        let p = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildCalls.Remote(at) } { build_master.BuildCalls.build_log_read(build_master.LogRead { build_sid: input.sid.clone(), offset: input.offset })? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        MasterLogPart { text: p.text.clone(), next: p.next, done: p.done }
+    }
+    fn queue() -> MasterQueue fails { rpcbin.Fault } {
+        let q = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildCalls.Remote(at) } { build_master.BuildCalls.queue_state()? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        MasterQueue { running: q.local_running + q.builder_running, waiting: q.local_waiting + q.builder_waiting }
+    }
+    fn builder_list() -> Vec<MasterBuilder> fails { rpcbin.Fault } {
+        let all = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildersCalls.Remote(at) } { build_master.BuildersCalls.builders_state()? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        [builder(b) for b in all]
+    }
+    fn build_start(input: MasterStartRequest) -> MasterBuild fails { rpcbin.Fault } {
+        let repo = input.repo.trim().clone()
+        if repo.split("/").len() != 2 { fail workbench.wrong("say the repository as owner/name") }
+        let r = (input.git_ref ?? "").trim().clone()
+        let req = build_master.BuildReq { repo, git_ref: if r == "" { "development" } else { r }, level: if input.tests ?? false { .Test } else { .Build }, force: input.force ?? false }
+        let b = try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildCalls.Remote(at) } { build_master.BuildCalls.build_start(req.clone())? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+        build(b, true)
+    }
+    fn build_cancel(sid: str) -> bool fails { rpcbin.Fault } { 
+        try { with_timeout(std.time.millis(PATIENCE_MS)) {
+            let at = opened()?
+            defer { closed(at) }
+            provide { build_master.BuildCalls.Remote(at) } { build_master.BuildCalls.build_cancel(sid)? }
+        } } catch { std.tasks.Timeout => fail late(), rpcbin.Fault { status, code, text, data } => fail said(status, code, text, data) }
+    }
+}

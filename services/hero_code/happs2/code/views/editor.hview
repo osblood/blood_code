@@ -15,6 +15,7 @@ import "widgets/publish"
 
 use blood_code.file
 use blood_code.code
+use blood_code.git
 use blood_code.dav
 use blood_code.scratchpad
 use blood_code.repo
@@ -23,8 +24,12 @@ use blood_code.publish
 
 state repo: string = "" route
 state pad: string = "" route
+# A repository of Foundry: its name, or `name@branch`.
+state far: string = "" route
 state dir: string = "" route
 state file: string = "" route
+# The files that are open, each with a tab.
+state tabs: [string] = [] route
 state open: string = "" route
 state hidden: bool = false route
 state line: int = -1 route
@@ -42,17 +47,30 @@ state failed: {string: string} = {}
 # Every folder whose read failed, kept out of the next read until a retry:
 # `failed` holds only the last one's error.
 state failed_dirs: [string] = []
-# The file being edited: its text as typed, and the file it belongs to.
-state draft: string = ""
-state draft_of: string = ""
+# The open files that were typed in: the text that was read, and the text as
+# it is now. Another file can be opened meanwhile; a save compares `was` with
+# the disk first.
+state drafts: [{path: string, was: string, text: string}] = []
 state version: int = 0
-state asking_leave: string = ""
+# The tab that is asked about before it closes, the one to close once it is
+# saved, and the screen to go to that waits for an answer (CodeFrame).
+state closing: string = ""
+state close_after: string = ""
+state leaving: string = ""
+# A file that cannot just be written: another program changed it, or it could
+# not be read (`clash_why`). What the disk has, and what was typed.
+state clash: string = ""
+state clash_why: string = ""
+state theirs: string = ""
+state mine: string = ""
 # The find field, the selected tree entry, and the dialogs of the tree.
 state q: string = ""
 state pick_q: string = ""
 state picked: string = ""
 state dialog: string = ""
 state name: string = ""
+# Why the dialog could not do it: a toast is behind it.
+state name_error: string = ""
 state deleting: string = ""
 # The text of the last search inside the files (Enter on ?text).
 state grep_for: string = ""
@@ -72,10 +90,10 @@ query repos = blood_code.dav.list(input={category="repos", force=false})
 query pads = blood_code.scratchpad.list()
     remote
 
-let has_root = repo != "" || pad != ""
-fn root_of(pad: string, repo: string) -> blood_code/file/FileRoot = pad != "" ? {kind="scratchpad", name=pad} : {kind="repo", name=repo}
-let root = root_of(pad, repo)
-let root_label = pad != "" ? "scratchpad " + pad : repo
+let has_root = repo != "" || pad != "" || far != ""
+fn root_of(pad: string, repo: string, far: string) -> blood_code/file/FileRoot = pad != "" ? {kind="scratchpad", name=pad} : far != "" ? {kind="foundry", name=far} : {kind="repo", name=repo}
+let root = root_of(pad, repo, far)
+let root_label = pad != "" ? "scratchpad " + pad : far != "" ? "Foundry " + far : repo
 let coderoot = croot.?value.orValue("")
 let repo_path = repo != "" && coderoot != "" ? coderoot + "/" + repo : ""
 let abs = repo_path != "" && file != "" ? repo_path + "/" + file : ""
@@ -83,7 +101,16 @@ fn parent_of(p: string) -> string = p.lastIndexOf("/") > 0 ? p.substring(0, p.la
 fn ancestors(p: string) -> [string] = p == "" ? [] : lists.range(size(p.split("/"))).map(i, p.split("/").slice(0, i + 1).join("/"))
 # What the address asks to see: the folder, or the file's folder, opened.
 let target = dir != "" ? dir : parent_of(file)
-let items = kids
+# What git says of the files: a letter behind the name, and a dot behind a
+# folder with something in it.
+query git = blood_code.git.status(repo=repo)
+    when repo != ""
+    remote
+fn sign_of(kind: string) -> string = kind == "modified" ? "M" : kind == "added" ? "A" : kind == "deleted" ? "D" : kind == "renamed" ? "R" : kind == "untracked" ? "U" : kind == "conflict" ? "!" : "T"
+let touched = repo == "" ? [] : git.?value.?changes.orValue([]).slice(0, 1000)
+let signs = touched.transformMapEntry(i, c, {c.path: sign_of(string(c.kind))})
+let touched_dirs = touched.map(c, ancestors(parent_of(c.path))).flatten().distinct()
+let items = kids.map(k, {id=k.id, label=(signs[?k.id].orValue("") != "" ? k.label + "  " + signs[?k.id].orValue("") : k.folder && k.id in touched_dirs ? k.label + "  •" : k.label), parent=k.parent, folder=k.folder})
 let next_dir = ([""] + open_dirs).filter(d, !(d in loaded) && !(d in failed) && !(d in failed_dirs)).first().orValue("~")
 let entries_count = kids.size()
 let word = q.trim()
@@ -99,8 +126,16 @@ let big = stat.?value.?size.orValue(0) > 2000000
 query content = blood_code.file.file_read(input={path=file, root=root})
     when has_root && file != "" && stat.?value.?exists.orValue(false) && !stat.?value.?is_dir.orValue(false) && !is_binary && !big
     remote
-let original = content.?value.?content.orValue("")
-let dirty = draft_of == file && file != "" && draft != original
+# While another file is read, the answer for the one before is still here.
+let read = content.?value.hasValue() && (!content.loading || content.?value.?path.orValue("") == file || content.?value.?path.orValue("").endsWith("/" + file))
+let draft = drafts.filter(d, d.path == file)
+let dirty = draft.exists(d, d.was != d.text)
+# A file that was saved keeps its text until it is read again.
+let original = size(draft) > 0 && (dirty || !read || content.loading) ? draft[0].was : content.?value.?content.orValue("")
+let shown = dirty ? draft[0].text : original
+let unsaved = drafts.filter(d, d.was != d.text).map(d, d.path)
+let any_dirty = size(unsaved) > 0
+let all_tabs = file != "" && !(file in tabs) ? tabs + [file] : tabs
 query found = blood_code.file.file_find(input={path="", root=root, patterns=["*" + needle + "*"], recursive=true, max_depth=12, ignore=[], skip_default_ignore=false})
     when has_root && !grep && size(needle) >= 2
     remote
@@ -157,44 +192,81 @@ action new_entry(kind: string) = call blood_code.file.dir_create(input={path=(he
         toast ok ("Created folder " + name.trim())
         set loaded = loaded.filter(l, l != here)
         set open_dirs = here == "" ? open_dirs : (here in open_dirs ? open_dirs : open_dirs + [here])
-    on err: toast error ("file.dir_create: " + err.message)
+    on err: set name_error = err.message
 
-action new_file() = call blood_code.file.file_write(input={path=(here == "" ? name.trim() : here + "/" + name.trim()), content="", root=root})
+# A name that is there already is not written: that would empty the file.
+let new_path = here == "" ? name.trim() : here + "/" + name.trim()
+action new_file() = call blood_code.file.file_stat(input={path=new_path, root=root})
+    remote
+    on ok
+        if result.exists: set name_error = new_path + " is there already"
+        if !result.exists: make_file(p=new_path)
+    on err: set name_error = err.message
+
+action make_file(p: string) = call blood_code.file.file_write(input={path=p, content="", root=root})
     remote
     on ok
         set dialog = ""
-        toast ok ("Created " + name.trim())
+        toast ok ("Created " + p)
         set loaded = loaded.filter(l, l != here)
         set open_dirs = here == "" ? open_dirs : (here in open_dirs ? open_dirs : open_dirs + [here])
-        set file = (here == "" ? name.trim() : here + "/" + name.trim())
-    on err: toast error ("file.file_write: " + err.message)
+        set tabs = p in all_tabs ? all_tabs : all_tabs + [p]
+        set file = p
+        reload git
+    on err: set name_error = err.message
 
-action rename_entry() = call blood_code.file.file_rename(input={src=picked, dst=(parent_of(picked) == "" ? name.trim() : parent_of(picked) + "/" + name.trim()), overwrite=false, root=root})
+# Where a path is after `src` became `dst`: itself, what is in it, or as it was.
+fn moved(p: string, src: string, dst: string) -> string = p == src ? dst : p.startsWith(src + "/") ? dst + p.substring(size(src)) : p
+
+# The open files go along with what was renamed or moved, with what was typed in them.
+action follow(src: string, dst: string) = local
+    do
+        set tabs = all_tabs.map(t, moved(t, src, dst))
+        set drafts = drafts.map(d, {path=moved(d.path, src, dst), was=d.was, text=d.text})
+        set file = moved(file, src, dst)
+        reload git
+
+action rename_entry(src: string, dst: string) = call blood_code.file.file_rename(input={src=src, dst=dst, overwrite=false, root=root})
     remote
     on ok
         set dialog = ""
-        toast ok ("Renamed to " + name.trim())
-        set loaded = loaded.filter(l, l != parent_of(picked))
-        set kids = kids.filter(k, k.id != picked && !k.id.startsWith(picked + "/"))
-        set picked = (parent_of(picked) == "" ? name.trim() : parent_of(picked) + "/" + name.trim())
-    on err: toast error ("file.file_rename: " + err.message)
+        toast ok ("Renamed to " + dst.split("/").last().orValue(""))
+        set loaded = loaded.filter(l, l != parent_of(src) && l != src && !l.startsWith(src + "/"))
+        set kids = kids.filter(k, k.id != src && !k.id.startsWith(src + "/"))
+        set picked = dst
+        follow(src=src, dst=dst)
+    on err: set name_error = err.message
 
-action move_entry() = call blood_code.file.file_move(input={src=picked, dst=(name.trim() == "" || name.trim() == "/" ? picked.split("/").last().orValue("") : (name.trim().startsWith("/") ? name.trim().substring(1) : name.trim()) + "/" + picked.split("/").last().orValue("")), overwrite=false, root=root})
+let into = name.trim().startsWith("/") ? name.trim().substring(1) : name.trim()
+action move_entry(src: string, dst: string) = call blood_code.file.file_move(input={src=src, dst=dst, overwrite=false, root=root})
     remote
     on ok
         set dialog = ""
-        toast ok ("Moved " + picked.split("/").last().orValue("") + " to " + (name.trim() == "" ? "the top" : name.trim()))
-        set kids = kids.filter(k, k.id != picked && !k.id.startsWith(picked + "/"))
-        set loaded = loaded.filter(l, l != parent_of(picked) && l != (name.trim().startsWith("/") ? name.trim().substring(1) : name.trim()) && l != "")
+        toast ok ("Moved " + src + " to " + dst)
+        set kids = kids.filter(k, k.id != src && !k.id.startsWith(src + "/"))
+        set loaded = loaded.filter(l, l != parent_of(src) && l != parent_of(dst) && l != src && !l.startsWith(src + "/"))
         set picked = ""
-    on err: toast error ("file.file_move: " + err.message)
+        follow(src=src, dst=dst)
+    on err: set name_error = err.message
+
+action copy_entry(src: string, dst: string) = call blood_code.file.file_copy(input={src=src, dst=dst, overwrite=false, root=root})
+    remote
+    on ok
+        set dialog = ""
+        toast ok ("Copied to " + dst)
+        set loaded = loaded.filter(l, l != parent_of(dst))
+        reload git
+    on err: set name_error = err.message
 
 action delete_entry() = call blood_code.file.file_delete(input={path=deleting, root=root})
     remote
     on ok
         toast ok ("Deleted " + deleting)
         set kids = kids.filter(k, k.id != deleting && !k.id.startsWith(deleting + "/"))
+        set tabs = all_tabs.filter(t, t != deleting && !t.startsWith(deleting + "/"))
+        set drafts = drafts.filter(d, d.path != deleting && !d.path.startsWith(deleting + "/"))
         set file = file == deleting || file.startsWith(deleting + "/") ? "" : file
+        reload git
         set picked = ""
         set deleting = ""
     on err
@@ -206,15 +278,71 @@ action archive() = call blood_code.file.dir_archive(input={path=here, root=root,
     on ok: toast ok ("Packed " + result.filename + " (" + string(result.size) + " bytes) into scratchpad " + result.scratchpad) action "Download": browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/scratchpads/" + result.scratchpad + "/" + result.filename)
     on err: toast error ("file.dir_archive: " + err.message)
 
-action save_draft(then: string) = call blood_code.file.file_write(input={path=file, content=draft, root=root})
+# Save: the disk is read first. When it still has what was read, the text is
+# written; else the person chooses. Nothing that another program wrote goes
+# without that.
+action save(p: string, was: string, text: string) = call blood_code.file.file_read(input={path=p, root=root})
     remote
     on ok
-        toast ok ("Saved " + file)
-        set draft_of = ""
-        set file = then
-        set asking_leave = ""
+        if result.content == was: write(p=p, text=text)
+        if result.content != was
+            set clash = p
+            set clash_why = ""
+            set theirs = result.content
+            set mine = text
+    on err
+        set clash = p
+        set clash_why = err.message
+        set theirs = ""
+        set mine = text
+
+action write(p: string, text: string) = call blood_code.file.file_write(input={path=p, content=text, root=root})
+    remote
+    on ok
+        toast ok ("Saved " + p)
+        set clash = ""
+        # What was typed while it was written is not saved yet.
+        set drafts = drafts.map(d, d.path == p ? {path=p, was=text, text=d.text} : d)
+        if close_after == p && !(p in unsaved): close_tab(p=p)
+        set close_after = ""
         reload content
-    on err: toast error ("file.file_write: " + err.message)
+        reload stat
+        reload git
+    on err
+        set clash = ""
+        set close_after = ""
+        toast error ("Nothing was saved. file.file_write: " + err.message)
+
+action save_path(p: string) = local
+    do
+        if drafts.exists(d, d.path == p && d.was != d.text) && !save.running && !write.running: save(p=p, was=drafts.filter(d, d.path == p)[0].was, text=drafts.filter(d, d.path == p)[0].text)
+
+command save_file "Save the file" keys="Mod+S"
+    save_path(p=file)
+
+# What was typed in a file goes, and the disk is shown.
+action drop_draft(p: string) = local
+    do
+        set drafts = drafts.filter(d, d.path != p)
+        set version = version + 1
+        reload stat
+        reload content
+
+# The tab beside it is next.
+action close_tab(p: string) = local
+    do
+        set drafts = drafts.filter(d, d.path != p)
+        set closing = ""
+        if p == file: set line = -1
+        if p == file: set tabs = all_tabs
+        if p == file: set file = tabs.indexOf(p) > 0 ? tabs[tabs.indexOf(p) - 1] : size(tabs) > 1 ? tabs[1] : ""
+        set tabs = tabs.filter(t, t != p)
+
+# Another screen: with something not saved, CodeFrame asks first.
+action leave(to: string) = local
+    do
+        if any_dirty: set leaving = to
+        if !any_dirty: browse to
 
 # The doc generator: a scratchpad for the output (scratchpad.resolve, a
 # fresh one), then `hdocs build` as a job in the folder
@@ -250,25 +378,27 @@ let choices = repos.?value.?resources.orValue([]).map(r, r.name).filter(n, n.low
 # Open a root from the picker; not while a file has unsaved changes.
 action choose(key: string) = local
     do
-        if dirty: toast error "Save or discard the open file first"
-        if !dirty: reset_tree()
-        if !dirty && key.startsWith("repo:"): set repo = key.substring(5)
-        if !dirty && key.startsWith("repo:"): set pad = ""
-        if !dirty && key.startsWith("pad:"): set pad = key.substring(4)
-        if !dirty && key.startsWith("pad:"): set repo = ""
-        if !dirty: set file = ""
-        if !dirty: set dir = ""
-        if !dirty: set open_dirs = []
-        if !dirty: set pick_q = ""
+        if any_dirty: toast error ("Save or close first: " + unsaved.join(", "))
+        if !any_dirty
+            reset_tree()
+            set repo = key.startsWith("repo:") ? key.substring(5) : ""
+            set pad = key.startsWith("pad:") ? key.substring(4) : ""
+            set far = key.startsWith("far:") ? key.substring(4) : ""
+            set file = ""
+            set tabs = []
+            set drafts = []
+            set dir = ""
+            set open_dirs = []
+            set pick_q = ""
 
-# Open another file; with unsaved changes, ask first (CODE-IDE-R08).
+# Open another file, in a tab of its own. What was typed in the others stays.
 action pick_file(to: string) = local
     do
-        if dirty: set asking_leave = to
-        if !dirty: set file = to
-        if !dirty: set line = -1
+        set tabs = to in all_tabs ? all_tabs : all_tabs + [to]
+        set file = to
+        set line = -1
 
-CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle=true
+CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_off external_side_toggle=true
     # The work that waits, one piece at a time: the folders the address
     # opens, an address from the search, the next folder to read.
     for x in [target].filter(t, !seeded && t != "") key x max 1
@@ -322,7 +452,7 @@ CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle
                 Button "Publish…" icon="compass" size=sm
                     on click: set pub_open = true
                 Button "Changes" size=sm
-                    on click: go changes(repo=repo)
+                    on click: leave(to="changes?repo=" + repo)
                 Button "Terminal ↗" size=sm
                     on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/hero_proc/ui/terminal?cwd=" + repo_path)
                 Button "Forge" size=sm
@@ -368,8 +498,12 @@ CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle
                                     on click
                                         set name = ""
                                         set dialog = "move"
+                                MenuItem "Copy…" disabled=(picked == "")
+                                    on click
+                                        set name = picked
+                                        set dialog = "copy"
                                 MenuItem "Copy path" disabled=(picked == "")
-                                    on click: copy (pad != "" ? picked : repo + "/" + picked)
+                                    on click: copy (repo == "" ? picked : repo + "/" + picked)
                                 MenuSeparator
                                 MenuItem (hidden ? "Hide hidden files" : "Show hidden files")
                                     on click
@@ -439,19 +573,38 @@ CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle
                             MenuItem "Rename" icon="edit"
                                 on click
                                     set picked = n.id
-                                    set name = n.label
+                                    set name = n.id.split("/").last().orValue("")
                                     set dialog = "rename"
                             MenuItem "Move to a folder" icon="arrow-right"
                                 on click
                                     set picked = n.id
                                     set name = ""
                                     set dialog = "move"
+                            if !n.folder && repo != "" && pad == "" && far == ""
+                                MenuItem "Open in new window" icon="expand"
+                                    on click: launch ("hero.code/editor?repo=" + repo + "&file=" + n.id + "&new_window=1")
+                            MenuItem "Copy…" icon="copy"
+                                on click
+                                    set picked = n.id
+                                    set name = n.id
+                                    set dialog = "copy"
                             MenuItem "Copy path" icon="copy"
-                                on click: copy (pad != "" ? n.id : repo + "/" + n.id)
+                                on click: copy (repo == "" ? n.id : repo + "/" + n.id)
                             MenuSeparator
                             MenuItem "Delete…" icon="trash" tone=danger
                                 on click: set deleting = n.id
             Panel "" fill=true
+                if size(all_tabs) > 0
+                    Row gap=1 align=center wrap=true
+                        for t in all_tabs key t max 60
+                            Row gap=0.5 align=center
+                                El tag="button" class=(t == file ? "hcu-tab on" : "hcu-tab") title=t
+                                    on click: pick_file(to=t)
+                                    El ((t in unsaved ? "● " : "") + t.split("/").last().orValue(t)) tag="span"
+                                IconButton "x" label=("Close " + t)
+                                    on click
+                                        if t in unsaved: set closing = t
+                                        if !(t in unsaved): close_tab(p=t)
                 if file == ""
                     EmptyState "Open a file from the tree" icon="doc"
                 elif stat.loading && !stat.?value.hasValue()
@@ -470,24 +623,26 @@ CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle
                         Alert ("This file is " + (is_binary ? "binary" : "too large to edit") + " (" + string(stat.?value.?size.orValue(0)) + " bytes): it is not loaded into the editor.") tone=info
                         Button "Open raw"
                             on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/webdav/" + (pad != "" ? "scratchpads/" + pad : "repos/" + repo) + "/" + file)
-                elif content.loading && !content.?value.hasValue()
+                elif !read && !dirty && !content.?error.hasValue()
                     Skeleton rows=10
-                elif content.?error.hasValue()
+                elif content.?error.hasValue() && !dirty
                     LoadError of=content method="blood_code.file.file_read" retry=true
                         on retry: reload content
                 else
                     for v in [file + "#" + string(version)] key v max 1
-                        SourceEditor file original=original text=original root=root abs=abs repo=repo_path goto=line
-                            on edited
-                                set draft = text
-                                set draft_of = file
-                            on saved
-                                set draft_of = ""
-                                reload content
+                        SourceEditor file original=original text=shown root=root abs=abs repo=repo_path goto<=>line busy=(save.running || write.running)
+                            on edited: set drafts = drafts.filter(d, d.path != file) + [{path=file, was=original, text=text}]
+                            on save: save_path(p=file)
+                            on revert: drop_draft(p=file)
             if repo != "" && !scm_off
                 Panel "Source control" width=280
                     SourceControl repo path=repo_path closable=true
                         on open: pick_file(to=file)
+                        on leave: leave(to=to)
+                        on changed
+                            reload git
+                            reload stat
+                            reload content
                         on close: set scm_off = true
         if gen_job != ""
             JobFollow gen_job what=("Doc generator → scratchpad " + gen_pad)
@@ -495,7 +650,7 @@ CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle
             Row gap=2 align=center wrap=true
                 Text ("The result goes to the scratchpad " + gen_pad + ".") tone=mut size=12
                 Button "Open the result in the editor" size=sm
-                    on click: go editor(pad=gen_pad)
+                    on click: leave(to="editor?pad=" + gen_pad)
                 Button "Browse the result ↗" size=sm
                     on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/scratchpads/" + gen_pad + "/")
     Modal ("Build " + (gen_dir == "" ? root_label : gen_dir) + " with the doc generator") open=(gen_dir != "~") width=560
@@ -513,35 +668,65 @@ CodeFrame "editor" dirty=dirty fill=true side_off<=>nav_off external_side_toggle
                 on click: set gen_dir = "~"
             Button "Build" tone=primary disabled=(gen_name.trim() == "" || !gen_src.?value.?is_dir.orValue(false) || gen_out.running || gen_run.running)
                 on click: gen_out()
-    Modal (dialog == "folder" ? "New folder in " + (here == "" ? root_label : here) : dialog == "file" ? "New file in " + (here == "" ? root_label : here) : dialog == "rename" ? "Rename " + picked : "Move " + picked) open=(dialog != "")
-        on close: set dialog = ""
-        Field (dialog == "move" ? "Into the folder (empty: the top of " + root_label + ")" : "Name")
+    Modal (dialog == "folder" ? "New folder in " + (here == "" ? root_label : here) : dialog == "file" ? "New file in " + (here == "" ? root_label : here) : dialog == "rename" ? "Rename " + picked : dialog == "copy" ? "Copy " + picked : "Move " + picked) open=(dialog != "")
+        on close
+            set dialog = ""
+            set name_error = ""
+        Field (dialog == "move" ? "Into the folder (empty: the top of " + root_label + ")" : dialog == "copy" ? "Path of the copy" : "Name")
             TextInput value<=>name placeholder=(dialog == "move" ? "docs/archive" : dialog == "folder" ? "new_folder" : "notes.md")
+        if name_error != ""
+            Text name_error tone=danger size=12
         slot actions
             Button "Cancel"
-                on click: set dialog = ""
-            Button (dialog == "folder" ? "Create folder" : dialog == "file" ? "Create file" : dialog == "rename" ? "Rename" : "Move") tone=primary disabled=(dialog != "move" && name.trim() == "")
                 on click
+                    set dialog = ""
+                    set name_error = ""
+            Button (dialog == "folder" ? "Create folder" : dialog == "file" ? "Create file" : dialog == "rename" ? "Rename" : dialog == "copy" ? "Copy" : "Move") tone=primary disabled=((dialog != "move" && name.trim() == "") || new_file.running || make_file.running || save.running || write.running)
+                on click
+                    set name_error = ""
                     if dialog == "folder": new_entry(kind="dir")
                     if dialog == "file": new_file()
-                    if dialog == "rename": rename_entry()
-                    if dialog == "move": move_entry()
+                    if dialog == "rename": rename_entry(src=picked, dst=(parent_of(picked) == "" ? name.trim() : parent_of(picked) + "/" + name.trim()))
+                    if dialog == "move": move_entry(src=picked, dst=(into == "" ? "" : into + "/") + picked.split("/").last().orValue(""))
+                    if dialog == "copy": copy_entry(src=picked, dst=into)
     Confirm open=(deleting != "") title=("Delete " + deleting + "?") effect=(kids.exists(k, k.id == deleting && k.folder) ? "The folder and the " + string(delcount.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").size()) + (delcount.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").size() == 1 ? " file" : " files") + " it holds are removed from " + root_label + ". This cannot be undone." : "The file is removed from " + root_label + ". This cannot be undone.") object=[["Path", deleting], ["Root", root_label]] verb="Delete"
         on confirm: delete_entry()
         on cancel: set deleting = ""
-    Modal ("Leave " + file + " without saving?") open=(asking_leave != "")
-        on close: set asking_leave = ""
-        Text "The changes in the editor are not saved." tone=mut
+    Modal ("Close " + closing + " without saving?") open=(closing != "")
+        on close: set closing = ""
+        Text "What was typed in it is not saved." tone=mut
         slot actions
             Button "Stay"
-                on click: set asking_leave = ""
+                on click: set closing = ""
             Button "Discard" tone=danger
-                on click
-                    set draft_of = ""
-                    set version = version + 1
-                    set file = asking_leave
-                    set asking_leave = ""
+                on click: close_tab(p=closing)
             Button "Save" tone=primary
-                on click: save_draft(then=asking_leave)
+                on click
+                    set close_after = closing
+                    save_path(p=closing)
+                    set closing = ""
+    Modal (clash_why == "" ? clash + " was changed by another program" : clash + " could not be compared with the disk") open=(clash != "") width=860
+        on close
+            set clash = ""
+            set close_after = ""
+        Column gap=3
+            if clash_why != ""
+                Text ("Nothing was written. The disk says: " + clash_why) tone=mut
+            else
+                Text "Nothing was written. Red is what the disk has now, green is what you typed." tone=mut
+                DiffView before=theirs after=mine height="420px"
+        slot actions
+            Button "Go on editing"
+                on click
+                    set clash = ""
+                    set close_after = ""
+            if clash_why == ""
+                Button "Take what is on the disk" tone=danger
+                    on click
+                        drop_draft(p=clash)
+                        set clash = ""
+                        set close_after = ""
+            Button (clash_why == "" ? "Write mine over it" : "Write mine anyway") tone=danger disabled=write.running
+                on click: write(p=clash, text=mine)
     PublishModal open=pub_open repo=repo rel_path=here branch="trunk"
         on close: set pub_open = false

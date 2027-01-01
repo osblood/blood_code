@@ -33,10 +33,32 @@ priv fn many(op: str, selector: str, message: str) -> Vec<GitFlowRow> needs { wo
     out
 }
 
+/// Merges `origin/<branch>`. With a conflict everything is as it was; that is only sure when nothing is uncommitted or half merged.
+priv fn merge_in(path: str, branch: str) -> GitFlowResult needs { git_work.Look, std.sys.Fs, std.sys.Process } fails { git_work.Trouble } {
+    if branch.trim() == "" || branch.starts_with("-") { fail git_work.Trouble { text: "'$branch' is not a branch" } }
+    if (try git_work.run(path, ["rev-parse", "--quiet", "--verify", "MERGE_HEAD"], 1)) is .Ok(_) { fail git_work.Trouble { text: "a merge is under way here: finish it or stop it first" } }
+    if git_work.run(path, ["status", "--porcelain", "--untracked-files=no"], 1)?.trim() != "" { fail git_work.Trouble { text: "commit or discard your changes first: a merge that fails could not bring them back" } }
+    git_work.fetch(path)?
+    let from = "origin/$branch"
+    if !git_work.Look.branches(path)?.any({ b => b.name == from }) { return result(path, "skipped") }
+    let before = git_work.run(path, ["rev-parse", "HEAD"], 1)?
+    if (try git_work.run(path, ["merge", "--quiet", "--no-edit", from.clone()], 5)) is .Err(t) {
+        let files = git_work.run(path, ["diff", "--name-only", "--diff-filter=U"], 1) ?? ""
+        if files.trim() != "" { let _ = git_work.run(path, ["merge", "--abort"], 1) catch { a => fail git_work.Trouble { text: "$from does not fit, and the merge could not be stopped: ${a.text}" } } }
+        fail git_work.Trouble { text: if files.trim() == "" { t.text.clone() } else { "$from does not fit: nothing was merged. Both changed ${std.text.join([l.clone() for l in files.lines() if l != ""], ", ")}" } }
+    }
+    let r = result(path, if git_work.run(path, ["rev-parse", "HEAD"], 1)? == before { "synced" } else { "merged" })
+    r.committed = r.outcome == "merged"
+    r
+}
+
 pub layer GitFlowApi.Live: GitFlowApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
     fn push(input: GitFlowRepoRequest) -> GitFlowResult fails { rpcbin.Fault } { by_lab("push", input.repo_name, said(input.opts))? }
     fn pull(input: GitFlowRepoRequest) -> GitFlowResult fails { rpcbin.Fault } { by_lab("pull", input.repo_name, "")? }
-    fn merge_branch(input: GitFlowMergeBranchRequest) -> GitFlowResult fails { rpcbin.Fault } { rpcbin.not_made("merge_branch")? }
+    fn merge_branch(input: GitFlowMergeBranchRequest) -> GitFlowResult fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo_name)?
+        merge_in(path, input.branch) catch { t => fail workbench.broken(t.text) }
+    }
     fn switch_branch(input: GitFlowSwitchRequest) -> GitFlowResult fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.repo_name)?
         let all = git_work.Look.branches(path) catch { t => fail workbench.broken(t.text) }
@@ -50,5 +72,9 @@ pub layer GitFlowApi.Live: GitFlowApi needs { workbench.Home, git_work.Look, std
     fn worktree_merge(input: GitFlowWorktreeMergeRequest) -> Vec<GitFlowWorktreeMergeRow> fails { rpcbin.Fault } { rpcbin.not_made("worktree_merge")? }
     fn push_many(input: GitFlowManyRequest) -> Vec<GitFlowRow> fails { rpcbin.Fault } { many("push", input.selector, said(input.opts))? }
     fn pull_many(input: GitFlowManyRequest) -> Vec<GitFlowRow> fails { rpcbin.Fault } { many("pull", input.selector, "")? }
-    fn ai_status() -> GitFlowAiStatus fails { rpcbin.Fault } { rpcbin.not_made("ai_status")? }
+    fn ai_status() -> GitFlowAiStatus fails { rpcbin.Fault } {
+        // `lab` writes the message of a commit that has none, with a model behind the router.
+        let there = std.sys.Fs.exists(workbench.Home.proc_place().router.path) ?? false
+        GitFlowAiStatus { model_ok: there, model_reason: if there { .None } else { .Some("hero_router does not run") }, agent_ok: false, agent_reason: .Some("blood_code leaves conflicts to you") }
+    }
 }

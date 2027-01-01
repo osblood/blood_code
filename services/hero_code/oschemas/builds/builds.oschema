@@ -1,0 +1,97 @@
+# blood_code.builds — what goes on at the build master, blood_buildmaster behind https://builds.twin.tf. Not in hero_code: that asks the forge.
+
+MasterBuildState = "queued" | "running" | "done" | "failed" | "cancelled"
+
+MasterFile = {
+  name:     str
+  platform: str
+  bytes:    u64
+}
+
+MasterBuild = {
+  sid:         str              # at the build master
+  repo:        str              # owner/name
+  git_ref:     str              # branch, tag or commit that was asked for
+  commit:      str              # 40-hex; ""=not known yet
+  kind:        str              # auto | blood | rust | book
+  tests:       bool             # true=its tests, no files
+  platforms:   [str]            # []=that of the builder
+  state:       MasterBuildState
+  builder:     str              # ""=none yet
+  asked_by:    str              # watch=a new commit; box, or a router key
+  asked_at?:   otime
+  started_at?: otime
+  ended_at?:   otime
+  error?:      str              # in a list only its first line
+  waits_for?:  str              # queued: why
+  files:       [MasterFile]
+}
+
+# The newest commit of a branch that is watched, and how its build and its tests went
+MasterBranch = {
+  repo:         str
+  branch:       str
+  kind:         str               # blood | rust; ""=nothing says how to build it
+  commit:       str
+  seen_at:      otime
+  build_sid?:   str
+  build_state?: MasterBuildState  # ?=not asked for
+  test_sid?:    str
+  test_state?:  MasterBuildState
+  served:       str               # commit of the programs to download now; ""=none
+}
+
+MasterBuilder = {
+  name:       str
+  answers:    bool
+  error?:     str
+  service:    str    # blood_builder | hero_builder
+  platforms:  [str]
+  running:    u32
+  queued:     u32
+  free_slots: u32
+  cpu_cores:  u32
+}
+
+MasterQueue = {
+  running: u32
+  waiting: u32
+}
+
+MasterBuildsRequest = {
+  repo?:  str               # owner/name; ?=all
+  state?: MasterBuildState  # ?=any
+  limit?: u32               # ?/0=100, max 500
+}
+
+MasterLogRequest = {
+  sid:    str
+  offset: u64  # bytes
+}
+
+MasterLogPart = {
+  text: str   # max 256 KiB
+  next: u64
+  done: bool  # ended, and nothing after next
+}
+
+MasterStartRequest = {
+  repo:     str   # owner/name
+  git_ref?: str   # branch, tag or commit; ?/""=development
+  tests?:   bool  # ?=false: the programs
+  force?:   bool  # ?=false: gives back one that is there already
+}
+
+service BuildsService {
+  version:     "0.1.0"
+  description: "The build master: the branches it watches, its builds, their logs, and its builders"
+
+  branch_list()                        -> [MasterBranch] @readonly
+  build_list(input: MasterBuildsRequest) -> [MasterBuild] @readonly   # newest first
+  build_get(sid: str)                  -> MasterBuild @readonly
+  log_read(input: MasterLogRequest)    -> MasterLogPart @readonly
+  queue()                              -> MasterQueue @readonly
+  builder_list()                       -> [MasterBuilder] @readonly   # SLOW; asks each of them
+  build_start(input: MasterStartRequest) -> MasterBuild               # ASYNC→build_get; the build master wants an admin
+  build_cancel(sid: str)               -> bool                        # false=had ended; the same
+}

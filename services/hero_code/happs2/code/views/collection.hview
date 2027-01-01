@@ -13,7 +13,7 @@ import "widgets/know"
 
 use blood_code.collections
 use blood_code.file
-use blood_code.docs_build
+use blood_doc_generator.books
 
 state sid: string = "" route
 state dir: string = "" route
@@ -22,7 +22,7 @@ state page: string = "" route
 query col = blood_code.collections.get(sid=sid)
     remote
     when sid != ""
-query books = blood_code.docs_build.overview()
+query books = blood_doc_generator.books.doc_overview()
     remote
     when col.?value.hasValue() && string(col.?value.?type.orValue("docs")) == "docs"
 
@@ -36,10 +36,9 @@ let dav_named = "/" + node + "/blood_code/webdav/named/" + ctype + "/" + name + 
 let repo = rel.split("/").first().orValue("")
 let in_repo = rel.substring(size(repo) + 1 > size(rel) ? size(rel) : size(repo) + 1)
 let errs = col.?value.?errors.orValue([])
-# docs_build names a book by its group (`collection`) and its folder (`doc`);
-# its folder under the code root is the repository and `dir`. A collection's
-# books are the ones in its folder: itself, or the books of a group.
-let built = books.?value.orValue([]).filter(b, ((b.repo != "" ? b.repo + "/" : "") + b.dir) == rel || ((b.repo != "" ? b.repo + "/" : "") + b.dir).startsWith(rel + "/"))
+# blood_doc_generator names a book by its group (`collection`) and its folder
+# (`doc`). A collection's books are itself, or those of a group of this name.
+let built = books.?value.orValue([]).filter(b, b.doc == name || b.collection == name)
 # A folder of a docs group is a book (the books domain's name is the
 # collection's); the group's own loose pages are not.
 let is_book = ctype == "docs" && rel != "" && rel != col.?value.?group.orValue("")
@@ -120,8 +119,8 @@ CodeFrame "collection" crumbs=[{label="Collections", to="collections"}, {label=n
                         for b in built key b.doc max 20
                             Row gap=2 align=center
                                 Link b.doc
-                                    on click: go book(collection=b.collection, doc=b.doc)
-                                BookState (b.last_error != "" ? "failed" : !b.built ? "never" : b.stale ? "stale" : "fresh")
+                                    on click: launch "blood.books"
+                                BookState (!b.built ? "never" : b.stale ? "stale" : "fresh")
                                 if ui.can.books
                                     Link ("Open " + b.doc + " as book")
                                         on click: book {book=b.doc}

@@ -1,7 +1,44 @@
 /// What the domain `repo` does. This file is yours: `oschema` made it once, and never writes it again.
 namespace workbench.repo
 
-pub layer RepoApi.Live: RepoApi {
+/// The page of a remote on its forge: `https://host/org/repo`. Nothing when it is not on a host.
+pub fn page_of(remote: str) -> str {
+    let full = git_work.full_name(remote)
+    let u = remote.trim().clone()
+    for lead in ["https://", "http://", "ssh://"] { if u.starts_with(lead) { u = u[lead.len()..].clone() } }
+    if full == "" || u.starts_with("/") || u.starts_with(".") || u.starts_with("file:") { return "" }
+    let host = u.split("/")[0].clone()
+    // Without the name, and a password, before it.
+    if (try std.text.rfind(host, "@")) is .Ok(at) { host = host[at + 1..].clone() }
+    host = host.split(":")[0].clone()
+    if remote.trim().starts_with("http://") { "http://$host/$full" } else { "https://$host/$full" }
+}
+
+/// A path in an address. What is no letter, digit, or one of `-_.~/` is written as `%xx`.
+pub fn in_address(path: str) -> str {
+    let out: Vec<u8> = []
+    for b in std.bytes.of_str(path) {
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.' || b == '~' || b == '/'
+        if plain { out.push(b) } else { for h in std.bytes.of_str("%${std.text.ascii_upper_str(std.text.to_hex([b]))}") { out.push(h) } }
+    }
+    std.text.from_utf8_lossy(out)
+}
+
+/// The answer of `git ls-remote --symref`: the branches, and the one that `HEAD` is.
+pub fn heads_of(said: str) -> ForgeBranchesResult {
+    let r = ForgeBranchesResult {}
+    for l in said.lines() {
+        let parts = l.split("\t")
+        if parts.len() < 2 { continue }
+        if parts[0].starts_with("ref: refs/heads/") && parts[1] == "HEAD" { r.r#default = .Some(parts[0][16..].clone()) }
+        if parts[1].starts_with("refs/heads/") { r.branches.push(parts[1][11..].clone()) }
+    }
+    r.branches.sort()
+    r
+}
+
+/// `git` asks the forge with the keys of this machine. What needs the forge's own API is not here.
+pub layer RepoApi.Live: RepoApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } {
     fn list(input: ForgeListRequest) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } { rpcbin.not_made("list")? }
     fn info(full_name: str) -> ForgeRepoDetail fails { rpcbin.Fault } { rpcbin.not_made("info")? }
     fn create(input: ForgeCreateRequest) -> ForgeCreateResult fails { rpcbin.Fault } { rpcbin.not_made("create")? }
@@ -10,10 +47,26 @@ pub layer RepoApi.Live: RepoApi {
     fn search(input: ForgeSearchRequest) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } { rpcbin.not_made("search")? }
     fn clone(input: ForgeCloneRequest) -> ForgeCloneResult fails { rpcbin.Fault } { rpcbin.not_made("clone")? }
     fn user() -> ForgeUserResult fails { rpcbin.Fault } { rpcbin.not_made("user")? }
-    fn branches(full_name: str) -> ForgeBranchesResult fails { rpcbin.Fault } { rpcbin.not_made("branches")? }
+    fn branches(full_name: str) -> ForgeBranchesResult fails { rpcbin.Fault } {
+        let path = workbench.repo_path(full_name)?
+        heads_of(git_work.run(path, ["ls-remote", "--symref", "origin", "HEAD", "refs/heads/*"], 1) catch { t => fail workbench.broken(t.text) })
+    }
     fn default_branch_set(input: ForgeSetDefaultBranchRequest) -> bool fails { rpcbin.Fault } { rpcbin.not_made("default_branch_set")? }
-    fn branch_push(input: ForgePushBranchRequest) -> ForgePushBranchResult fails { rpcbin.Fault } { rpcbin.not_made("branch_push")? }
-    fn web_url(input: ForgeWebUrlRequest) -> str fails { rpcbin.Fault } { rpcbin.not_made("web_url")? }
+    fn branch_push(input: ForgePushBranchRequest) -> ForgePushBranchResult fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.full_name)?
+        let b = input.branch
+        let _ = git_work.run(path, ["rev-parse", "--verify", "--quiet", "refs/heads/$b"], 1) catch { _ => fail workbench.missing("there is no branch '$b' here") }
+        let _ = git_work.run(path, ["push", "--quiet", "--set-upstream", "origin", "refs/heads/$b:refs/heads/$b"], 5) catch { t => fail workbench.broken(t.text) }
+        ForgePushBranchResult { ok: true }
+    }
+    fn web_url(input: ForgeWebUrlRequest) -> str fails { rpcbin.Fault } {
+        let path = workbench.repo_path(input.repo)?
+        let page = page_of(git_work.Look.origin(path))
+        if page == "" { fail workbench.wrong("'${input.repo}' has no remote with a page") }
+        if input.path == "" { return page }
+        let s = git_work.Look.state(path, []) catch { t => fail workbench.broken(t.text) }
+        "$page/src/${if s.branch == "" { "commit/${s.head}" } else { "branch/${in_address(s.branch)}" }}/${in_address(input.path)}"
+    }
     fn commit_status(input: ForgeCommitStatusRequest) -> ForgeCommitStatusResult fails { rpcbin.Fault } { rpcbin.not_made("commit_status")? }
     fn commit_status_many(input: ForgeCommitStatusManyRequest) -> std.Vec<ForgeCommitStatusResult> fails { rpcbin.Fault } { rpcbin.not_made("commit_status_many")? }
 }

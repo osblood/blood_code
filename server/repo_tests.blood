@@ -1,0 +1,13 @@
+namespace workbench.repo
+
+test "the page of a remote, with no password in it" {
+    for r in ["https://forge.ourworld.tf/blood_code/blood_code.git", "https://me:secret@forge.ourworld.tf/blood_code/blood_code", "git@forge.ourworld.tf:blood_code/blood_code.git", "ssh://git@forge.ourworld.tf/blood_code/blood_code.git"] { assert page_of(r) == "https://forge.ourworld.tf/blood_code/blood_code" }
+    for r in ["", "/home/me/code/a", "../a/b", "file:///home/me/a"] { assert page_of(r) == "" }
+    assert in_address("docs/a b#1?é.md") == "docs/a%20b%231%3F%C3%A9.md"
+}
+
+test "the branches of a remote" {
+    let r = heads_of("ref: refs/heads/development\tHEAD\nabc\tHEAD\nabc\trefs/heads/main\nabc\trefs/heads/development\nabc\trefs/heads/me/x\n")
+    assert r.branches == ["development", "main", "me/x"] && r.r#default == .Some("development")
+    assert heads_of("").branches.len() == 0
+}

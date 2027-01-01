@@ -14,13 +14,13 @@ priv fn kinds(all: Vec<code_tree.Collection>) -> Vec<str> {
     out
 }
 
-pub layer CollectionsApi.Live: CollectionsApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+pub layer CollectionsApi.Live: CollectionsApi needs { workbench.Home, git_work.Look, sql.Db, store.Place, std.sys.Fs, std.sys.Clock, std.tasks.Tasks } {
     fn scan(force: Option<bool>) -> ScanResult fails { rpcbin.Fault } {
         let by: Map<str, Vec<CollectionInfo>> = Map.new()
         let all = workbench.collections_here()
         let types = kinds(all)
         for t in types { by.insert(t.clone(), [info(c) for c in all if c.kind == t]) }
-        ScanResult { types, collections_by_type: by, cached: false }
+        ScanResult { types, collections_by_type: by, cached: false, registry: .Some(refreshed()?) }
     }
     fn list_types(force: Option<bool>) -> CollectionsListTypesResult fails { rpcbin.Fault } { CollectionsListTypesResult { types: kinds(workbench.collections_here()), cached: false } }
     fn list(input: CollectionsListRequest) -> CollectionsListResult fails { rpcbin.Fault } {
@@ -35,25 +35,18 @@ pub layer CollectionsApi.Live: CollectionsApi needs { workbench.Home, git_work.L
         }
         fail workbench.missing("there is no collection '${input.collection_name}' of the kind '${input.collection_type}'")
     }
-    fn registered(collection_type: Option<CollectionType>) -> Vec<Collection> fails { rpcbin.Fault } { rpcbin.not_made("registered")? }
-    fn get(sid: str) -> Collection fails { rpcbin.Fault } { rpcbin.not_made("get")? }
-    fn find(input: CollectionsFindRequest) -> Collection fails { rpcbin.Fault } { rpcbin.not_made("find")? }
-    /// Two collections of one kind with one name: an address with that name can only mean one of them.
-    fn conflicts() -> Vec<CollectionConflict> fails { rpcbin.Fault } {
-        let by: Map<str, Vec<str>> = Map.new()
-        let order: Vec<(str, str)> = []
-        for c in workbench.collections_here() {
-            let key = "${c.kind}/${c.name}"
-            let paths = by.get(key) ?? []
-            if paths.len() == 0 { order.push((c.kind.clone(), c.name.clone())) }
-            paths.push(c.path.clone())
-            by.insert(key, paths)
-        }
-        let out: Vec<CollectionConflict> = []
-        for o in order {
-            let paths = by.get("${o.0}/${o.1}") ?? []
-            if paths.len() > 1 { out.push(CollectionConflict { kind: .DuplicateCollection, name: o.1.clone(), r#type: o.0.clone(), message: "${paths.len()} collections of the kind ${o.0} have the name ${o.1}", paths }) }
-        }
+    fn registered(collection_type: Option<CollectionType>) -> Vec<Collection> fails { rpcbin.Fault } {
+        let _ = refreshed()?
+        let out = store.all<Collection>()?
+        if collection_type is .Some(t) { out.retain({ c => c.r#type == t }) }
         out
     }
+    fn get(sid: str) -> Collection fails { rpcbin.Fault } { store.get<Collection>(sid)? }
+    fn find(input: CollectionsFindRequest) -> Collection fails { rpcbin.Fault } {
+        let _ = refreshed()?
+        let name = code_tree.name_fix(input.name)
+        for c in store.all<Collection>()? { if c.r#type == input.collection_type && c.name == name { return store.get<Collection>(c.sid ?? "")? } }
+        fail workbench.missing("there is no collection '${input.name}' of the type '${type_word(input.collection_type)}'")
+    }
+    fn conflicts() -> Vec<CollectionConflict> fails { rpcbin.Fault } { let r = refreshed()?; r.conflicts.clone() }
 }

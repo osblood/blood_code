@@ -1,0 +1,171 @@
+# The repositories of Foundry on this Hero (blood_foundry): their branches and
+# commits. Files open in the editor, which reads and writes them through
+# hcode. What is written waits in Foundry until it is committed.
+view foundry "Foundry"
+
+import "widgets/frame"
+
+use blood_foundry.server
+use blood_foundry.repo
+
+state name: string = "" route
+state branch: string = "trunk" route
+state find: string = ""
+state making: bool = false
+state n_name: string = ""
+state n_text: string = ""
+state n_error: string = ""
+state branching: bool = false
+state message: string = ""
+state committing: bool = false
+
+query repos = blood_foundry.server.server_list_repositories()
+    remote
+query branches = blood_foundry.repo.repo_list_branches(repo_name=name)
+    remote
+    when name != ""
+query commits = blood_foundry.repo.repo_list_commits(req={repo_name=name, branch=branch, limit=100})
+    remote
+    when name != ""
+
+let all = repos.?value.orValue([])
+let rows = all.filter(r, find.trim() == "" || r.name.lowerAscii().contains(find.trim().lowerAscii()))
+let cur = all.filter(r, r.name == name)
+let writes = cur.exists(r, r.?read_write.orValue(false))
+
+action create = call blood_foundry.server.server_create_repository(req={name=n_name.trim(), description=n_text.trim()})
+    remote
+    on ok
+        set making = false
+        toast ok ("Made " + n_name.trim())
+        reload repos
+    on err: set n_error = err.message
+action new_branch = call blood_foundry.repo.repo_create_branch(req={repo_name=name, name=n_name.trim(), from_branch=branch})
+    remote
+    on ok
+        set branching = false
+        toast ok ("Made the branch " + n_name.trim())
+        set branch = n_name.trim()
+        reload branches
+    on err: set n_error = err.message
+action flush = call blood_foundry.repo.repo_flush(req={repo_name=name, branch="trunk", message=message.trim()})
+    remote
+    on ok
+        set committing = false
+        set message = ""
+        toast ok (result.commit == "" ? "Nothing was waiting" : "Committed " + string(result.files_changed) + " files")
+        reload commits
+    on err: set n_error = err.message
+action pull = call blood_foundry.repo.repo_sync_pull(req={repo_name=name, url=""})
+    remote
+    on ok
+        toast ok ("Pulled " + name)
+        reload commits
+        reload branches
+    on err: toast error ("repo_sync_pull: " + err.message)
+action push = call blood_foundry.repo.repo_sync_push(req={repo_name=name, url=""})
+    remote
+    confirm {title="Push " + name + "?", effect="Its commits go to the Hero that this repository is kept in step with.", object=[["Repository", name]], verb="Push", tone="primary"}
+    on ok: toast ok ("Pushed " + name)
+    on err: toast error ("repo_sync_push: " + err.message)
+
+CodeFrame "foundry" crumbs=(name == "" ? [] : [{label="Foundry", to="foundry"}, {label=name, to=""}])
+    if name == ""
+        PageHead "Foundry" sub=(repos.?value.hasValue() ? string(size(all)) + " repositories" : "Reading…")
+            Button "New repository" tone=primary icon="plus"
+                on click
+                    set n_name = ""
+                    set n_text = ""
+                    set n_error = ""
+                    set making = true
+        TextInput value<=>find placeholder="Find a repository" width="260px"
+        LoadError of=repos method="blood_foundry.server.server_list_repositories" title="Foundry does not answer" hint="blood_foundry must run on this Hero." retry=true
+            on retry: reload repos
+        if repos.loading && !repos.?value.hasValue()
+            Skeleton rows=6
+        elif repos.?value.hasValue()
+            Table rows as r key=r.name search=false page_size=50
+                on select
+                    set branch = "trunk"
+                    set name = key
+                Col "Repository" by=r.name
+                    Row gap=1 align=center
+                        El r.name tag="b"
+                        if r.?is_system.orValue(false)
+                            Pill "of a service" tone=neutral
+                Col "From" width="200px" by=r.?shared_by.orValue("")
+                    Text (r.?shared_from.orValue("") == "" ? "this Hero" : r.?shared_by.orValue("") != "" ? r.?shared_by.orValue("") : "another Hero") tone=mut
+                Col "Rights" width="120px" sort=false
+                    Text (r.?read_write.orValue(false) ? "read and write" : "read only") tone=mut size=12
+                Col "Changed" width="130px" by=r.?last_change_unix.orValue(0)
+                    Time r.?last_change_unix.orValue(0) never="no commit"
+                empty
+                    EmptyState "No repository has this name"
+    else
+        PageHead name sub=(commits.?value.hasValue() ? string(size(commits.?value.orValue([]))) + " newest commits of " + branch : "Reading…")
+            Button "Open in the editor" tone=primary
+                on click: go editor(far=(branch == "trunk" ? name : name + "@" + branch))
+            MenuButton "More"
+                menu
+                    MenuItem "New branch…" disabled=!writes
+                        on click
+                            set n_name = ""
+                            set n_error = ""
+                            set branching = true
+                    MenuItem "Commit what waits…" disabled=(!writes || branch != "trunk")
+                        on click
+                            set n_error = ""
+                            set committing = true
+                    MenuSeparator
+                    MenuItem "Pull" disabled=pull.running
+                        on click: pull()
+                    MenuItem "Push…" disabled=push.running
+                        on click: push()
+        Select (branches.?value.orValue([branch])) value<=>branch width="240px"
+        LoadError of=branches method="blood_foundry.repo.repo_list_branches" title="The branches could not be read"
+        LoadError of=commits method="blood_foundry.repo.repo_list_commits" title="The commits could not be read" retry=true
+            on retry: reload commits
+        if commits.loading && !commits.?value.hasValue()
+            Skeleton rows=6
+        elif commits.?value.hasValue()
+            Table commits.?value.orValue([]) as c key=c.hash search=false page_size=50 density=compact
+                Col "Commit" sort=false
+                    Text c.message
+                Col "Hash" width="110px" sort=false
+                    Text c.hash.substring(0, math.least(8, size(c.hash))) mono=true tone=faint size=12
+                Col "When" width="170px" sort=false
+                    Text c.timestamp.replace("T", " ").substring(0, math.least(16, size(c.timestamp))) tone=mut size=12
+                empty
+                    EmptyState "No commits"
+    Modal (making ? "New repository in Foundry" : "New branch of " + name + ", from " + branch) open=(making || branching)
+        on close
+            set making = false
+            set branching = false
+        Field "Name"
+            TextInput value<=>n_name placeholder=(making ? "my_repository" : "my_branch")
+        if making
+            Field "What it is for"
+                TextInput value<=>n_text placeholder="One line"
+        if n_error != ""
+            Text n_error tone=danger size=12
+        slot actions
+            Button "Cancel"
+                on click
+                    set making = false
+                    set branching = false
+            Button "Make" tone=primary disabled=(n_name.trim() == "" || create.running || new_branch.running)
+                on click
+                    set n_error = ""
+                    if making: create()
+                    if branching: new_branch()
+    Modal ("Commit what waits in " + name) open=committing
+        on close: set committing = false
+        Field "Message" hint="Empty: Foundry writes one from the changes"
+            TextInput value<=>message placeholder="What changed"
+        if n_error != ""
+            Text n_error tone=danger size=12
+        slot actions
+            Button "Cancel"
+                on click: set committing = false
+            Button "Commit" tone=primary disabled=flush.running
+                on click: flush()

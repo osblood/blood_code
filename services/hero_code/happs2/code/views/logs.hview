@@ -62,6 +62,17 @@ every 5s
     if live && page == 0 && use_reflex: reload r_lines
     if live && page == 0 && use_reflex: reload r_total
 
+action clear_logs = call blood_code.logs.delete(input={src=source})
+    remote
+    confirm {title="Clear the logs of " + source + "?", effect="They are gone for every program that reads them. This cannot be undone.", object=[["Source", source]], verb="Clear"}
+    on ok
+        toast ok (string(result) + " lines of " + source + " cleared")
+        set page = 0
+        reload lines
+        reload total
+        reload sources
+    on err: toast error ("logs.delete: " + err.message)
+
 let node = ui.node == "" ? "local" : ui.node
 let all_src = use_reflex ? r_sources.?value.orValue([]).map(s, s.src) : sources.?value.orValue([])
 let services = all_src.map(s, service_of(s))
@@ -98,6 +109,9 @@ CodeFrame "logs"
                 on click
                     set source = ""
                     set page = 0
+            if !use_reflex
+                Button "Clear…" size=sm tone=danger disabled=clear_logs.running
+                    on click: clear_logs()
         Select ["any", "today", "1h", "24h", "7d"] labels=["Any time", "Today (UTC)", "Last hour", "Last 24 hours", "Last 7 days"] value=range width="160px"
             on change
                 set range = value

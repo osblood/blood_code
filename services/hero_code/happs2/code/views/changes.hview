@@ -110,10 +110,10 @@ action discard_hunk(p: string) = call hero_system_sal.git.patch_apply(input={at=
     on err: toast error ("Discard of the hunk failed (git.patch_apply): " + err.message)
 
 # The recent commits to pick from: a read (x-readonly), while the picker shows.
-query recent = hero_system_sal.git.log(input={at={path=path}, limit=20})
+query recent = hero_system_sal.git.log(input={at={path=path}, limit=60})
     when path != "" && (target == "commit" || on_commit) && !on_branch
     remote
-let commits = recent.?value.orValue([]).map(c, {id=c.id, short=c.short_id, subject=c.?subject.orValue(""), at=c.author.?time.orValue(0)})
+let commits = recent.?value.orValue([]).map(c, {id=c.id, short=c.short_id, subject=c.?subject.orValue(""), by=c.author.?name.orValue(""), at=c.author.?time.orValue(0)})
 
 action push = call blood_code.code.push(input={path=path, message=message})
     remote
@@ -146,7 +146,7 @@ CodeFrame "changes"
                 Segmented ["split", "unified"] labels=["Split", "Unified"] value<=>mode
     if repo != "" && (target == "commit" || on_commit) && !on_branch
         Row gap=2 align=center wrap=true
-            Select (commits.map(c, c.id)) labels=(commits.map(c, c.short + " " + c.subject)) value=vs placeholder="Pick a recent commit" width="360px"
+            Select (commits.map(c, c.id)) labels=(commits.map(c, c.short + " " + c.subject + " · " + c.by)) value=vs placeholder="Pick a recent commit" width="360px"
                 on change
                     set vs = value
                     set file = ""

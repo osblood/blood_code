@@ -1,0 +1,62 @@
+# What was committed in every repository of this Hero: each day, and the newest
+# commits. Fetch brings what others pushed, and changes no file.
+view activity "Activity"
+
+import "widgets/frame"
+
+use blood_code.git
+use blood_code.code
+
+state days: string = "84" route
+state repo: string = "" route
+
+query act = blood_code.git.activity(input={days=int(days)})
+    remote
+
+let per_day = act.?value.?days.orValue([])
+let total = math.sum(per_day.map(d, d.commits) + [0])
+let most = math.greatest(per_day.map(d, d.commits) + [1])
+let recent = act.?value.?recent.orValue([])
+let rows = recent.filter(r, repo == "" || r.repo == repo)
+
+action fetch_all = call blood_code.code.fetch_all(input={coderoot=""})
+    remote
+    on ok
+        if result.failed == 0: toast ok ("Fetched " + string(result.fetched) + " repositories")
+        if result.failed > 0: toast error ("Fetched " + string(result.fetched) + ", not " + string(result.failed) + ": " + result.errors.slice(0, 3).join("; "))
+        reload act
+    on err: toast error ("code.fetch_all: " + err.message)
+
+CodeFrame "activity"
+    PageHead "Activity" sub=(act.?value.hasValue() ? string(total) + " commits of " + string(act.?value.?authors.orValue(0)) + " people in " + days + " days" : "Counting…")
+        Segmented ["14", "84", "365"] labels=["2 weeks", "12 weeks", "A year"] value<=>days
+        Button (fetch_all.running ? "Fetching…" : "Fetch all") disabled=fetch_all.running
+            on click: fetch_all()
+    LoadError of=act method="blood_code.git.activity" title="The commits could not be counted" retry=true
+        on retry: reload act
+    if act.loading && !act.?value.hasValue()
+        Skeleton rows=6
+    elif act.?value.hasValue()
+        El style="display:flex;align-items:flex-end;gap:2px;height:120px"
+            for d in per_day key d.day max 366
+                El title=(d.day + ": " + string(d.commits)) style=("flex:1;min-width:1px;border-radius:2px;background:var(--accent);height:" + string(d.commits == 0 ? 1 : 4 + d.commits * 116 / most) + "px")
+        if size(per_day) > 0
+            Row
+                Text per_day[0].day tone=faint size=12
+                Spacer
+                Text per_day[size(per_day) - 1].day tone=faint size=12
+        Row gap=2 align=center
+            Heading "Newest commits" size=16
+            Select ([""] + recent.map(r, r.repo).distinct().sort()) labels=(["Every repository"] + recent.map(r, r.repo).distinct().sort()) value<=>repo width="240px"
+        Table rows as r key=(r.repo + "/" + r.commit.hash) search=false page_size=60 density=compact
+            on select: go changes(repo=key.substring(0, key.lastIndexOf("/")), vs=key.substring(key.lastIndexOf("/") + 1))
+            Col "Repository" width="200px" by=r.repo
+                Text r.repo
+            Col "Commit" sort=false
+                Text r.commit.summary
+            Col "Author" width="160px" by=r.commit.author
+                Text r.commit.author tone=mut
+            Col "When" width="120px" by=r.commit.when
+                Time r.commit.when
+            empty
+                EmptyState "No commits in these days"

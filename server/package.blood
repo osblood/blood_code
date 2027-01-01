@@ -6,6 +6,7 @@ Package {
     deps: [
         Dep { name: "rpcbin" },
         Dep { name: "command_line" },
+        Dep { name: "build_master", caps: [.Net] },
         Dep { name: "code_tree" },
         Dep { name: "drive" },
         Dep { name: "foundry", caps: [.Fs, .Net] },

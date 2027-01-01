@@ -36,13 +36,9 @@ state f_args: string = ""
 state f_description: string = ""
 state f_tags: [string] = []
 state f_enabled: bool = true
-state k1: string = ""
-state v1: string = ""
-state k2: string = ""
-state v2: string = ""
-state k3: string = ""
-state v3: string = ""
-state kv_rows: int = 1
+# The variables or headers, a row for each. `had` was there before: it keeps
+# its value while `v` is empty. A name that is taken out goes when it is saved.
+state kvs: [{k: string, v: string, had: string}] = []
 state form_error: string = ""
 state form_test: string = ""
 # The last test of each server, on its row.
@@ -59,6 +55,8 @@ state import_rows: [blood_code/mcp/McpEntry] = []
 state import_file: string = ""
 state import_how: string = "merge"
 state import_error: string = ""
+state pasting: bool = false
+state import_text: string = ""
 
 query servers = blood_code.mcp.list()
     remote
@@ -69,8 +67,6 @@ query endpoints = blood_code.mcp.endpoints()
     when tab == "endpoints"
 query msels = blood_code.mcp.mcp_selection_list_full()
     remote
-
-fn nth_key(m: {string: string}, i: int) -> string = (m.transformList(k, v, k).join("\n") + "\n\n\n").split("\n").slice(i, i + 1).first().orValue("")
 
 let regs = servers.?value.orValue([]).sortBy(e, e.?name.orValue(""))
 let eps = endpoints.?value.orValue([])
@@ -85,12 +81,14 @@ let few = word != "" || service != ""
 let near = eps.filter(e, few && (service == "" || e.service == service) && (word == "" || e.service.lowerAscii().contains(word) || e.?domain.orValue("").lowerAscii().contains(word) || e.?title.orValue("").lowerAscii().contains(word))).filter(x, !x.?aggregated.orValue(false)).map(x, x.service)
 let ep_rows = eps.filter(e, (shape == "both" || (shape == "aggregated" && e.?aggregated.orValue(false)) || (shape == "domain" && !e.?aggregated.orValue(false))) && (service == "" || e.service == service) && (word == "" || e.service.lowerAscii().contains(word) || e.?domain.orValue("").lowerAscii().contains(word) || e.?title.orValue("").lowerAscii().contains(word))).map(e, {service=e.service, title=e.?title.orValue(""), domain=e.?domain.orValue(""), aggregated=e.?aggregated.orValue(false), tools=e.?tools_count.orValue(0), url=e.url, n=(few && e.?aggregated.orValue(false) ? near.filter(x, x == e.service).size() : -1)})
 let stdio = f_transport == "stdio"
-let kv = [{k=k1.trim(), v=v1}, {k=k2.trim(), v=v2}, {k=k3.trim(), v=v3}].filter(r, r.k != "")
+let kv = kvs.map(r, {k=r.k.trim(), v=r.v, had=r.had}).filter(r, r.k != "")
+let kv_double = kv.map(r, r.k).filter(k, size(kv.filter(r, r.k == k)) > 1)
+let kv_empty = kv.filter(r, r.v == "" && r.had != "" && r.had != r.k).map(r, r.k)
 let kv_map = kv.transformMapEntry(i, r, {r.k: r.v})
 let no_map = kv.filter(r, false).transformMapEntry(i, r, {r.k: r.v})
-let draft = {name=f_name.trim(), transport=f_transport, command=(stdio ? f_command.trim() : ""), args=f_args.trim().split(" ").filter(a, stdio && a != ""), env=(stdio ? kv_map : no_map), url=(stdio ? "" : f_url.trim()), headers=(stdio ? no_map : kv_map), description=f_description.trim(), tags=f_tags, enabled=f_enabled}
+let draft = {name=f_name.trim(), transport=f_transport, command=(stdio ? f_command.trim() : ""), args=f_args.split("\n").filter(a, stdio && a.trim() != ""), env=(stdio ? kv_map : no_map), url=(stdio ? "" : f_url.trim()), headers=(stdio ? no_map : kv_map), description=f_description.trim(), tags=f_tags, enabled=f_enabled}
 let name_taken = editing == "" && regs.exists(e, e.?name.orValue("") == f_name.trim())
-let form_problem = f_name.trim() == "" ? "Name is required" : name_taken ? "A server named " + f_name.trim() + " is registered: edit it instead" : stdio && f_command.trim() == "" ? "A stdio server needs a command" : !stdio && !f_url.trim().startsWith("http") ? "An http or sse server needs a URL starting with http" : ""
+let form_problem = f_name.trim() == "" ? "Name is required" : name_taken ? "A server named " + f_name.trim() + " is registered: edit it instead" : stdio && f_command.trim() == "" ? "A stdio server needs a command" : !stdio && !f_url.trim().startsWith("http") ? "An http or sse server needs a URL starting with http" : size(kv_double) > 0 ? kv_double[0] + " is there twice" : size(kv_empty) > 0 ? "Type the value of " + kv_empty[0] + ": it was stored under another name" : ""
 let ep_by_url = eps.filter(e, e.url in sel)
 let n_eps = size(eps)
 let no_eps = n_eps == 0
@@ -157,6 +155,10 @@ action export_full = call blood_code.mcp.export_full()
 
 # Import: merge upserts by name and keeps the rest; replace deletes every
 # entry first, so it asks.
+# The list that Export gives, or the `mcpServers` that other programs keep.
+fn servers_of(all: json) -> [blood_code/mcp/McpEntry] = all.map(k, {name=k, command=all[k].?command.orValue(""), args=all[k].?args.orValue([]), env=all[k].?env.orValue({}), url=all[k].?url.orValue(""), headers=all[k].?headers.orValue({}), transport=(all[k].?url.orValue("") != "" ? "http" : "stdio"), enabled=true})
+fn servers_in(text: string) -> [blood_code/mcp/McpEntry] = text.trim().startsWith("[") ? json.decode(text, [blood_code/mcp/McpEntry]).orValue([]) : servers_of(json.decode(text).?mcpServers.orValue({}))
+
 action import_merge = call blood_code.mcp.import(input={servers=import_rows, merge=true})
     remote
     on ok
@@ -197,29 +199,33 @@ action start_form(e: blood_code/mcp/McpEntry) = local
         set f_transport = e.?transport.orValue("http")
         set f_url = e.?url.orValue("")
         set f_command = e.?command.orValue("")
-        set f_args = e.?args.orValue([]).join(" ")
+        set f_args = e.?args.orValue([]).join("\n")
         set f_description = e.?description.orValue("")
         set f_tags = e.?tags.orValue([])
         set f_enabled = e.?enabled.orValue(true)
-        set k1 = nth_key(e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({}), 0)
-        set k2 = nth_key(e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({}), 1)
-        set k3 = nth_key(e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({}), 2)
-        set v1 = ""
-        set v2 = ""
-        set v3 = ""
-        set kv_rows = 1
+        set kvs = (e.?transport.orValue("") == "stdio" ? e.?env.orValue({}) : e.?headers.orValue({})).transformList(k, v, k).sort().map(k, {k=k, v="", had=k})
         set form_error = ""
         set form_test = ""
         set form_open = true
 
 CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
     PageHead "MCP servers" sub=(string(regs.size()) + " registered " + (regs.size() == 1 ? "server" : "servers") + (endpoints.?value.hasValue() ? " · " + string(n_eps) + " endpoints on hero_router" : ""))
+        Button "Paste a list…"
+            on click
+                set import_file = "what was pasted"
+                set import_rows = []
+                set import_error = ""
+                set import_how = "merge"
+                set import_text = ""
+                set pasting = true
+                set import_open = true
         FilePicker "Import…" accept=".json,application/json"
             on files
                 set import_file = size(files) > 0 ? files[0].name : ""
-                set import_rows = json.decode(base64.text(size(files) > 0 ? files[0].data : ""), [blood_code/mcp/McpEntry]).orValue([])
+                set import_rows = servers_in(size(files) > 0 ? base64.text(files[0].data) : "")
                 set import_error = size(import_rows) == 0 ? "This file is not a list of MCP servers" : ""
                 set import_how = "merge"
+                set pasting = false
                 set import_open = true
         MenuButton "Export…" title="Export the registry"
             menu
@@ -238,13 +244,7 @@ CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
                 set f_description = ""
                 set f_tags = []
                 set f_enabled = true
-                set k1 = ""
-                set v1 = ""
-                set k2 = ""
-                set v2 = ""
-                set k3 = ""
-                set v3 = ""
-                set kv_rows = 1
+                set kvs = [{k="", v="", had=""}]
                 set form_error = ""
                 set form_test = ""
                 set form_open = true
@@ -281,6 +281,8 @@ CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
                                             probe(n=e.?name.orValue(""))
                                     MenuItem "Edit…"
                                         on click: start_form(e=e)
+                                    MenuItem (e.?enabled.orValue(false) ? "Switch off" : "Switch on")
+                                        on click: put_entry(entry=e.merge({enabled=!e.?enabled.orValue(false)}))
                                     MenuSeparator
                                     MenuItem "Delete…" tone=danger
                                         on click: remove(n=e.?name.orValue(""))
@@ -356,27 +358,21 @@ CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
             if stdio
                 Field "Command"
                     TextInput value<=>f_command mono=true placeholder="npx" label="Command"
-                Field "Arguments" hint="Separated by spaces"
-                    TextInput value<=>f_args mono=true placeholder="-y @scope/server" label="Arguments"
+                Field "Arguments" hint="One on each line: what is on a line stays together, also with spaces in it"
+                    TextArea value<=>f_args mono=true rows=3 placeholder="-y" label="Arguments"
             else
                 Field "URL"
                     TextInput value<=>f_url mono=true placeholder="https://mcp.example.org/sse" label="URL"
             Field (stdio ? "Environment" : "Headers") hint=(editing != "" ? "Values are never shown: leave one blank to keep the stored value, type to replace it." : "Values are typed as dots.")
                 Column gap=2
-                    Row gap=2 align=center
-                        TextInput value<=>k1 mono=true placeholder=(stdio ? "NAME" : "Authorization") label=(stdio ? "Variable 1" : "Header 1")
-                        SecretInput value<=>v1 placeholder=(editing != "" && k1 != "" ? "kept unless typed" : "value") label=(stdio ? "Value of variable 1" : "Value of header 1")
-                    if kv_rows >= 2
+                    for i, r in kvs key i max 60
                         Row gap=2 align=center
-                            TextInput value<=>k2 mono=true placeholder="NAME" label=(stdio ? "Variable 2" : "Header 2")
-                            SecretInput value<=>v2 placeholder=(editing != "" && k2 != "" ? "kept unless typed" : "value") label=(stdio ? "Value of variable 2" : "Value of header 2")
-                    if kv_rows >= 3
-                        Row gap=2 align=center
-                            TextInput value<=>k3 mono=true placeholder="NAME" label=(stdio ? "Variable 3" : "Header 3")
-                            SecretInput value<=>v3 placeholder=(editing != "" && k3 != "" ? "kept unless typed" : "value") label=(stdio ? "Value of variable 3" : "Value of header 3")
-                    if kv_rows < 3
-                        Link (stdio ? "+ add variable" : "+ add header")
-                            on click: set kv_rows = kv_rows + 1
+                            TextInput value<=>kvs[i].k mono=true placeholder=(stdio ? "NAME" : "Authorization") label=((stdio ? "Variable " : "Header ") + string(i + 1))
+                            SecretInput value<=>kvs[i].v placeholder=(r.had != "" && r.had == r.k.trim() ? "kept unless typed" : "value") label=("Value of " + (stdio ? "variable " : "header ") + string(i + 1))
+                            IconButton "x" label=("Take out " + (r.k == "" ? "row " + string(i + 1) : r.k))
+                                on click: set kvs = kvs.slice(0, i) + kvs.slice(i + 1, size(kvs))
+                    Link (stdio ? "+ add variable" : "+ add header")
+                        on click: set kvs = kvs + [{k="", v="", had=""}]
             Field "Description"
                 TextInput value<=>f_description placeholder="What it is for" label="Description"
             Field "Tags"
@@ -404,6 +400,11 @@ CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
     Modal ("Import " + import_file) open=import_open width=560
         on close: set import_open = false
         Form gap=3
+            if pasting
+                TextArea value=import_text placeholder="The list that Export gives, or the mcpServers of another program" rows=10
+                    on input
+                        set import_text = value
+                        set import_rows = servers_in(value)
             if import_error != ""
                 LoadError text=import_error title="Could not import" method="blood_code.mcp.import"
             if size(import_rows) > 0

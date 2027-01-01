@@ -1,0 +1,86 @@
+# A script of one's own: hero_proc runs it on this Hero as a job, in the code
+# folder or in a repository. What it writes is followed here; the job stays
+# on Jobs. `from` is a job to run again: its script comes here first, so one
+# sees what runs.
+view run "Scripts"
+
+import "widgets/frame"
+import "widgets/ops"
+import "widgets/ops_job"
+
+use blood_code.job
+use blood_code.code
+
+state repo: string = "" route
+state from: string = "" route
+state job: string = "" route
+state engine: string = ""
+state script: string = ""
+state touched: bool = false
+state minutes: string = "10"
+
+query repos = blood_code.code.list(input={force=false})
+    remote
+query old = blood_code.job.get(id=from)
+    remote
+    when from != ""
+query recent = blood_code.job.list(input={limit=30, status=""})
+    remote
+    refresh every 5s
+
+let all = repos.?value.?repos.orValue([])
+let dir = repo == "" ? "" : all.filter(r, r.name == repo).map(r, r.path).first().orValue("")
+let text = touched ? script : old.?value.?script.orValue("")
+let what = engine != "" ? engine : old.?value.?engine.orValue("bash")
+# Those of a person: a pull or a build of a repository has a name of its own.
+let mine = recent.?value.orValue([]).filter(j, j.?script.orValue("") != "")
+
+action start = call blood_code.job.submit(input={engine=what, inline_source=text, working_dir=dir, timeout_ms=int(minutes) * 60000, env_vars={}, notify=false})
+    remote
+    on ok
+        set job = result
+        reload recent
+    on err: toast error ("job.submit: " + err.message)
+
+command run_script "Run the script" keys="Mod+Enter"
+    if text.trim() != "" && !start.running && (repo == "" || dir != ""): start()
+
+CodeFrame "run" dirty=(touched && script.trim() != "" && job == "")
+    PageHead "Scripts" sub="hero_proc runs it on this Hero, as you"
+        Button "Run" tone=primary icon="play" disabled=(text.trim() == "" || start.running || (repo != "" && dir == ""))
+            on click: start()
+    LoadError of=old title="The job to run again could not be read" method="blood_code.job.get"
+    Row gap=2 align=center wrap=true
+        Segmented ["bash", "sh", "python3", "node", "bun"] labels=["bash", "sh", "Python", "Node", "Bun"] value=what
+            on change: set engine = value
+        SearchSelect (all.map(r, {key=r.name, label=r.name})) multi=false value=(repo == "" ? [] : [repo]) placeholder="In the code folder" width="260px"
+            on change: set repo = value.first().orValue("")
+        Select ["1", "10", "30", "120"] labels=["At most 1 minute", "At most 10 minutes", "At most 30 minutes", "At most 2 hours"] value<=>minutes width="190px"
+    CodeEditor value=text lang=(what == "python3" ? "python" : what in ["node", "bun"] ? "javascript" : "bash") height="300px"
+        on input
+            set script = value
+            set touched = true
+    Heading "Ran before" size=16
+    LoadError of=recent method="blood_code.job.list" title="The jobs could not be listed"
+    Table mine as j key=j.?sid.orValue("") search=false page_size=10 density=compact
+        on select: set job = key
+        Col "Job" width="80px" sort=false
+            Text j.?sid.orValue("") mono=true size=12
+        Col "What" sort=false
+            Text j.?script.orValue("").split("\n").first().orValue("") mono=true size=12
+        Col "Status" width="130px" sort=false
+            JobStatus j.?status.orValue("")
+        Col "Started" width="120px" sort=false
+            Time j.?started_at.orValue(0) never="not started"
+        empty
+            EmptyState "No script ran yet"
+    if job != ""
+        JobDetail job
+            on close: set job = ""
+            on cancel: stop_job(sid=sid, name=name)
+
+action stop_job(sid: string, name: string) = call blood_code.job.cancel(id=sid)
+    remote
+    confirm {title="Cancel the job " + name + "?", effect="Its process is stopped and the job ends as cancelled. Its output so far is kept.", object=[["Job", sid]], verb="Cancel job"}
+    on ok: toast ok ("Cancelled " + sid)
+    on err: toast error ("job.cancel: " + err.message)

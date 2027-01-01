@@ -1,0 +1,42 @@
+/// Which Hero has the build master, and a session with it. Everything goes over `rpc_bin.sock`: our own router carries it to that Hero.
+namespace build_master
+
+pub const SERVICE: str = "blood_buildmaster"
+
+/// The router of the Hero behind https://builds.twin.tf. Not confidential.
+pub const HERO: str = "f63d3e66847eaef2e7f75a8a889f49c5d9f516796516872e0975a3c60535145d"
+
+/// In place of a key: the build master of this machine.
+pub const LOCAL: str = "local"
+
+pub fn is_hero(key: str) -> bool { key == LOCAL || (key.len() == 64 && std.enc.is_lower_hex(key)) }
+
+/// Where a router puts the socket of a service: one of another Hero has a folder of its own beside ours.
+priv fn socket_at(router: str, hero: str) -> str { router.replace("/local/hero_router/", if hero == LOCAL { "/local/$SERVICE/" } else { "/${hero[0..16]}/$SERVICE/" }) }
+
+/// Opens a session. The router of that Hero decides first whether we may call at all.
+pub fn open(router: rpcbin.Peer, hero: str) -> rpcbin.Peer needs { std.sys.Net } fails { rpcbin.Fault } {
+    if !is_hero(hero) { fail rpcbin.Fault { status: 1, code: -32602, text: "HERO_BUILDS_HERO is `$hero`: that is not the key of a router, and not `$LOCAL`" } }
+    let ask = rpcbin.LocalSession { r#service: SERVICE, hero: if hero == LOCAL { .None } else { .Some(hero.clone()) } }
+    let opened = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_open_local(ask)? }
+    rpcbin.Peer { r#service: SERVICE, path: socket_at(router.path, hero), session: opened.rpc_session.bytes }
+}
+
+pub fn close(router: rpcbin.Peer, at: rpcbin.Peer) needs { std.sys.Net } {
+    let _ = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_close(rpcbin.Bin { bytes: at.session.clone() }) ?? false }
+}
+
+/// The id of a method comes from the shape of what it takes and gives, so a build master with other schemas does not know ours.
+priv const NO_METHOD: i64 = -32601
+
+/// What went wrong, for a person who looks at builds and did not ask for a router.
+pub fn told(f: rpcbin.Fault) -> rpcbin.Fault {
+    let text = if f.code == NO_METHOD && f.text.contains("no Hero") { "this router does not know the Hero of the build master: add it as a remote (${f.text})" } else if f.code == NO_METHOD { "the build master speaks another version than this program: update hcode (${f.text})" } else { "the build master: ${f.text}" }
+    rpcbin.Fault { status: f.status, code: f.code, text, data: f.data.clone() }
+}
+
+/// Only the first line, and not all of a long one.
+pub fn first_line(s: str) -> str {
+    let line = s.trim().split("\n")[0].clone()
+    if line.len() > 200 { "${line[0..line.floor_char_boundary(200)]}…" } else { line }
+}

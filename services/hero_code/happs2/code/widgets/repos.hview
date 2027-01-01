@@ -1,42 +1,19 @@
 # Pieces of the Repositories chapter (CODE-REPO-S01…S03) and the Builds
-# screen (CODE-BUILD-S01): the forge CI state of one branch, looked up by a
-# probe the screen draws for as many rows as it allows at once, and a job
-# followed in place until it ends.
+# screens: how a build went, and a job followed in place until it ends.
 
-use blood_code.repo
 use blood_code.job
 
-# Looks up the CI state of one branch on the forge (repo.commit_status) and
-# hands it to the screen with `done`, once, then the screen stops drawing it.
-# A screen draws at most 8 at a time, for the rows it shows first, so the
-# lookups stay bounded and stop when the screen goes (CODE-FORGE-R17).
-component CiProbe(full_name: string, branch: string, fresh: bool = false)
-    event done(name: string, state: string, short: string, message: string, author: string, at: int, url: string, error: string)
-    query st = blood_code.repo.commit_status(input={full_name=full_name, branch=branch, refresh=fresh})
-        remote
-    let ready = st.?value.hasValue() || st.?error.hasValue()
-    every 300ms
-        if ready && st.?error.hasValue(): emit done(name=full_name, state="lookup failed", short="", message="", author="", at=0, url="", error=st.?error.?message.orValue(""))
-        if ready && !st.?error.hasValue(): emit done(name=full_name, state=string(st.?value.?state.orValue("none")), short=st.?value.?commit_short_hash.orValue(""), message=st.?value.?commit_message.orValue("").split("\n").first().orValue(""), author=st.?value.?commit_author.orValue(""), at=st.?value.?commit_date.orValue(0), url=st.?value.?status_url.orValue(""), error="")
-    El tag="span" style="display:none"
+# How a build or its tests went, as the build master says it (queued, running,
+# done, failed, cancelled): an icon and a word, never the colour alone
+# (UI-R14). "" is not built.
+component BuildPill(state: string)
+    if state != ""
+        Pill (state == "done" ? "✓ Good" : state == "failed" ? "✗ Failed" : state == "running" ? "◷ Running" : state == "queued" ? "◷ Waiting" : "Stopped") tone=(state == "done" ? "success" : state == "failed" ? "danger" : state == "running" ? "warning" : "neutral")
 
-# The CI state as an icon and a word, never the colour alone (UI-R14).
-# `state` is the forge's word (success, failure, error, pending, none,
-# unknown), "lookup failed", or "" when not looked up yet.
-component CiCell(state: string, error: string = "", looking: bool = false)
-    let word = state == "success" ? "passed" : state == "failure" ? "failed" : state == "error" ? "error" : state == "pending" ? "running" : state == "none" ? "no CI" : state == "unknown" ? "unknown" : state == "lookup failed" ? "lookup failed" : ""
-    let mark = state == "success" ? "✓" : state in ["failure", "error"] ? "✗" : state == "pending" ? "◷" : state == "lookup failed" ? "!" : "?"
-    let tone = state == "success" ? "var(--ok)" : state in ["failure", "error", "lookup failed"] ? "var(--danger)" : state == "pending" ? "var(--warn)" : "var(--faint)"
-    El tag="span" style="display:inline-flex;align-items:center;gap:6px;min-width:0"
-        if word == ""
-            El (looking ? "looking up…" : "queued") tag="span" style="font-size:12px;color:var(--faint)"
-        else
-            El mark tag="span" style=("color:" + tone + ";font-weight:700")
-            if error != ""
-                Tooltip error
-                    El word tag="span"
-            else
-                El word tag="span"
+# One word for the build and the tests of a commit together: the worst of both.
+fn branch_state(build: string, tests: string) -> string = build == "failed" || tests == "failed" ? "failed" : build == "running" || tests == "running" ? "running" : build == "queued" || tests == "queued" ? "queued" : build == "done" || tests == "done" ? "done" : build != "" ? build : tests
+# Broken first, then what is busy, then the rest.
+fn build_rank(s: string) -> int = s == "failed" ? 0 : s == "running" ? 1 : s == "queued" ? 2 : s == "cancelled" ? 3 : s == "done" ? 4 : 5
 
 # A job started from this screen, followed in place until it ends
 # (CODE-FORGE-R30, UI-R08): its status as a word, how long it took, and its

@@ -11,7 +11,7 @@ make ui-run     # the window, on that server
 make ui-test     # the main work in the window, off the screen
 ```
 
-It needs Blood 0.0.25, and `blood_lib`, `blood_oschema` and `hero_code` beside this repo.
+It needs Blood 0.0.29, and `blood_lib`, `blood_oschema` and `hero_code` beside this repo.
 
 | Folder | What it holds |
 |---|---|

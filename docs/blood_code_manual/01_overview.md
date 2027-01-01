@@ -2,6 +2,8 @@
 
 Blood Code is the native coding workbench for a Hero workstation, written in the Blood language. It brings together your local Git repositories, Foundry repositories, code editor, unified diff viewer, cross-repository search, OSchema browser, AI expert tooling (Skills, MCP servers, and Contexts), documentation collections, scratchpads, VFS network drives, and background job runner behind one fast binary-RPC service (`hcode`) and two desktop interfaces (`hcode_ui` and Hero Navigator `hnav`).
 
+> **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hcode` is one of them.
+
 <!-- mdbooklet:image width="100%" align="center" caption="Blood Code Today dashboard in hcode_ui: open repositories, six-month commit activity heatmap, and recent commits across the workspace." -->
 ![Blood Code Today dashboard](./img/01_today.png)
 

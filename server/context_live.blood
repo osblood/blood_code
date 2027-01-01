@@ -9,15 +9,27 @@ priv struct Pack { priv files: Vec<(str, str)>, priv skipped: Vec<str> }
 
 priv fn gather(paths: Vec<str>, allowed: Vec<str>) -> Pack needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
     let root = std.sys.Fs.resolve(workbench.Home.facts().code) ?? ""
+    let said = workbench.Home.facts().pads
+    let pads = std.sys.Fs.resolve(said) ?? said.clone()
+    let above = std.path.parent(pads) ?? pads.clone()
     let p = Pack { files: [], skipped: [] }
     let seen: Set<str> = Set.new()
     for x in paths {
-        let full = code_tree.inside(root, x) catch { o => fail workbench.wrong(o.text) }
-        take(root, full, allowed, mut p, mut seen)
+        // A file that was added from this computer is in a scratchpad.
+        if x.starts_with("$said/") || x.starts_with("$pads/") {
+            let full = code_tree.inside(pads, x) catch { o => fail workbench.wrong(o.text) }
+            take(above, full, allowed, mut p, mut seen)
+        } else {
+            let full = code_tree.inside(root, x) catch { o => fail workbench.wrong(o.text) }
+            take(root, full, allowed, mut p, mut seen)
+        }
     }
     p.files.sort_by { a, b => std.Ord.cmp(a.0, b.0) }
     p
 }
+
+/// The names of what a context with these paths holds.
+pub fn packed(paths: Vec<str>, allowed: Vec<str>) -> Vec<str> needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } { [f.0.clone() for f in gather(paths, allowed)?.files] }
 
 priv fn take(root: str, full: str, allowed: Vec<str>, mut p: Pack, mut seen: Set<str>) needs { std.sys.Fs } {
     if p.files.len() >= MOST_FILES { return }

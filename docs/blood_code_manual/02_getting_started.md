@@ -70,6 +70,7 @@ Press `⌘K` from anywhere, type a repository name such as `blood_code`, and pre
 1. Click `README.md` in **FILES** — Markdown opens in **Side by side** mode with lockstep scrolling (`⌘⇧V` cycles Code, Side by side, and Preview).
 2. Press `⌘E` to edit and `⌘S` to save; Blood Code warns before overwriting external disk changes.
 3. Use **SOURCE CONTROL** on the right to enter a message and click **Commit** or **Commit & push**.
+   A pull and a push both run `lab` as a job. Both commit what is open first. Where you and the forge changed the same lines, a model merges them and commits that, and a push sends it along: pull first when you want to read it before it goes.
 
 ### Step 4: Run a Script and Track Jobs
 

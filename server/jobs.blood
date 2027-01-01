@@ -11,6 +11,13 @@ pub fn state_word(s: proc.jobs.Status) -> str {
 }
 
 /// One job in the folder of a repository. It answers its sid.
+/// The push or pull of a repository that still runs or waits, or "".
+pub fn under_way(path: str) -> str needs { Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
+    let name = std.path.file_name(path) ?? path
+    for state in ["running", "pending"] { for j in our_jobs(state, 500, 0)? { if j.job.name == "push:$name" || j.job.name == "pull:$name" { return j.job.sid.clone() ?? "?" } } }
+    ""
+}
+
 pub fn repo_job(op: str, script: str, path: str) -> str needs { Home, git_work.Look, std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
     let name = std.path.file_name(path) ?? path
     let sids = proc.submit(Home.proc_place(), RUN_GIT, [repo_work(op, script, path)], 5)?

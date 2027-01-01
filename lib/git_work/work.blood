@@ -38,10 +38,11 @@ pub fn commit(path: str, message: str, files: Vec<str>) -> str needs { std.sys.P
 
 /// Puts files back to what was last committed. A file that git does not know is removed.
 pub fn discard(path: str, files: Vec<Change>) needs { std.sys.Process } fails { Trouble } {
+    // First what comes back, then what goes: of a renamed file the old one is there before the new one is gone.
+    for c in files { if !(c.kind is .Untracked) && !(c.kind is .Added) { let _ = run(path, ["checkout", "--quiet", "HEAD", "--", c.path.clone()], 1)? } }
     for c in files {
         if c.kind is .Untracked { let _ = run(path, ["clean", "--quiet", "--force", "--", c.path.clone()], 1)? }
         else if c.kind is .Added { let _ = run(path, ["rm", "--quiet", "--force", "--", c.path.clone()], 1)? }
-        else { let _ = run(path, ["checkout", "--quiet", "HEAD", "--", c.path.clone()], 1)? }
     }
 }
 

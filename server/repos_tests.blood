@@ -15,11 +15,18 @@ priv fn differs(p: str, rules: Vec<str>) -> str needs { std.sys.Fs, std.sys.Proc
     if out == "" { "" } else { "${std.path.file_name(p) ?? p}: $out| " }
 }
 
+/// Others work in these copies while we look: what differs is asked again, and only what stays different is wrong.
+priv fn stays_different(p: str, rules: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let out = differs(p, rules)
+    for _ in 0..5 { if out == "" { return "" }; std.sys.Clock.sleep(std.time.seconds(1)); out = differs(p, rules) }
+    out
+}
+
 test "every working copy of this machine is seen as git sees it" {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let all = code_tree.repos("${std.sys.Env.var("HOME") ?? ""}/hero/code")
         let rules = git_work.ignore_rules()
-        let rows = std.tasks.par_map(all.view_of(), { p => differs(p, rules) })
+        let rows = std.tasks.par_map(all.view_of(), { p => stays_different(p, rules) })
         assert std.text.join(rows, "") == ""
     }
 }

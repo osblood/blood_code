@@ -25,6 +25,8 @@ query repos = blood_code.code.list(input={force=false})
 query old = blood_code.job.get(id=from)
     remote
     when from != ""
+query info = blood_code.system.engine_info()
+    remote
 query recent = blood_code.job.list(input={limit=30, status=""})
     remote
     refresh every 5s
@@ -54,7 +56,7 @@ CodeFrame "run"
             on click: start()
     LoadError of=old title="The job to run again could not be read" method="blood_code.job.get"
     Row gap=2 align=center wrap=true
-        Segmented ["bash", "sh", "python3", "node", "bun"] labels=["bash", "sh", "Python", "Node", "Bun"] value=what
+        Segmented ["bash", "sh", "python3", "node", "bun", "nushell"] labels=["bash", "sh", "Python", "Node", "Bun", "Nushell"] value=what
             on change: set engine = value
         SearchSelect (all.map(r, {key=r.name, label=r.name})) multi=false value=(repo == "" ? [] : [repo]) placeholder="In the code folder" width="260px"
             on change: set repo = value.first().orValue("")
@@ -63,6 +65,8 @@ CodeFrame "run"
         on input
             set script = value
             set touched = true
+    if info.?value.?engines.orValue([]).exists(e, e.name == (what == "nushell" ? "nu" : what) && !e.available)
+        Alert ((what == "nushell" ? "Nushell (nu)" : what) + " is not installed on this Hero: a script in it cannot run.") tone=warning
     Heading "Ran before" size=16
     LoadError of=recent method="blood_code.job.list" title="The jobs could not be listed"
     Table mine as j key=j.?sid.orValue("") search=false page_size=10 density=compact

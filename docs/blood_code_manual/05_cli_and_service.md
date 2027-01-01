@@ -59,9 +59,9 @@ Inside `~/hero/code/blood_code`, standard Blood Makefile targets handle building
 | `make ui-test` | Run the headless UI integration suite (`ui/test/window_test.py`) against the live service. |
 | `make docs-check` / `make docs-build` | Validate and build this manual with `hdocs`. |
 
-## Keyboard Shortcuts (old window `hcode_ui`)
+## Keyboard Shortcuts
 
-In Hero Navigator: `⌘K`, `⌘S`, `⌘[` / `⌘]` and, on the Scripts page, `⌘Enter`.
+In Hero Navigator all of these work too, except `⌘R`; `⌘⇧F` is also the key that leaves full screen.
 
 All shortcuts below use `⌘` on macOS and `Ctrl` on Linux:
 

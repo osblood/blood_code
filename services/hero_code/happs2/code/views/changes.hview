@@ -69,7 +69,7 @@ let removed = math.sum(rows.map(f, f.del) + [0])
 let cur = rows.filter(f, f.path == file)
 let cur_untracked = file in untracked
 let cur_binary = cur.exists(f, f.binary)
-let text = patch.?value.orValue("")
+let text = patch.?fresh.orValue("")
 let parts = text.split("\n@@ ")
 let head_text = parts.first().orValue("")
 let hunks = parts.slice(parts.size() > 0 ? 1 : 0, parts.size())
@@ -77,9 +77,14 @@ fn hunk_patch(head: string, h: string) -> string = head + "\n@@ " + h + (h.endsW
 let narrow = ui.width > 0 && ui.width < 760
 let shown_mode = narrow ? "unified" : mode
 let against = on_branch ? "against " + vs : on_commit ? "commit " + commit.?value.?short_id.orValue(vs) + " " + commit.?value.?subject.orValue("") : "against the working tree"
-let can_edit = !on_commit
+# Only what is shown against the last commit can be put back to it.
+let can_edit = vs == ""
+# A file that git was told of, and never committed: to discard it is to delete it.
+let cur_new = st.?value.?entries.orValue([]).exists(e, e.path == file && e.?code.orValue("").startsWith("A"))
+let old_name = st.?value.?entries.orValue([]).filter(e, e.path == file).map(e, e.?orig_path.orValue("")).first().orValue("")
+let waiting = st.?fresh.?entries.orValue([])
 
-action discard_file = call hero_system_sal.git.checkout_paths(input={at={path=path}, paths=[file], source="HEAD"})
+action discard_file = call blood_code.git.discard(input={repo=repo, files=[file] + (old_name == "" ? [] : [old_name])})
     remote
     on ok
         set discarding = ""
@@ -87,7 +92,7 @@ action discard_file = call hero_system_sal.git.checkout_paths(input={at={path=pa
         set file = ""
         reload st
         reload files
-    on err: toast error ("Discard failed (git.checkout_paths): " + err.message)
+    on err: toast error ("Discard failed (git.discard): " + err.message)
 
 action delete_untracked = call blood_code.file.file_delete(input={path=repo + "/" + file})
     remote
@@ -116,10 +121,14 @@ query recent = hero_system_sal.git.log(input={at={path=path}, limit=60})
     remote
 let commits = recent.?value.orValue([]).map(c, {id=c.id, short=c.short_id, subject=c.?subject.orValue(""), by=c.author.?name.orValue(""), at=c.author.?time.orValue(0)})
 
+# The message stays until the push is done: a failed one can be tried again.
+state sent: string = ""
+state busy: bool = false
 action push = call blood_code.code.push(input={path=path, message=message})
     remote
     on ok
-        set message = ""
+        set sent = message
+        set busy = true
         set committing = false
         set job = result.job_id
     on err: toast error ("Commit and push of " + repo + " did not start (code.push): " + err.message)
@@ -129,7 +138,7 @@ CodeFrame "changes"
         if repo != ""
             Button "Open in editor"
                 on click: go editor(repo=repo, file=file)
-            Button "Commit and push…" tone=primary disabled=(rows.size() == 0 || on_commit)
+            Button "Commit and push…" tone=primary disabled=(size(waiting) == 0 || busy)
                 on click: set committing = true
     Row gap=2 align=center wrap=true
         Select picker value=repo placeholder="Pick a repository" width="260px"
@@ -176,7 +185,7 @@ CodeFrame "changes"
     elif files.?error.hasValue()
         LoadError error=files.?error.orValue({message="", code=0}) method="hero_system_sal.git.diff_files" retry=true of=files
             on retry: reload files
-    elif files.loading && !files.?value.hasValue()
+    elif !files.?value.hasValue()
         Skeleton rows=8
     elif rows.size() == 0
         EmptyState ("No changes in " + repo + (on_commit ? " in this commit" : on_branch ? " against " + vs : " since " + st.?value.?head.orValue("").substring(0, 7))) icon="check"
@@ -203,12 +212,12 @@ CodeFrame "changes"
                             Text file mono=true weight=bold
                             Spacer
                             if can_edit
-                                Button (cur_untracked ? "Delete file…" : "Discard file…") tone=danger size=sm
+                                Button (cur_untracked || cur_new ? "Delete file…" : "Discard file…") tone=danger size=sm
                                     on click: set discarding = "file"
                         if patch.?error.hasValue()
                             LoadError error=patch.?error.orValue({message="", code=0}) method="hero_system_sal.git.diff" retry=true of=patch
                                 on retry: reload patch
-                        elif patch.loading && !patch.?value.hasValue()
+                        elif patch.loading && !patch.?fresh.hasValue()
                             Skeleton rows=6
                         elif cur_binary
                             Text ("Binary file changed: " + file + ", no hunks to show") tone=mut
@@ -217,7 +226,7 @@ CodeFrame "changes"
                                 Column gap=1
                                     Row gap=2 align=center
                                         Spacer
-                                        if can_edit && !cur_untracked
+                                        if can_edit && !cur_untracked && !cur_new
                                             Link ("Discard hunk " + string(i + 1) + "…")
                                                 on click
                                                     set hunk_at = i
@@ -225,8 +234,15 @@ CodeFrame "changes"
                                     DiffView diff=hunk_patch(head_text, h) mode=shown_mode lang=(file.endsWith(".hview") ? "hview" : "")
     if job != ""
         JobFollow job what=("Commit and push of " + repo)
-            on close: set job = ""
-    Confirm open=(discarding == "file") title=(cur_untracked ? "Delete " + file + "?" : "Discard the changes of " + file + "?") effect=(cur_untracked ? "The file is not in git: it is deleted from disk. There is no undo." : "The file goes back to the last commit. Your changes to it are lost; there is no undo.") object=[["Repository", repo], ["File", file], ["Change", cur.map(f, f.status + " +" + string(f.add) + " −" + string(f.del)).first().orValue("")]] verb=(cur_untracked ? "Delete file" : "Discard file")
+            on ended
+                set busy = false
+                if ok && sent != "" && message == sent: set message = ""
+                reload st
+                reload files
+            on close
+                set job = ""
+                set busy = false
+    Confirm open=(discarding == "file") title=(cur_untracked || cur_new ? "Delete " + file + "?" : "Discard the changes of " + file + "?") effect=(cur_untracked ? "The file is not in git: it is deleted from disk. There is no undo." : cur_new ? "This file is new and was never committed: it is deleted from disk. There is no undo." : old_name != "" ? "The file gets its old name back, " + old_name + ", with what was committed last. Your changes to it are lost; there is no undo." : "The file goes back to the last commit. Your changes to it are lost; there is no undo.") object=[["Repository", repo], ["File", file], ["Change", cur.map(f, f.status + " +" + string(f.add) + " −" + string(f.del)).first().orValue("")]] verb=(cur_untracked || cur_new ? "Delete file" : "Discard file")
         on confirm
             if cur_untracked: delete_untracked()
             if !cur_untracked: discard_file()
@@ -250,12 +266,12 @@ CodeFrame "changes"
                         on click: discard_hunk(p=hunk_patch(head_text, h))
     Modal ("Commit and push " + repo) open=committing width=560
         on close: set committing = false
-        Text ("Runs lab repo push on " + st.?value.?branch.orValue("") + ": adds and commits these files, pulls and pushes, as a job followed here.") tone=mut
-        Text (rows.map(f, f.status + " " + f.path).slice(0, rows.size() < 12 ? rows.size() : 12).join("\n") + (rows.size() > 12 ? "\n+" + string(rows.size() - 12) + " more" : "")) mono=true size=12
+        Text push_does(st.?value.?branch.orValue("")) tone=mut
+        Text (waiting.map(e, e.?code.orValue("").trim() + " " + e.path).slice(0, math.least([12, size(waiting)])).join("\n") + (size(waiting) > 12 ? "\n+" + string(size(waiting) - 12) + " more" : "")) mono=true size=12
         Field "Commit message" hint="Leave it empty and a message is written for you"
             TextInput value<=>message
         slot actions
             Button "Cancel"
                 on click: set committing = false
-            Button "Commit and push" tone=primary disabled=push.running
+            Button "Commit and push" tone=primary disabled=(push.running || busy)
                 on click: push()

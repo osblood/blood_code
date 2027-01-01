@@ -81,6 +81,32 @@ query jobs = blood_code.job.list(input={limit=100, status=""})
     refresh every 15s
     when path != ""
 
+# What is lost with this clone: every commit of any branch that no branch of
+# the forge has, whether a branch follows one or not. Asked when one wants to
+# delete it, and nothing is deleted before the answers are here.
+query far_heads = hero_system_sal.git.branch_list(input={at={path=path}, kind="remote"})
+    remote
+    when path != "" && deleting
+query lonely_log = hero_system_sal.git.log(input={at={path=path}, all=true, exclude=far_heads.?fresh.orValue([]).map(b, b.head).distinct(), limit=1000})
+    remote
+    when path != "" && deleting && far_heads.?fresh.hasValue() && !far_heads.loading
+query stashes = hero_system_sal.git.stash_list(input={path=path})
+    remote
+    when path != "" && deleting
+let lonely = lonely_log.?fresh.orValue([])
+let stashed = stashes.?fresh.orValue([])
+let unknown = [st.?error.?message.orValue(""), far_heads.?error.?message.orValue(""), lonely_log.?error.?message.orValue(""), stashes.?error.?message.orValue("")].filter(e, e != "").first().orValue("")
+let known = unknown == "" && looked && !st.loading && !far_heads.loading && !lonely_log.loading && !stashes.loading && st.?fresh.hasValue() && far_heads.?fresh.hasValue() && lonely_log.?fresh.hasValue() && stashes.?fresh.hasValue()
+let only_here = size(st.?fresh.?entries.orValue([])) > 0 || size(lonely) > 0 || size(stashed) > 0
+state looked: bool = false
+action look_again() = local
+    do
+        set looked = true
+        reload st
+        reload far_heads
+        reload lonely_log
+        reload stashes
+
 let branch = st.?value.?branch.orValue(row_branch)
 let entries = st.?value.?entries.orValue([])
 let dirty = entries.size()
@@ -107,15 +133,17 @@ action rescan = call blood_code.code.list(input={force=true})
 
 action pull = call blood_code.code.pull(path=path)
     remote
-    confirm {title="Pull " + name + "?", effect="Runs lab repo pull as a job: fetches the forge and merges it into " + branch + ", keeping local work. Nothing is pushed.", object=[["Repository", name], ["Branch", branch]], verb="Pull", tone="primary"}
+    confirm {title="Pull " + name + "?", effect=pull_does(branch), object=[["Repository", name], ["Branch", branch]], verb="Pull", tone="primary"}
     on ok
         set job = result.job_id
         set tab = "overview"
     on err: toast error ("Pull of " + name + " did not start (code.pull): " + err.message)
 
+state sent: string = ""
 action push = call blood_code.code.push(input={path=path, message=message})
     remote
     on ok
+        set sent = message
         set pushing = false
         set job = result.job_id
         set tab = "overview"
@@ -170,6 +198,7 @@ action unhide = call blood_code.code.unhide(path=path)
         rescan()
     on err: toast error err.message
 
+# Asked for in the dialog, with the name typed and what is lost in view.
 action remove = call blood_code.code.delete(path=path)
     remote
     on ok
@@ -287,7 +316,9 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                             on click: hide()
                     MenuSeparator
                     MenuItem "Delete clone…" tone=danger
-                        on click: set deleting = true
+                        on click
+                            set deleting = true
+                            look_again()
     if repos.?error.hasValue()
         LoadError error=repos.?error.orValue({message="", code=0}) method="blood_code.code.list" retry=true of=repos
             on retry: reload repos
@@ -305,6 +336,10 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
             Tab "Tags" value="tags"
         if job != ""
             JobFollow job
+                on ended
+                    if ok && sent != "" && message == sent: set message = ""
+                    set sent = ""
+                    reload st
                 on close: set job = ""
         if notice != ""
             Banner notice tone=info closable=true
@@ -484,7 +519,7 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                             set tag_edit = true
     Modal ("Push " + name) open=pushing
         on close: set pushing = false
-        Text ("Runs lab repo push on " + branch + ": add, commit, pull and push, as a job followed here.") tone=mut
+        Text push_does(branch) tone=mut
         Field "Commit message" hint="Leave it empty and a message is written for you, or dictate it"
             TextInput value<=>message
             VoiceInput value<=>message
@@ -504,6 +539,15 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                 on click: set asking = false
             Button "Build" tone=primary disabled=ask.running
                 on click: ask()
-    Confirm open=deleting title=("Delete the clone " + name + "?") effect=("Removes " + path + " from this machine, recursively. The forge copy stays. This cannot be undone." + (dirty > 0 || ahead > 0 ? " Work that is only here is lost." : "")) object=([["Clone", name], ["Path", path], ["Uncommitted", dirty == 0 ? "none" : string(dirty) + ": " + entries.map(e, e.path).slice(0, dirty < 10 ? dirty : 10).join(", ") + (dirty > 10 ? " +" + string(dirty - 10) : "")], ["Not pushed", ahead == 0 ? "none" : string(ahead) + (ahead == 1 ? " commit" : " commits") + " not pushed"]]) verb="Delete clone" type=(dirty > 0 || ahead > 0 ? name : "")
+    Modal ("Delete the clone " + name + "?") open=(deleting && !known)
+        on close: set deleting = false
+        if unknown != ""
+            Alert ("It is not known what is only here, so it is not deleted: " + unknown) tone=danger
+            Button "Look again"
+                on click: look_again()
+        else
+            Text "Looking for work that is only here…" tone=mut
+            Skeleton rows=3
+    Confirm open=(deleting && known) title=("Delete the clone " + name + "?") effect=("Removes " + path + " from this machine with all that is in it, also the files that git ignores. This cannot be undone. " + (only_here ? "Work that is only here is lost." : "All commits are on the forge, as it was fetched last.")) object=[["Path", path], ["Uncommitted", dirty == 0 ? "none" : string(dirty) + ": " + entries.map(e, e.path).slice(0, dirty < 10 ? dirty : 10).join(", ") + (dirty > 10 ? " +" + string(dirty - 10) : "")], ["Commits only here", size(lonely) == 0 ? "none" : string(size(lonely)) + (size(lonely) == 1000 ? " or more" : "") + ": " + lonely.slice(0, math.least([5, size(lonely)])).map(c, c.?subject.orValue("")).join("; ")], ["Put aside (stash)", size(stashed) == 0 ? "none" : string(size(stashed))]] verb="Delete clone" type=name
         on confirm: remove()
         on cancel: set deleting = false

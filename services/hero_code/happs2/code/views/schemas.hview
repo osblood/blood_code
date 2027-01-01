@@ -38,7 +38,6 @@ state asking: bool = false
 state instruction: string = ""
 state role: string = ""
 state attempts: int = 3
-state applying: bool = false
 # The files of the domains opened so far, read one domain at a time.
 state dfiles: [{path: string, name: string, domain_dir: string}] = []
 state dloaded: [string] = []
@@ -66,6 +65,8 @@ query content = blood_code.file.file_read(input={path=file, root={kind="code", n
 
 let coderoot = summary.?value.?coderoot.orValue("")
 fn rel(p: string, root: string) -> string = root != "" && p.startsWith(root + "/") ? p.substring(size(root) + 1) : p
+# The server tells a path below the code folder, or the whole one.
+fn whole(p: string, root: string) -> string = p.startsWith("/") || root == "" ? p : root + "/" + p
 fn short(p: string) -> string = p.split("/").last().orValue(p)
 fn parent(p: string) -> string = p.substring(0, size(p) - size(short(p)) - 1)
 let doms = summary.?value.?domains.orValue([])
@@ -75,19 +76,19 @@ query found = blood_code.file.file_find(input={path=repo.trim(), patterns=["*" +
     when size(word) >= 2 && !word.contains("/")
     remote
     debounce 300ms
-let named = found.?value.?entries.orValue([]).filter(e, size(word) >= 2 && !word.contains("/") && string(e.kind) == "file").map(e, {path=e.path, name=e.name, dir=parent(e.path)})
+let named = found.?value.?entries.orValue([]).filter(e, size(word) >= 2 && !word.contains("/") && string(e.kind) == "file").map(e, {path=whole(e.path, coderoot), name=e.name, dir=parent(whole(e.path, coderoot))})
 let named_dirs = named.map(f, f.dir).distinct()
 # The tree: repositories, their domains (with the scan's state), the files.
 # Without a find, the domains of the repositories opened; with one, the
 # domains whose path holds it (all their files) or that hold a file named so.
 let open_repos = open_nodes.filter(n, n.startsWith("r:")).map(n, n.substring(2))
 let open_doms = open_nodes.filter(n, n.startsWith("d:")).map(n, n.substring(2))
-let near = (word == "" && size(open_repos) == 0 ? doms.slice(0, 0) : word == "" ? doms.filter(d, d.repo in open_repos) : doms.filter(d, rel(d.domain_dir, coderoot).lowerAscii().contains(word) || d.domain_dir in named_dirs)).map(d, {dir=d.domain_dir, repo=d.repo, name=d.domain, bad=string(d.status) != "ok", full=(word == "" || rel(d.domain_dir, coderoot).lowerAscii().contains(word)), n=(word == "" || rel(d.domain_dir, coderoot).lowerAscii().contains(word) ? d.files : named.filter(f, f.dir == d.domain_dir).size())})
+let near = (word == "" && size(open_repos) == 0 ? doms.slice(0, 0) : word == "" ? doms.filter(d, d.repo in open_repos) : doms.filter(d, rel(d.domain_dir, coderoot).lowerAscii().contains(word) || d.domain_dir in named_dirs)).map(d, {dir=d.domain_dir, repo=d.repo, name=d.domain, state=string(d.status), full=(word == "" || rel(d.domain_dir, coderoot).lowerAscii().contains(word)), n=(word == "" || rel(d.domain_dir, coderoot).lowerAscii().contains(word) ? d.files : named.filter(f, f.dir == d.domain_dir).size())})
 let repo_rows = word == "" ? summary.?value.?repos.orValue([]).map(r, {repo=r.repo, n=r.files}) : near.map(d, d.repo).distinct().sort().map(r, {repo=r, n=math.sum(near.filter(d, d.repo == r).map(d, d.n) + [0])})
 let full_open = near.filter(d, d.full && d.dir in open_doms).map(d, d.dir)
 let named_open = near.filter(d, !d.full && d.dir in open_doms).map(d, d.dir)
 let next_dom = full_open.filter(d, !(d in dloaded) && !(d in dfailed_dirs)).first().orValue("")
-let items = repo_rows.map(r, {id="r:" + r.repo, label=r.repo + " · " + string(r.n), parent="", folder=true}) + near.map(d, {id="d:" + d.dir, label=d.name + (d.bad ? " ✗ invalid" : " ✓") + " · " + string(d.n), parent="r:" + d.repo, folder=true}) + dfiles.filter(f, f.domain_dir in full_open).map(f, {id=f.path, label=f.name, parent="d:" + f.domain_dir, folder=false}) + named.filter(f, f.dir in named_open).map(f, {id=f.path, label=f.name, parent="d:" + f.dir, folder=false})
+let items = repo_rows.map(r, {id="r:" + r.repo, label=r.repo + " · " + string(r.n), parent="", folder=true}) + near.map(d, {id="d:" + d.dir, label=d.name + (d.state == "invalid" ? " ✗ invalid" : d.state == "ok" ? " ✓" : "") + " · " + string(d.n), parent="r:" + d.repo, folder=true}) + dfiles.filter(f, f.domain_dir in full_open).map(f, {id=f.path, label=f.name, parent="d:" + f.domain_dir, folder=false}) + named.filter(f, f.dir in named_open).map(f, {id=f.path, label=f.name, parent="d:" + f.dir, folder=false})
 let bad_domains = math.sum(summary.?value.?repos.orValue([]).map(r, r.invalid) + [0])
 let original = content.?fresh.?content.orValue("")
 let text = draft_of == file && file != "" ? draft : original
@@ -131,44 +132,38 @@ action definition(path: string, name: string, body: string) = call blood_code.os
 # The disk is read before it is written: another program may have changed the file.
 state theirs: string = ""
 state clash: bool = false
-action check_disk = call blood_code.file.file_read(input={path=file, root={kind="code", name=""}})
+action check_disk(p: string, was: string, sent: string) = call blood_code.file.file_read(input={path=p, root={kind="code", name=""}})
     remote
     on ok
-        if result.content == original: save()
-        if result.content != original
+        if result.content == was: save(p=p, sent=sent)
+        if result.content != was
             set theirs = result.content
             set clash = true
     on err: toast error ("Nothing was saved. file.file_read: " + err.message)
-action save = call blood_code.file.file_write(input={path=file, content=text, root={kind="code", name=""}})
+action save(p: string, sent: string) = call blood_code.file.file_write(input={path=p, content=sent, root={kind="code", name=""}})
     remote
     on ok
         set clash = false
-        toast ok ("Saved " + short(file))
-        set draft_of = ""
-        set checked_of = ""
+        toast ok ("Saved " + short(p))
+        # What was typed while it was written is not saved yet, and stays.
+        if draft_of == p && draft == sent: set draft_of = ""
+        if draft_of == "": set checked_of = ""
         reload content
         reload check
     on err: toast error ("file.file_write: " + err.message)
-action generate(apply: bool) = call blood_code.oschema.generate(input={path=file, instruction=instruction.trim(), model=role.trim(), max_attempts=attempts, apply=apply})
+# What a model writes goes into the editor and nowhere else: what is saved is
+# what one saw there. `made_for` is the file it was asked for.
+state made_for: string = ""
+state generate_error: string = ""
+action generate(p: string) = call blood_code.oschema.generate(input={path=p, instruction=instruction.trim(), model=role.trim(), max_attempts=attempts, apply=false})
     remote
     on ok
-        set applying = false
-        if result.applied && result.backup_path != "": toast ok ("Applied to " + short(result.path) + "; the old file is kept at " + result.backup_path) action "Open the backup": go editor(open=result.backup_path)
-        if result.applied && result.backup_path == "": toast ok ("Applied to " + short(result.path))
-        if result.applied: set asking = false
-        if result.applied: set draft_of = ""
-        if result.applied: set checked_of = ""
-        if result.applied: set version = version + 1
-        if result.applied: reload content
-        if result.applied: reload check
-        if result.applied: reload scope
-        if result.applied: rescan()
-    on err
-        set applying = false
-        toast error ("oschema.generate: " + err.message)
+        set made_for = p
+        set generate_error = ""
+    on err: set generate_error = err.message
 
 command save_schema "Save the schema" keys="Mod+S"
-    if dirty: check_disk()
+    if dirty && !check_disk.running && !save.running: check_disk(p=file, was=original, sent=text)
 
 # Open a file of the tree (or a problem's file): with unsaved changes, ask.
 action open_file(to: string, at: int) = local
@@ -201,20 +196,20 @@ CodeFrame "schemas"
                     set clash = false
                     reload content
             Button "Write mine over it" tone=danger disabled=save.running
-                on click: save()
+                on click: save(p=file, sent=text)
     # The next opened domain whose files are not read yet.
     for d in [next_dom].filter(x, x != "") key d max 1
         Debounce d
             on settle
-                if !read_domain.running: set dreading = d
-                if !read_domain.running: read_domain(d=d)
-    PageHead "Schemas" sub=(!summary.?value.hasValue() ? "Scanning " + (repo.trim() == "" ? "the code root" : repo.trim()) + "…" : string(summary.?value.?files.orValue(0)) + " schema files in " + string(summary.?value.?repos.orValue([]).size()) + " repositories · " + string(doms.size()) + " domains, " + string(bad_domains) + " with errors" + (repo.trim() != "" ? " · under " + repo.trim() : "") + (summary.?value.?truncated.orValue(false) ? " · first " + string(summary.?value.?files.orValue(0)) + " files: the scan stopped" : ""))
+                set dreading = d
+                read_domain(d=d)
+    PageHead "Schemas" sub=(!summary.?value.hasValue() ? "Scanning " + (repo.trim() == "" ? "the code root" : repo.trim()) + "…" : string(summary.?value.?files.orValue(0)) + " schema files in " + string(summary.?value.?repos.orValue([]).size()) + " repositories · " + string(doms.size()) + " domains" + (doms.exists(d, string(d.status) == "unknown") ? "" : ", " + string(bad_domains) + " with errors") + (repo.trim() != "" ? " · under " + repo.trim() : "") + (summary.?value.?truncated.orValue(false) ? " · first " + string(summary.?value.?files.orValue(0)) + " files: the scan stopped" : ""))
         Button (rescan.running ? "Rescanning…" : "Rescan") disabled=rescan.running
             on click: rescan()
         Button "Ask a model…" disabled=(file == "")
             on click: set asking = true
         Button "Save" tone=primary disabled=(!dirty || save.running || check_disk.running)
-            on click: check_disk()
+            on click: check_disk(p=file, was=original, sent=text)
     if summary.?error.hasValue()
         LoadError of=summary title="The schemas could not be listed" method="blood_code.oschema.scan_summary" retry=true
             on retry: reload summary
@@ -296,19 +291,26 @@ CodeFrame "schemas"
                     NumberInput value<=>attempts
             Row gap=2
                 Button "Draft" disabled=(instruction.trim() == "" || generate.running)
-                    on click: generate(apply=false)
-                Button "Apply…" tone=primary disabled=(!generate.?result.?ok.orValue(false) || generate.running || dirty)
-                    on click: set applying = true
+                    on click: generate(p=file)
+                Button "Put it in the editor" tone=primary disabled=(!generate.?result.?ok.orValue(false) || generate.running || dirty || made_for != file || !content.?fresh.hasValue())
+                    on click
+                        set draft = generate.?result.?content.orValue("")
+                        set draft_of = file
+                        set checked = generate.?result.?content.orValue("")
+                        set checked_of = file
+                        set version = version + 1
+                        set asking = false
+                        set instruction = ""
+            if !generate.running && generate_error != ""
+                Alert ("The model did not answer: " + generate_error) tone=danger
             if generate.running
                 Text "The model is writing; every attempt is checked…" tone=mut
             if generate.?result.hasValue()
-                Text ((generate.?result.?ok.orValue(false) ? "A valid candidate after " : "No valid candidate after ") + string(generate.?result.?attempts.orValue([]).size()) + " attempts" + (generate.?result.?applied.orValue(false) ? "; applied" : "; nothing written yet")) tone=mut
+                Text ((generate.?result.?ok.orValue(false) ? "A valid candidate after " : "No valid candidate after ") + string(generate.?result.?attempts.orValue([]).size()) + " attempts" + (made_for == file ? "; nothing written yet" : ", for " + short(made_for))) tone=mut
                 for a in generate.?result.?attempts.orValue([]) key a.attempt max 10
                     Text ("Attempt " + string(a.attempt) + ": " + (a.ok ? "valid" : string(a.diagnostics.size()) + " problems")) size=12 tone=(a.ok ? "ok" : "danger")
-                DiffView before=original after=generate.?result.?content.orValue("") lang="oschema" mode="unified" height="320px"
-    Confirm open=applying title=("Write the candidate to " + short(file) + "?") effect="The file is replaced by the validated candidate; the old one is kept as a backup, named after Apply." object=[["File", file]] verb="Apply" tone=primary
-        on confirm: generate(apply=true)
-        on cancel: set applying = false
+                if made_for == file
+                    DiffView before=original after=generate.?result.?content.orValue("") lang="oschema" mode="unified" height="320px"
     Modal ("Leave " + short(file) + " without saving?") open=(leaving != "")
         on close: set leaving = ""
         Text "The changes in the editor are not saved." tone=mut

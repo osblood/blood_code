@@ -143,10 +143,27 @@ action bulk(op: CodeBulkOp, targets: [string]) = call blood_code.code.bulk(input
         set run_jobs = []
         set run_skipped = []
         set run_error = err.message
-action push_one(path: string) = call blood_code.code.push(input={path=path, message=push_msg})
+action clone_ticked(names: [string]) = local
+    do
+        if size(names) == 0: toast ok "They are all here already"
+        if size(names) > 0: bulk(op="clone", targets=names)
+action push_all(paths: [string]) = local
+    do
+        set run_op = "push"
+        set run_id = ""
+        set run_jobs = []
+        set run_skipped = []
+        set run_error = ""
+        push_next(paths=paths, message=push_msg)
+action push_next(paths: [string], message: string) = call blood_code.code.push(input={path=paths.first().orValue(""), message=message})
     remote
-    on ok: set run_jobs = run_jobs + [result.job_id]
-    on err: toast error err.message
+    on ok
+        set run_jobs = run_jobs + [result.job_id]
+        if size(paths) > 1: push_next(paths=paths.slice(1, size(paths)), message=message)
+    on err
+        set run_skipped = run_skipped + [paths.first().orValue("")]
+        toast error err.message
+        if size(paths) > 1: push_next(paths=paths.slice(1, size(paths)), message=message)
 action hide_one(path: string) = call blood_code.code.hide(path=path)
     remote
     on ok: reload repos
@@ -177,7 +194,7 @@ action add_tag_many(items: [{path: string, tags: [string]}]) = call blood_code.c
 # One repository from its row menu.
 action pull_one(path: string, name: string, branch: string) = call blood_code.code.pull(path=path)
     remote
-    confirm {title="Pull " + name + "?", effect="Runs lab repo pull as a job: fetches the forge and merges it into " + branch + ", keeping local work.", object=[["Repository", name], ["Branch", branch]], verb="Pull", tone="primary"}
+    confirm {title="Pull " + name + "?", effect=pull_does(branch), object=[["Repository", name], ["Branch", branch]], verb="Pull", tone="primary"}
     on ok: toast ok ("Pulling " + name) action "Follow the job": go repo(name=name, job=result.job_id)
     on err: toast error ("Pull of " + name + " did not start (code.pull): " + err.message)
 action build_one(path: string, name: string) = call blood_code.code.build(path=path)
@@ -283,6 +300,8 @@ CodeFrame "repos" count=all.size()
                             on click
                                 set add_branch = ""
                                 clone(name=r.?full_name.orValue(r.name))
+                BulkAction "Clone" icon="plus" once=true confirm={title="Clone {n} repositories?", effect="A job for each, followed below. One that is here already is left alone.", verb="Clone {n}", tone="primary"}
+                    on run: clone_ticked(names=keys.filter(k, forge_all.exists(r, r.?full_name.orValue(r.name) == k && r.local_path == "")))
                 empty
                     EmptyState (forge_all.size() == 0 ? "The Hero's Forge account sees no repository" : "No repository matches")
     else
@@ -379,10 +398,10 @@ CodeFrame "repos" count=all.size()
                             else
                                 MenuItem "Hide"
                                     on click: hide_one(path=r.path)
-                BulkAction "Pull" icon="refresh" once=true confirm={title="Pull {n} repositories?", effect="One run of lab repo pull, a job per repository: fetches the forge and merges it in, keeping local work.", verb="Pull {n}", tone="primary", type="{n}"}
+                BulkAction "Pull" icon="refresh" once=true confirm={title="Pull {n} repositories?", effect=pull_does(""), verb="Pull {n}", tone="primary", type="{n}"}
                     on run: bulk(op="pull", targets=keys)
-                BulkAction "Push" icon="save" confirm={title="Push {n} repositories?", effect="lab repo push on each: add, commit with the message below (empty: one is written), pull and push to the forge.", verb="Push {n}", type="{n}"}
-                    on run: push_one(path=key)
+                BulkAction "Push" icon="save" once=true confirm={title="Push {n} repositories?", effect="Each with the message below; empty: one is written. " + push_does(""), verb="Push {n}", type="{n}"}
+                    on run: push_all(paths=keys)
                 BulkAction "Build" icon="play" once=true confirm={title="Build {n} repositories?", effect="One run of lab build, a job per repository. Nothing is installed or restarted.", verb="Build {n}", tone="primary", type="{n}"}
                     on run: bulk(op="build", targets=keys)
                 BulkAction "Check" icon="check" once=true confirm={title="Check {n} repositories?", effect="One run of lab check, a job per repository: read-only, nothing is committed or pushed.", verb="Check {n}", tone="primary", type="{n}"}

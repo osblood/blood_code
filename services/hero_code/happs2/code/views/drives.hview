@@ -68,6 +68,9 @@ action net_close = call hero_router.router.drive_close()
     on ok: reload net
     on err: toast error ("router.drive_close: " + err.message)
 
+command go_up "One folder up" keys="Mod+Up"
+    set path = path.lastIndexOf("/") > 0 ? path.substring(0, path.lastIndexOf("/")) : ""
+
 CodeFrame "drives"
     PageHead "Drives" sub="Your repositories, collections and scratchpads as folders"
         if net.?value.?open.orValue(false)

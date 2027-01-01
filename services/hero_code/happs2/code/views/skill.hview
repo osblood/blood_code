@@ -32,20 +32,22 @@ guard dirty ("The skill " + name + " is not saved")
 state was: string = ""
 state theirs: string = ""
 state clash: bool = false
-action check = call blood_code.skills.get(name=name)
+action check(sent: string) = call blood_code.skills.get(name=name)
     remote
     on ok
-        if result.markdown == was: save()
+        if result.markdown == was: save(sent=sent)
         if result.markdown != was
             set theirs = result.markdown
             set clash = true
     on err: toast error ("Nothing was saved. skills.get: " + err.message)
 
-action save = call blood_code.skills.save(input={name=name, markdown=draft})
+action save(sent: string) = call blood_code.skills.save(input={name=name, markdown=sent})
     remote
     confirm {title="Save the skill " + name + "?", effect="The file on disk is overwritten with your text. It is not committed: Sync on the Skills screen commits and pushes hero_skills.", object=[["Skill", name], ["File", path]], verb="Save", tone="primary"}
     on ok
-        set editing = false
+        # What was typed while it was written is not saved yet, and stays.
+        set was = sent
+        if draft == sent: set editing = false
         set clash = false
         toast ok ("Saved " + name + ": not committed yet") action "Open Skills": go skills
         reload body
@@ -62,7 +64,7 @@ action set_tags = call blood_code.skills.tag_set(input={name=name, tags=tags})
     on err: set tag_error = "skills.tag_set: " + err.message
 
 command save_key "Save" keys="Mod+S"
-    if dirty: check()
+    if dirty && !check.running && !save.running: check(sent=draft)
 
 CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
     Modal (name + " was changed by another program") open=clash width=860
@@ -79,7 +81,7 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
                     set clash = false
                     reload body
             Button "Write mine over it…" tone=danger
-                on click: save()
+                on click: save(sent=draft)
     Modal ("Tags of " + name) open=tagging width=520
         on close: set tagging = false
         Unsaved ("The tags of " + name + " are not saved") on=meta.exists(m, m.?tags.orValue([]) != tags)
@@ -100,7 +102,7 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
                     set draft = text
                     set editing = false
             Button "Save" tone=primary disabled=(save.running || check.running || !dirty)
-                on click: check()
+                on click: check(sent=draft)
         else
             Button "Edit" tone=primary disabled=!body.?fresh.hasValue()
                 on click
@@ -143,5 +145,6 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
                     Card
                         El style="min-width:0;max-width:860px"
                             Markdown text
+                                on link: if link_path(folder_of(path), href) != "": go editor(open=link_path(folder_of(path), href))
                     El style="width:240px;flex-shrink:0;position:sticky;top:0"
                         MarkdownToc text

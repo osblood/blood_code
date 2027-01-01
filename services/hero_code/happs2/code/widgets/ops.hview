@@ -48,7 +48,7 @@ component Uptime(secs: int)
 # typed as text and refused next to the field when it is not a whole number
 # of at least 1 minute (CODE-SYS-R13); turning on Ignore local changes asks
 # first, and Cancel leaves it off (CODE-SYS-R08).
-component AutoSettings(enabled: bool, interval: int, ignore: bool, busy: bool = false)
+component AutoSettings(enabled: bool, interval: int, ignore: bool, busy: bool = false, lost: string = "")
     event save(enabled: bool, interval: int, ignore: bool)
     bind en: bool = false
     bind every: string = ""
@@ -79,7 +79,7 @@ component AutoSettings(enabled: bool, interval: int, ignore: bool, busy: bool = 
                 on click
                     set tried = True
                     if ok_n: emit save(enabled=en, interval=int(every.trim()), ignore=ign)
-        Confirm "Ignore local changes when pulling?" open=asking effect="Every automatic pull then throws away the uncommitted edits in each clone it updates. Edits that are not committed are lost." object=[["Setting", "Ignore local changes"]] verb="Ignore local changes"
+        Confirm "Ignore local changes when pulling?" open=asking effect="Every automatic pull then throws away the uncommitted edits in each clone it updates. Edits that are not committed are lost." object=[["Setting", "Ignore local changes"], ["With edits now", lost == "" ? "none" : lost]] verb="Ignore local changes"
             on confirm
                 set ign = True
                 set asking = False

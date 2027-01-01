@@ -6,6 +6,7 @@ view scratchpads "Scratchpads"
 
 import "widgets/frame"
 import "widgets/code"
+import "widgets/bytes"
 
 use blood_code.scratchpad
 use blood_code.file
@@ -45,10 +46,13 @@ action agent_info = call blood_code.scratchpad.mcp()
     on ok: set agent = true
     on err: toast error err.message
 
-# All of a pad in one file, in the scratchpad "archives".
+# All of a pad in one file, saved on this computer and in the scratchpad "archives".
+state packed: string = ""
 action pack(name: string) = call blood_code.file.dir_archive(input={path="", root={kind="scratchpad", name=name}, format="tgz"})
     remote
-    on ok: toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+    on ok
+        toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+        set packed = result.scratchpad + "/" + result.filename
     on err: toast error ("file.dir_archive: " + err.message)
 
 action rescan = call blood_code.scratchpad.scan()
@@ -102,6 +106,7 @@ CodeFrame "scratchpads" count=all.size()
             on click
                 set create_error = ""
                 set adding = true
+    SaveFile "scratchpads" want<=>packed
     for p in [1] key p max 1
         Column gap=3
             Row gap=2 align=center wrap=true
@@ -148,7 +153,7 @@ CodeFrame "scratchpads" count=all.size()
                                     on click: go scratchpad(name=p.canonical_name)
                                 MenuItem "Open in Drives"
                                     on click: go drives(drive="scratchpads", path=p.canonical_name)
-                                MenuItem "Pack as one file"
+                                MenuItem "Download as one file"
                                     on click: pack(name=p.canonical_name)
                                 MenuItem "Edit…"
                                     on click

@@ -8,6 +8,7 @@ view scratchpad "Scratchpad"
 
 import "widgets/frame"
 import "widgets/code"
+import "widgets/bytes"
 
 use blood_code.scratchpad
 use blood_code.file
@@ -52,38 +53,27 @@ let up = dir.lastIndexOf("/") > 0 ? dir.substring(0, dir.lastIndexOf("/")) : ""
 let has_site = pad.map(p, p.has_index_html).first().orValue(false)
 let fname = file.split("/").last().orValue(file)
 
-# A file with this name is there already: it is replaced only after a yes.
-state again: string = ""
-state again_text: string = ""
-action upload(file_name: string, text: string) = call blood_code.file.file_stat(input={path=(dir == "" ? file_name : dir + "/" + file_name), root={kind="scratchpad", name=name}})
-    remote
-    on ok
-        if !result.exists: put(file_name=file_name, text=text)
-        if result.exists
-            set again_text = text
-            set again = file_name
-    on err: toast error ("file.file_stat: " + err.message)
-
-# Upload: one text file into the folder shown (hero_code writes text).
-action put(file_name: string, text: string) = call blood_code.file.file_write(input={path=(dir == "" ? file_name : dir + "/" + file_name), content=text, root={kind="scratchpad", name=name}})
-    remote
-    on ok
+# The file to save on this computer.
+state want: string = ""
+# Files on their way into this folder, one after the other, as they are. One
+# with a name that is there is written only after a yes.
+state queue: [{name: string, to: string, data: string, over: bool}] = []
+state again: bool = false
+let now = queue.slice(0, math.least([1, size(queue)]))
+action next() = local
+    do
+        set queue = queue.slice(1, size(queue))
         reload tree
+        reload pads
         reload body
-    on err
-        toast error ("file.file_write: " + err.message)
-        reload tree
+        reload meta
 
-# Saves a text on this computer.
-action fetch(p: string, file_name: string) = call blood_code.file.file_read(input={path=p, root={kind="scratchpad", name=name}})
-    remote
-    on ok: save {name=file_name, text=result.content}
-    on err: toast error ("Only a text can be saved from here: " + err.message)
-
-# All of the pad in one file, in the scratchpad "archives".
+# All of the pad in one file, saved on this computer and in the scratchpad "archives".
 action pack = call blood_code.file.dir_archive(input={path="", root={kind="scratchpad", name=name}, format="tgz"})
     remote
-    on ok: toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+    on ok
+        toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+        set want = result.scratchpad + "/" + result.filename
     on err: toast error ("file.dir_archive: " + err.message)
 
 action drop(p: string, kind: string) = call blood_code.scratchpad.path_delete(input={name=name, path=p})
@@ -120,16 +110,28 @@ action retag = call blood_code.scratchpad.tag_set(input={name=name, tags=e_tags}
 # The Upload box: in a widget of its own, because the view's `file` state
 # would hide the `file` its event hands over.
 component PadUpload()
-    event picked(file_name: string, text: string)
-    Upload text="Upload files" text_only=true max=1500000 hint="Text files, into this folder"
-        on file: emit picked(file_name=file.name, text=file.text)
+    event picked(file_name: string, data: string)
+    Upload text="Upload files" multiple=true max=33000000 hint="Into this folder, as they are"
+        on file: emit picked(file_name=file.name, data=file.data)
 
 CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=name, to=""}] count=pads.?value.orValue([]).size()
-    Confirm open=(again != "") title=("Replace " + again + "?") effect="A file with this name is in this folder. What it holds now is gone for good." object=[["Scratchpad", name], ["File", (dir == "" ? again : dir + "/" + again)]] verb="Replace"
+    SaveFile "scratchpads" want<=>want
+    for x in now key x.to + (x.over ? "!" : "") max 1
+        SendFile "scratchpads" path=x.to data=x.data fresh=!x.over
+            on done
+                toast ok ("Uploaded " + x.name)
+                next()
+            on failed
+                if entries.exists(e, e.name == x.name) && !x.over: set again = true
+                if !entries.exists(e, e.name == x.name) || x.over: toast error (x.name + " is not uploaded: " + why)
+                if !entries.exists(e, e.name == x.name) || x.over: next()
+    Confirm open=again title=("Replace " + now.map(x, x.name).first().orValue("") + "?") effect="A file with this name is in this folder. What it holds now is gone for good." object=[["Scratchpad", name], ["File", now.map(x, x.to).first().orValue("")]] verb="Replace"
         on confirm
-            put(file_name=again, text=again_text)
-            set again = ""
-        on cancel: set again = ""
+            set again = false
+            set queue = now.map(x, {name=x.name, to=x.to, data=x.data, over=true}) + queue.slice(1, size(queue))
+        on cancel
+            set again = false
+            next()
     PageHead title sub=(name + " · " + string(files_n) + (files_n == 1 ? " file" : " files") + " · " + (pad.size() > 0 ? "tags " + (pad.map(p, p.tags.join(", ")).first().orValue("") == "" ? "none" : pad.map(p, p.tags.join(", ")).first().orValue("")) : ""))
         Button "Edit…"
             on click
@@ -139,7 +141,7 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                 set editing = true
         MenuButton "More" title="More"
             menu
-                MenuItem "Pack as one file"
+                MenuItem "Download as one file"
                     on click: pack()
                 MenuItem "Open in Drives"
                     on click: go drives(drive="scratchpads", path=name)
@@ -157,7 +159,7 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                 Panel (name + " / " + dir) width=380
                     Column gap=2
                         PadUpload
-                            on picked: upload(file_name=file_name, text=text)
+                            on picked: set queue = queue + [{name=file_name, to=name + "/" + (dir == "" ? "" : dir + "/") + file_name, data=data, over=false}]
                         if dir != ""
                             Button "Up" size=sm icon="arrow-up"
                                 on click
@@ -187,7 +189,7 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                                         menu
                                             if string(f.kind) == "file"
                                                 MenuItem "Download"
-                                                    on click: fetch(p=f.path, file_name=f.name)
+                                                    on click: set want = name + "/" + f.path
                                                 MenuItem "Copy the path"
                                                     on click: copy (on_disk + "/" + f.path)
                                             MenuSeparator
@@ -201,9 +203,8 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                             Row gap=2 align=center wrap=true
                                 Text file mono=true
                                 Spacer
-                                if is_text
-                                    Link "Save a copy"
-                                        on click: fetch(p=file, file_name=fname)
+                                Link "Save a copy"
+                                    on click: set want = name + "/" + file
                                 Link "Copy the path"
                                     on click: copy (on_disk + "/" + file)
                                 Link "Delete…"
@@ -216,11 +217,13 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                                 Skeleton rows=6
                             elif is_md && is_text
                                 Markdown body.?fresh.?content.orValue("")
+                                    on link
+                                        if link_path(folder_of(file), href) != "": set file = link_path(folder_of(file), href)
                             elif is_text
                                 FileText file text=body.?fresh.?content.orValue("")
                             else
                                 Column gap=2
-                                    Text ((is_image ? "A picture (" : "A binary file (") + mime + "): open it from its folder in another program.") tone=mut
+                                    Text ((is_image ? "A picture (" : "A binary file (") + mime + "): save a copy, and open it in another program.") tone=mut
     Modal ("Edit " + name) open=editing
         on close: set editing = false
         Unsaved ("What you typed for " + name + " is not saved") on=pad.exists(p, p.display_name != e_title || p.description != e_description || p.tags != e_tags)

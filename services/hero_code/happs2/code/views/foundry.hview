@@ -7,6 +7,7 @@ import "widgets/frame"
 
 use blood_foundry.server
 use blood_foundry.repo
+use hero_foundry.server
 
 state name: string = "" route
 state branch: string = "trunk" route
@@ -21,6 +22,9 @@ state committing: bool = false
 guard message.trim() != "" && !flush.running ("The commit message for " + name + " is not used yet")
 
 query repos = blood_foundry.server.server_list_repositories()
+    remote
+# The other Foundry, when a Hero has it too: nothing is shown when it does not run.
+query others = hero_foundry.server.server_list_repositories()
     remote
 query branches = blood_foundry.repo.repo_list_branches(repo_name=name)
     remote
@@ -102,6 +106,12 @@ CodeFrame "foundry" crumbs=(name == "" ? [] : [{label="Foundry", to="foundry"}, 
                     Time r.?last_change_unix.orValue(0) never="no commit"
                 empty
                     EmptyState "No repository has this name"
+        if size(others.?value.orValue([])) > 0
+            Heading "In hero_foundry, which also runs here" size=16
+            Text "They are only listed: its files do not open in this editor." tone=mut size=12
+            Table others.?value.orValue([]) as r key=r.name search=false page_size=50
+                Col "Repository" by=r.name
+                    Text r.name
     else
         PageHead name sub=(commits.?value.hasValue() ? string(size(commits.?value.orValue([]))) + " newest commits of " + branch : "Reading…")
             Button "Open in the editor" tone=primary

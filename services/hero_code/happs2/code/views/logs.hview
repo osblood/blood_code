@@ -28,7 +28,7 @@ fn plain(t: string) -> string = t.split("\u001b[").map(p, p.matches("^[0-9;]*m")
 fn level_word(e: bool, l: int) -> string = e ? "ERROR" : l <= 0 ? "-" : l == 1 ? "INFO" : l == 2 ? "WARN" : l == 3 ? "DEBUG" : "L" + string(l)
 
 let per_page = 100
-let midnight = int(timestamp(ui.today + "T00:00:00Z"))
+let midnight = time.utc(ui.today + "T00:00:00Z")
 
 query sources = blood_code.logs.sources()
     when backend != "reflex"

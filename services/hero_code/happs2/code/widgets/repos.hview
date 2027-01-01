@@ -19,9 +19,16 @@ fn build_rank(s: string) -> int = s == "failed" ? 0 : s == "running" ? 1 : s == 
 # (CODE-FORGE-R30, UI-R08): its status as a word, how long it took, and its
 # output as it comes. `job.get` and `job.logs` are polled while it runs (the job every 2 s,
 # its output every 5 s and once more when it ends), then not at all.
+# What `lab repo pull` and `lab repo push` do, as tried: both commit first, and
+# a model merges what does not fit.
+fn pull_does(into: string) -> string = "Runs lab repo pull as a job. What is not committed is committed here first. Then the forge is merged into " + (into == "" ? "the branch" : into) + "; where both changed the same lines, a model merges them and commits that: read that commit afterwards. Nothing is pushed."
+fn push_does(on: string) -> string = "Runs lab repo push on " + (on == "" ? "the branch" : on) + " as a job: commits all changes, merges the forge in, and pushes. Where both changed the same lines, a model merges them, and that is pushed too without asking: pull first to read it before it goes."
 component JobFollow(sid: string, what: string = "")
     event close()
+    # Once, when a job seen running is over.
+    event ended(ok: bool)
     state ticks: int = 0
+    state over: bool = false
     # Seen running: the output is read once more when it ends.
     state followed: bool = false
     query j = blood_code.job.get(id=sid)
@@ -36,6 +43,9 @@ component JobFollow(sid: string, what: string = "")
         if live: set followed = true
         if live: reload j
         if live: set ticks = ticks + 1
+        if !live && j.?value.hasValue() && !over
+            set over = true
+            emit ended(ok=status == "succeeded")
     # The output every 5 s while it runs, and once more after it ended.
     every 5s
         if live || followed: reload out

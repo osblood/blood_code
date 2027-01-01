@@ -9,9 +9,13 @@
 view contexts "Contexts"
 
 import "widgets/frame"
+import "widgets/code"
+import "widgets/bytes"
 
 use blood_code.context
 use blood_code.file
+use blood_code.scratchpad
+use blood_code.dav
 
 state sel: string = "" route
 state find: string = "" route
@@ -84,6 +88,30 @@ action untick(p: string) = local
     do
         set f_paths = f_paths.filter(x, x != p)
         set touched = true
+# Files of this computer go into the scratchpad context_files, and are
+# ticked by their path on the disk. One with the same name stays as it is.
+state queue: [{name: string, data: string}] = []
+state pads_at: string = ""
+action pad_make = call blood_code.scratchpad.create(input={display_name="Files of contexts", name="context_files"})
+    remote
+    on ok: pad_find()
+    on err: pad_find()
+action pad_find = call blood_code.dav.resolve(input={category="scratch", names=["context_files"]})
+    remote
+    on ok: set pads_at = result.path
+    on err
+        set queue = []
+        toast error ("dav.resolve: " + err.message)
+action uploaded(n: string) = local
+    do
+        tick(p=pads_at + "/" + n)
+        if !goes(n, bare_exts): set f_exts = f_exts + [n.lowerAscii().split(".").last().orValue("")]
+        set queue = queue.slice(1, size(queue))
+component ContextUpload()
+    event picked(n: string, data: string)
+    Upload text="Add files of this computer" multiple=true max=500000
+        on file: emit picked(n=file.name, data=file.data)
+
 # Render shows what is saved: what was changed is saved first.
 state render_next: bool = false
 action show_render() = local
@@ -127,11 +155,13 @@ action fill() = local
         set touched = false
         set form_of = sel
 
-action create = call blood_code.context.context_set(data={name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
+# The form as one text: only what was sent is saved.
+let form_now = json.encode({n=f_name.trim(), d=f_desc.trim(), e=f_exts, c=f_cols, p=f_paths})
+action create(sent: string) = call blood_code.context.context_set(data={name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
     remote
     on ok
         toast ok ("Saved " + f_name.trim())
-        set touched = false
+        if form_now == sent: set touched = false
         set sel = result
         set form_of = result
         reload ctxs
@@ -140,11 +170,11 @@ action create = call blood_code.context.context_set(data={name=f_name.trim(), de
         set render_next = false
         toast error ("context.context_set: " + err.message)
 
-action save = call blood_code.context.context_set(data={sid=current.map(c, c.?sid.orValue("0000")).first().orValue("0000"), name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
+action save(sent: string) = call blood_code.context.context_set(data={sid=current.map(c, c.?sid.orValue("0000")).first().orValue("0000"), name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
     remote
     on ok
         toast ok ("Saved " + f_name.trim())
-        set touched = false
+        if form_now == sent: set touched = false
         set sel = result
         set form_of = result
         reload ctxs
@@ -169,19 +199,28 @@ action remove = call blood_code.context.context_delete(sid=sel)
 action go_to(to: string) = local
     do
         if touched: set leaving = to
-        if !touched && to == "new": set f_name = ""
-        if !touched && to == "new": set f_desc = ""
-        if !touched && to == "new": set f_paths = []
-        if !touched && to == "new": set f_created = ""
-        if !touched && to == "new": set form_of = "new"
-        if !touched: set rendering = false
-        if !touched: set sel = to
+        if !touched: open_form(to=to)
+# A new one has nothing of the one before.
+action open_form(to: string) = local
+    do
+        set touched = false
+        set leaving = ""
+        set rendering = false
+        set form_of = to == "new" ? "new" : ""
+        if to == "new"
+            set f_name = ""
+            set f_desc = ""
+            set f_exts = []
+            set f_cols = []
+            set f_paths = []
+            set f_created = ""
+        set sel = to
 
 CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
     # The work that waits: a folder to read, the form to fill, an estimate.
     for d in [next_dir].filter(x, x != "~" && editing) key d max 1
         Debounce d
-            on settle: if !read_dir.running: read_dir(d=d)
+            on settle: read_dir(d=d)
     for x in [sel].filter(x, x != "" && x != "new" && form_of != x && current.size() > 0) key x max 1
         Debounce x
             on settle: fill()
@@ -202,8 +241,8 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
         if editing
             Button "Save" tone=primary disabled=(f_name.trim() == "" || save.running || create.running || (!touched && sel != "new"))
                 on click
-                    if sel == "new": create()
-                    if sel != "new": save()
+                    if sel == "new": create(sent=form_now)
+                    if sel != "new": save(sent=form_now)
     Row gap=4 align=start
         Column gap=2 width="280px"
             TextInput value<=>find placeholder="Find a context"
@@ -296,6 +335,16 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
                     if !("" in failed) && wanted == ""
                         Tree shown_kids lazy=true checks=true checked<=>f_paths expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed key="ctx-tree"
                             on check: set touched = true
+                ContextUpload
+                    on picked
+                        set queue = queue + [{name=n, data=data}]
+                        if pads_at == "": pad_make()
+                for x in queue.slice(0, math.least([1, size(queue)])).filter(x, pads_at != "") key x.name max 1
+                    SendFile "scratchpads" path=("context_files/" + x.name) data=x.data fresh=true
+                        on done: uploaded(n=x.name)
+                        on failed
+                            toast error (x.name + " is not added: " + why)
+                            set queue = queue.slice(1, size(queue))
                 Row gap=3 align=center wrap=true
                     if size(f_paths) == 0
                         Text "Check files or folders to size the context." tone=mut
@@ -326,8 +375,8 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
                     Button (touched ? "Save, render and copy" : "Render and copy") disabled=(f_name.trim() == "" || size(f_paths) == 0 || save.running || create.running)
                         on click
                             set render_next = touched
-                            if touched && sel == "new": create()
-                            if touched && sel != "new": save()
+                            if touched && sel == "new": create(sent=form_now)
+                            if touched && sel != "new": save(sent=form_now)
                             if !touched: show_render()
     Confirm open=deleting title=("Delete the context " + f_name + "?") effect="The saved selection is removed; the files themselves stay. This cannot be undone." object=[["Context", f_name], ["Paths", string(f_paths.size())]] verb="Delete"
         on confirm: remove()
@@ -364,8 +413,4 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
             Button "Stay"
                 on click: set leaving = ""
             Button "Discard" tone=danger
-                on click
-                    set touched = false
-                    set form_of = ""
-                    set sel = leaving
-                    set leaving = ""
+                on click: open_form(to=leaving)

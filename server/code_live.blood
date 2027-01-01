@@ -26,8 +26,15 @@ priv fn script(op: str, path: str) -> str needs { workbench.Home, git_work.Look,
     }
 }
 
+/// Two at once in one repository would be in each other's way.
+priv fn alone(path: str) needs { workbench.Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
+    let on = workbench.under_way(path)?
+    if on != "" { fail workbench.wrong("a push or pull of ${std.path.file_name(path) ?? path} is still under way: job $on") }
+}
+
 priv fn start(op: str, name: str) -> CodeGitJobResult needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
     let path = workbench.repo_path(name)?
+    if op == "pull" { alone(path)? }
     CodeGitJobResult { ok: true, job_id: workbench.repo_job(op, script(op, path)?, path)?, run: workbench.RUN_GIT }
 }
 
@@ -174,6 +181,7 @@ pub layer CodeApi.Live: CodeApi needs { workbench.Home, git_work.Look, sql.Db, s
     fn add(input: CodeAddRequest) -> CodeAddResult fails { rpcbin.Fault } { CodeAddResult { ok: true, path: cloned(input.url_or_name, input.branch ?? "")? } }
     fn push(input: CodePushRequest) -> CodeGitJobResult fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.path)?
+        alone(path)?
         let said = (input.message ?? "").trim().clone()
         let s = script("push", path)?
         CodeGitJobResult { ok: true, job_id: workbench.repo_job("push", if said == "" { s } else { "$s -m ${proc.quoted(said)}" }, path)?, run: workbench.RUN_GIT }

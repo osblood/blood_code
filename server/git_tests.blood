@@ -93,3 +93,39 @@ test "auto-update leaves the work of a person alone" {
     assert workbench.system.left_alone(.Behind, true, throw) is .None
     for edited in [true, false] { assert workbench.system.left_alone(.Own, edited, throw) is .Some(_) }
 }
+
+test "to discard is to go back to the last commit, and a file that was never committed is deleted" {
+    provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
+        let top = two_clones("discard")?
+        defer { std.sys.Fs.remove_tree(top) ?? () }
+        let mine = "$top/mine"
+        std.sys.write_text("$mine/a.txt", "changed\n")?
+        for n in ["staged.txt", "new.txt", "stays.txt"] { std.sys.write_text("$mine/$n", "x\n")? }
+        let _ = git(mine, "add a.txt staged.txt")?
+        provide { Home.Is(facts_in(top), no_place()), workbench.git.GitApi.Live } {
+            for f in ["a.txt", "staged.txt", "new.txt"] { assert workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: [f.clone()] })? }
+            assert (try workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: ["none.txt"] })) is .Err(_)
+        }
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "one\n"
+        assert !std.sys.Fs.exists("$mine/staged.txt")? && !std.sys.Fs.exists("$mine/new.txt")? && std.sys.Fs.exists("$mine/stays.txt")?
+        assert git(mine, "status --porcelain")?.trim() == "?? stays.txt"
+        // A renamed file is two: the old one comes back, and the new one goes.
+        let _ = git(mine, "mv a.txt b.txt")?
+        provide { Home.Is(facts_in(top), no_place()), workbench.git.GitApi.Live } { assert workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: ["b.txt", "a.txt"] })? }
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "one\n" && !std.sys.Fs.exists("$mine/b.txt")?
+    }
+}
+
+test "a context takes the files of a scratchpad beside those of the code folder, and nothing from elsewhere" {
+    provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
+        let top = "${std.sys.Fs.resolve(".")?}/target/test_context"
+        std.sys.Fs.remove_tree(top) ?? ()
+        defer { std.sys.Fs.remove_tree(top) ?? () }
+        for d in ["code/r", "out/scratchpads/p"] { std.sys.Fs.make_dir_all("$top/$d")? }
+        for f in ["code/r/a.md", "out/scratchpads/p/b.md", "out/secret.md"] { std.sys.write_text("$top/$f", f)? }
+        provide { Home.Is(Facts { pads: "$top/out/scratchpads", ..facts_in("$top/code") }, no_place()) } {
+            assert workbench.context.packed(["r", "$top/out/scratchpads/p/b.md"], [])? == ["r/a.md", "scratchpads/p/b.md"]
+            assert (try workbench.context.packed(["$top/out/secret.md"], [])) is .Err(_)
+        }
+    }
+}

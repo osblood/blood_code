@@ -48,6 +48,10 @@ priv fn schema_with(answers: std.sync.Mutex<Vec<Said>>, asked: std.sync.Mutex<Ve
         assert r.ok && r.applied && r.content == GOOD && [a.ok for a in r.attempts] == [false, true]
         assert std.text.from_utf8_lossy(std.sys.Fs.read(file) ?? []) == GOOD
         assert std.text.from_utf8_lossy(std.sys.Fs.read("$file.bak") ?? []) == "Old = {\n  name: str\n}\n"
+        // The first old text stays when it is done again.
+        let twice = workbench.oschema.written(workbench.oschema.SchemaGenerateRequest { max_attempts: 1, ..ask.clone() })?
+        assert twice.applied && twice.backup_path == "$file.bak2"
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("$file.bak") ?? []) == "Old = {\n  name: str\n}\n" && std.text.from_utf8_lossy(std.sys.Fs.read("$file.bak2") ?? []) == GOOD
         // One that stays wrong is not written.
         let no = workbench.oschema.written(workbench.oschema.SchemaGenerateRequest { max_attempts: 1, ..ask })?
         assert !no.ok && !no.applied && std.text.from_utf8_lossy(std.sys.Fs.read(file) ?? []) == GOOD
@@ -69,7 +73,7 @@ test "the Forge is asked as it should be, and says why not" {
 }
 
 test "a schema of a model is tried again until it is right, and the old one is kept" {
-    let answers: std.sync.Mutex<Vec<Said>> = std.sync.Mutex.new([Said { status: 1, body: "Thing = {\n  name: Nothing\n}" }, Said { status: 1, body: "```oschema\n${GOOD}```" }, Said { status: 1, body: "Thing = {\n  name: Nothing\n}" }])
+    let answers: std.sync.Mutex<Vec<Said>> = std.sync.Mutex.new([Said { status: 1, body: "Thing = {\n  name: Nothing\n}" }, Said { status: 1, body: "```oschema\n${GOOD}```" }, Said { status: 1, body: GOOD.clone() }, Said { status: 1, body: "Thing = {\n  name: Nothing\n}" }])
     let asked: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new([])
     let went = try { provide { std.sys.MemFs, git_work.Look.Native } { schema_with(answers, asked)? } }
     let _ = std.sync.Mutex.into_inner(move asked)

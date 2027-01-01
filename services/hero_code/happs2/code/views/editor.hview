@@ -11,6 +11,8 @@ view editor "Editor"
 import "widgets/frame"
 import "widgets/editor"
 import "widgets/repos"
+import "widgets/code"
+import "widgets/bytes"
 
 use blood_code.file
 use blood_code.code
@@ -31,7 +33,12 @@ state tabs: [string] = [] route
 state open: string = "" route
 state hidden: bool = false route
 state line: int = -1 route
-state nav_off: bool = false keep
+state tree_off: bool = false keep
+# The file alone in the window; the bars come back as they were.
+state wide: bool = false
+# Code, side by side or page of a Markdown file, and what is shown of a file.
+state mode: string = "edit" keep
+state show: string = "text"
 state scm_off: bool = false keep
 
 # The tree: records read folder by folder, the open folders, the folder
@@ -118,10 +125,17 @@ let is_image = [".png", ".jpg", ".jpeg", ".gif", ".webp"].exists(x, file.lowerAs
 query stat = blood_code.file.file_stat(input={path=file, root=root})
     when has_root && file != ""
     remote
-# hcode reads a text of up to 8 MB. A call holds at most 2 MB, so a larger
-# one cannot be written back and is shown to read.
+# hcode reads a text of up to 8 MB. A call holds at most 2 MB: a larger text
+# is saved in pieces, through the drive of this root. A root of Foundry has
+# no drive, so there it can only be read.
+let drive = pad != "" ? "scratchpads" : repo != "" ? "repos" : ""
+let in_drive = (pad != "" ? pad : repo) + "/"
 let big = stat.?value.?size.orValue(0) > 8000000
-let only_read = stat.?value.?size.orValue(0) > 1800000
+let only_read = drive == "" && stat.?value.?size.orValue(0) > 1800000
+# The file to save on this computer, and the large text on its way to the disk.
+state fetching: string = ""
+state packed: string = ""
+state sending: [{path: string, text: string}] = []
 query content = blood_code.file.file_read(input={path=file, root=root})
     when has_root && file != "" && stat.?value.?exists.orValue(false) && !stat.?value.?is_dir.orValue(false) && !is_binary && !big
     remote
@@ -142,7 +156,12 @@ query found = blood_code.file.file_find(input={path="", root=root, patterns=["*"
 query delcount = blood_code.file.file_find(input={path=deleting, root=root, patterns=["*"], recursive=true, max_depth=30, ignore=[], skip_default_ignore=true})
     when deleting != ""
     remote
+let del_dir = kids.exists(k, k.id == deleting && k.folder)
+let del_known = delcount.?fresh.hasValue() && !delcount.loading && !delcount.?error.hasValue()
+let del_files = delcount.?fresh.?entries.orValue([]).filter(e, string(e.kind) == "file")
+let del_drafts = unsaved.filter(p, p == deleting || p.startsWith(deleting + "/"))
 let base = croot.?value.hasValue() && content.?fresh.hasValue() ? content.?fresh.?path.orValue("").replace("/" + file, "") : ""
+fn quoted(v: string) -> string = v.replace("%", "%25").replace("&", "%26").replace("=", "%3D").replace("+", "%2B").replace("#", "%23")
 fn rel_of(p: string, b: string) -> string = b != "" && p.startsWith(b + "/") ? p.substring(size(b) + 1) : p
 let found_rows = found.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").map(e, {path=e.path, name=e.name})
 let picked_is_dir = picked == "" || kids.exists(k, k.id == picked && k.folder)
@@ -156,24 +175,30 @@ query hits = blood_code.file.file_grep(input={path="", root=root, pattern=grep_f
 let hit_rows = hits.?value.?matches.orValue([]).filter(h, grep_for == needle)
 
 # Read one folder of the root and put its entries in the tree.
-action read_dir(d: string) = call blood_code.file.dir_list(input={path=d, root=root, show_hidden=hidden})
+# The entries of another root, or of another wish for hidden files, come too late.
+let tree_of = pad + "|" + repo + "|" + far + "|" + string(hidden)
+action read_dir(d: string, of: string) = call blood_code.file.dir_list(input={path=d, root=root, show_hidden=hidden})
     remote
-    on ok
-        set kids = kids.filter(k, k.parent != d) + result.entries.map(e, {id=(d == "" ? e.name : d + "/" + e.name), label=e.name, parent=d, folder=(string(e.kind) == "dir")})
-        set loaded = loaded + [d]
-        set reading = ""
+    on ok: if of == tree_of: got_dir(d=d, list=result.entries.map(e, {name=e.name, folder=(string(e.kind) == "dir")}))
     on err
-        set failed = {d: err.message}
-        set failed_dirs = failed_dirs + [d]
+        if of == tree_of
+            set failed = {d: err.message}
+            set failed_dirs = failed_dirs + [d]
+            set reading = ""
+action got_dir(d: string, list: [{name: string, folder: bool}]) = local
+    do
+        set kids = kids.filter(k, k.parent != d) + list.map(e, {id=(d == "" ? e.name : d + "/" + e.name), label=e.name, parent=d, folder=e.folder})
+        set loaded = loaded + [d]
         set reading = ""
 
 # An absolute path under the code root (the app's search) opened: its
 # repository, file and folders.
+let opened = open.startsWith("/") ? open.substring(math.least([size(open), size(coderoot) + 1])) : open
 action resolve_open() = local
     do
-        set repo = open.substring(size(coderoot) + 1).split("/").first().orValue("")
-        set file = open.substring(size(coderoot) + 1).split("/").slice(1, size(open.substring(size(coderoot) + 1).split("/"))).join("/")
-        set open_dirs = ancestors(parent_of(open.substring(size(coderoot) + 1).split("/").slice(1, size(open.substring(size(coderoot) + 1).split("/"))).join("/")))
+        set repo = opened.split("/").first().orValue("")
+        set file = opened.substring(math.least([size(opened), size(opened.split("/").first().orValue("")) + 1]))
+        set open_dirs = ancestors(parent_of(opened.substring(math.least([size(opened), size(opened.split("/").first().orValue("")) + 1]))))
         set open = ""
 
 action reset_tree() = local
@@ -277,6 +302,7 @@ action archive() = call blood_code.file.dir_archive(input={path=here, root=root,
     remote
     on ok
         toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+        set packed = result.scratchpad + "/" + result.filename
     on err: toast error ("file.dir_archive: " + err.message)
 
 # Save: the disk is read first. When it still has what was read, the text is
@@ -285,7 +311,7 @@ action archive() = call blood_code.file.dir_archive(input={path=here, root=root,
 action save(p: string, was: string, text: string) = call blood_code.file.file_read(input={path=p, root=root})
     remote
     on ok
-        if result.content == was: write(p=p, text=text)
+        if result.content == was: put(p=p, text=text)
         if result.content != was
             set clash = p
             set clash_why = ""
@@ -297,28 +323,67 @@ action save(p: string, was: string, text: string) = call blood_code.file.file_re
         set theirs = ""
         set mine = text
 
+action put(p: string, text: string) = local
+    do
+        if drive == "" || size(text) < 400000: write(p=p, text=text)
+        if drive != "" && size(text) >= 400000: set sending = [{path=p, text=text}]
+
 action write(p: string, text: string) = call blood_code.file.file_write(input={path=p, content=text, root=root})
     remote
-    on ok
+    on ok: written(p=p, text=text)
+    on err: not_written(why="file.file_write: " + err.message)
+
+# What was typed while it was written is not saved yet.
+action written(p: string, text: string) = local
+    do
+        set sending = []
         toast ok ("Saved " + p)
         set clash = ""
-        # What was typed while it was written is not saved yet.
         set drafts = drafts.map(d, d.path == p ? {path=p, was=text, text=d.text} : d)
         if close_after == p && !(p in unsaved): close_tab(p=p)
         set close_after = ""
         reload content
         reload stat
         reload git
-    on err
+action not_written(why: string) = local
+    do
+        set sending = []
         set clash = ""
         set close_after = ""
-        toast error ("Nothing was saved. file.file_write: " + err.message)
+        toast error ("Nothing was saved. " + why)
 
-let writing = save.running || write.running
+let writing = save.running || write.running || size(sending) > 0
+
+# A link in a Markdown page opens the file or the folder it leads to.
+action open_link(to: string) = call blood_code.file.file_stat(input={path=to, root=root})
+    remote
+    on ok
+        if result.exists && !result.is_dir: pick_file(to=to)
+        if result.exists && result.is_dir
+            set dir = to
+            set open_dirs = to in open_dirs ? open_dirs : open_dirs + [to]
+        if !result.exists: toast error ("There is no file " + to)
+    on err: toast error ("file.file_stat: " + err.message)
 
 action save_path(p: string) = local
     do
         if drafts.exists(d, d.path == p && d.was != d.text) && !writing: save(p=p, was=drafts.filter(d, d.path == p)[0].was, text=drafts.filter(d, d.path == p)[0].text)
+
+command full_screen "The file alone in the window" keys="Mod+Shift+F"
+    set wide = !wide && file != ""
+command hide_tree "Show or hide the files" keys="Mod+Shift+B"
+    set tree_off = !tree_off
+command edit_file "Edit the open file" keys="Mod+E"
+    set show = "text"
+    set mode = "edit"
+command next_mode "Markdown: code, side by side, page" keys="Mod+Shift+V"
+    set show = "text"
+    set mode = mode == "edit" ? "split" : mode == "split" ? "preview" : "edit"
+command own_window "The open file in a window of its own" keys="Mod+Shift+O"
+    own_window_of(p=file)
+action own_window_of(p: string) = local
+    do
+        if p != "": launch ("hero.code/editor?" + (far != "" ? "far=" + quoted(far) : pad != "" ? "pad=" + quoted(pad) : "repo=" + quoted(repo)) + "&file=" + quoted(p) + "&new_window=1")
 
 command save_file "Save the file" keys="Mod+S"
     save_path(p=file)
@@ -349,7 +414,10 @@ query gen_src = blood_code.file.file_stat(input={path=gen_dir, root=root})
     remote
 fn sq(p: string) -> string = "'" + p.replace("'", "'\\''") + "'"
 fn gen_script(src: string, dst: string, fmt: string) -> string = "set -e\nexport PATH=\"$HOME/hero/bin:$PATH\"\nhdocs build " + sq(src) + " -o " + sq(dst) + " -f " + fmt
-action gen_run(dst: string) = call blood_code.job.submit(input={engine="bash", inline_source=gen_script(gen_src.?value.?path.orValue(""), dst, gen_fmt), working_dir=gen_src.?value.?path.orValue(""), timeout_ms=300000, notify=true})
+let gen_path = gen_src.?fresh.?path.orValue("")
+# The scratchpads lie beside each other, so the one of the output tells where the source is.
+fn gen_from(dst: string) -> string = gen_path.startsWith("/") ? gen_path : (pad != "" ? dst.substring(0, dst.lastIndexOf("/") + 1) + pad : repo_path) + (gen_dir == "" ? "" : "/" + gen_dir)
+action gen_run(dst: string, from: string) = call blood_code.job.submit(input={engine="bash", inline_source=gen_script(from, dst, gen_fmt), working_dir=from, timeout_ms=300000, notify=true})
     remote
     on ok
         set gen_job = result
@@ -359,7 +427,7 @@ action gen_out = call blood_code.scratchpad.resolve(input={display_name=gen_name
     remote
     on ok
         set gen_pad = result.canonical_name
-        gen_run(dst=result.path)
+        gen_run(dst=result.path, from=gen_from(result.path))
     on err: toast error ("No scratchpad for the output (scratchpad.resolve): " + err.message)
 
 action web() = call blood_code.repo.web_url(input={repo=repo, path=picked})
@@ -395,7 +463,7 @@ action pick_file(to: string) = local
         set file = to
         set line = -1
 
-CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
+CodeFrame "editor" fill=true alone=wide
     # The work that waits, one piece at a time: the folders the address
     # opens, an address from the search, the next folder to read.
     for x in [target].filter(t, !seeded && t != "") key x max 1
@@ -403,21 +471,17 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
             on settle
                 set open_dirs = ancestors(target)
                 set seeded = true
-    for o in [open].filter(x, x != "" && coderoot != "" && x.startsWith(coderoot + "/")) key o max 1
+    for o in [open].filter(x, x != "" && coderoot != "" && (x.startsWith(coderoot + "/") || !x.startsWith("/"))) key o max 1
         Debounce o
             on settle: resolve_open()
-    for d in [next_dir].filter(x, x != "~" && has_root) key d max 1
+    for d in [next_dir].filter(x, x != "~" && has_root) key tree_of + d max 1
         Debounce d
             on settle
-                if !read_dir.running: set reading = d
-                if !read_dir.running: read_dir(d=d)
+                set reading = d
+                read_dir(d=d, of=tree_of)
     # Compact single-line editor toolbar: navigation toggle, root switcher,
     # current path, and repository actions (Changes, Terminal, Forge, SCM).
     El style="display:flex;align-items:center;gap:8px;min-height:36px;padding-bottom:6px;border-bottom:1px solid var(--line)"
-        if nav_off
-            El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation" style="flex:none"
-                on click: set nav_off = false
-                Icon "sidebar"
         El style="display:flex;flex-direction:column;width:240px;flex:none"
             Popup menu=true fit=true width=300 scroll=320
                 # Raised over the list scrolled under it, so it keeps its taps (#29).
@@ -444,6 +508,12 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
         El style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--mut)"
             if has_root && (file != "" || dir != "")
                 Text (file != "" ? file : dir) tone=mut size=13 mono=true
+        if has_root
+            IconButton "files" label=(tree_off ? "Show the files" : "Hide the files")
+                on click: set tree_off = !tree_off
+            if file != ""
+                IconButton "expand" label=(wide ? "Leave full screen" : "Full screen")
+                    on click: set wide = !wide
         if repo != ""
             Row gap=1 align=center
                 Button "Changes" size=sm
@@ -461,130 +531,131 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
         EmptyState "Open a repository or a scratchpad from the picker above; the tree and the file show here." icon="doc"
     else
         Split
-            Panel "" width=270
-                Column gap=2
-                    Row gap=1 align=center
-                        El "FILES" tag="b" style="font-size:11px;letter-spacing:0.05em;color:var(--mut);flex:1;min-width:0"
-                        Button "+ File" size=sm
-                            on click
-                                set name = ""
-                                set dialog = "file"
-                        Button "+ Folder" size=sm
-                            on click
-                                set name = ""
-                                set dialog = "folder"
-                        MenuButton label="⋯" size=sm
-                            slot menu
-                                MenuItem "Doc generator…"
-                                    on click
-                                        set gen_name = "docs_" + (here == "" ? root_label.split(" ").last().orValue("root") : here.split("/").last().orValue(here))
-                                        set gen_dir = here
-                                MenuItem "Pack the folder (.tgz)"
-                                    on click: archive()
+            if !tree_off && !wide
+                Panel "" width=270
+                    Column gap=2
+                        Row gap=1 align=center
+                            El "FILES" tag="b" style="font-size:11px;letter-spacing:0.05em;color:var(--mut);flex:1;min-width:0"
+                            Button "+ File" size=sm
+                                on click
+                                    set name = ""
+                                    set dialog = "file"
+                            Button "+ Folder" size=sm
+                                on click
+                                    set name = ""
+                                    set dialog = "folder"
+                            MenuButton label="⋯" size=sm
+                                slot menu
+                                    MenuItem "Doc generator…"
+                                        on click
+                                            set gen_name = "docs_" + (here == "" ? root_label.split(" ").last().orValue("root") : here.split("/").last().orValue(here))
+                                            set gen_dir = here
+                                    MenuItem "Download the folder (.tgz)"
+                                        on click: archive()
+                                    MenuSeparator
+                                    MenuItem "Rename" disabled=(picked == "")
+                                        on click
+                                            set name = picked.split("/").last().orValue("")
+                                            set dialog = "rename"
+                                    MenuItem "Move to a folder" disabled=(picked == "")
+                                        on click
+                                            set name = ""
+                                            set dialog = "move"
+                                    MenuItem "Copy…" disabled=(picked == "")
+                                        on click
+                                            set name = picked
+                                            set dialog = "copy"
+                                    MenuItem "Copy path" disabled=(picked == "")
+                                        on click: copy (repo == "" ? picked : repo + "/" + picked)
+                                    MenuSeparator
+                                    MenuItem (hidden ? "Hide hidden files" : "Show hidden files")
+                                        on click
+                                            set hidden = !hidden
+                                            reset_tree()
+                                    MenuSeparator
+                                    MenuItem "Delete…" tone=danger disabled=(picked == "")
+                                        on click: set deleting = picked
+                        TextInput value<=>q keep=true placeholder="Filter files (?text to grep)"
+                            on enter
+                                if grep && size(needle) >= 2: set grep_for = needle
+                                if grep && size(needle) >= 2: reload hits
+                                if !grep && found_rows.size() > 0: pick_file(to=rel_of(found_rows.first().orValue({path="", name=""}).path, base == "" ? coderoot + "/" + repo : base))
+                                if !grep && found_rows.size() > 0: set q = ""
+                        if size(needle) >= 2
+                            if grep
+                                LoadError of=hits title="The search failed" method="blood_code.file.file_grep"
+                                Text (hits.loading ? "Searching…" : hits.?value.hasValue() && grep_for == needle ? string(hit_rows.size()) + (hit_rows.size() == 1 ? " hit" : " hits") : "Press Enter to search the text") tone=mut size=12
+                                for h in hit_rows key h.path + ":" + string(h.line_number) max 50
+                                    Link (h.?rel_path.orValue(h.path) + ":" + string(h.line_number) + "  " + h.line.trim())
+                                        on click
+                                            pick_file(to=h.?rel_path.orValue(h.path))
+                                            set line = h.line_number
+                                            set q = ""
+                            else
+                                LoadError of=found method="blood_code.file.file_find"
+                                Text (found.loading ? "Finding…" : string(found_rows.size()) + (found_rows.size() == 1 ? " file" : " files")) tone=mut size=12
+                                for f in found_rows key f.path max 50
+                                    Link rel_of(f.path, base == "" ? coderoot + "/" + repo : base)
+                                        on click
+                                            pick_file(to=rel_of(f.path, base == "" ? coderoot + "/" + repo : base))
+                                            set q = ""
+                        if !("" in loaded) && reading == "" && failed.size() == 0
+                            Skeleton rows=8
+                        if "" in failed
+                            LoadError text=failed[?""].orValue("") method="blood_code.file.dir_list" retry=true
+                                on retry
+                                    set failed = {}
+                                    set failed_dirs = []
+                        elif "" in loaded && kids.filter(k, k.parent == "").size() == 0
+                            EmptyState ("Nothing in " + root_label)
+                        Tree items lazy=true expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed selected=(file != "" ? file : dir)
+                            on select
+                                set picked = key
+                                if kids.exists(k, k.id == key && !k.folder): pick_file(to=key)
+                                if kids.exists(k, k.id == key && k.folder): set dir = key
+                            menu n
+                                if !n.folder
+                                    MenuItem "Open" icon="doc"
+                                        on click
+                                            set picked = n.id
+                                            pick_file(to=n.id)
+                                else
+                                    MenuItem "New file…" icon="plus"
+                                        on click
+                                            set picked = n.id
+                                            set dir = n.id
+                                            set name = ""
+                                            set dialog = "file"
+                                    MenuItem "New folder…" icon="files"
+                                        on click
+                                            set picked = n.id
+                                            set dir = n.id
+                                            set name = ""
+                                            set dialog = "folder"
                                 MenuSeparator
-                                MenuItem "Rename" disabled=(picked == "")
+                                MenuItem "Rename" icon="edit"
                                     on click
-                                        set name = picked.split("/").last().orValue("")
+                                        set picked = n.id
+                                        set name = n.id.split("/").last().orValue("")
                                         set dialog = "rename"
-                                MenuItem "Move to a folder" disabled=(picked == "")
+                                MenuItem "Move to a folder" icon="arrow-right"
                                     on click
+                                        set picked = n.id
                                         set name = ""
                                         set dialog = "move"
-                                MenuItem "Copy…" disabled=(picked == "")
+                                if !n.folder
+                                    MenuItem "Open in new window" icon="expand"
+                                        on click: own_window_of(p=n.id)
+                                MenuItem "Copy…" icon="copy"
                                     on click
-                                        set name = picked
+                                        set picked = n.id
+                                        set name = n.id
                                         set dialog = "copy"
-                                MenuItem "Copy path" disabled=(picked == "")
-                                    on click: copy (repo == "" ? picked : repo + "/" + picked)
+                                MenuItem "Copy path" icon="copy"
+                                    on click: copy (repo == "" ? n.id : repo + "/" + n.id)
                                 MenuSeparator
-                                MenuItem (hidden ? "Hide hidden files" : "Show hidden files")
-                                    on click
-                                        set hidden = !hidden
-                                        reset_tree()
-                                MenuSeparator
-                                MenuItem "Delete…" tone=danger disabled=(picked == "")
-                                    on click: set deleting = picked
-                    TextInput value<=>q keep=true placeholder="Filter files (?text to grep)"
-                        on enter
-                            if grep && size(needle) >= 2: set grep_for = needle
-                            if grep && size(needle) >= 2: reload hits
-                            if !grep && found_rows.size() > 0: pick_file(to=rel_of(found_rows.first().orValue({path="", name=""}).path, base == "" ? coderoot + "/" + repo : base))
-                            if !grep && found_rows.size() > 0: set q = ""
-                    if size(needle) >= 2
-                        if grep
-                            LoadError of=hits title="The search failed" method="blood_code.file.file_grep"
-                            Text (hits.loading ? "Searching…" : hits.?value.hasValue() && grep_for == needle ? string(hit_rows.size()) + (hit_rows.size() == 1 ? " hit" : " hits") : "Press Enter to search the text") tone=mut size=12
-                            for h in hit_rows key h.path + ":" + string(h.line_number) max 50
-                                Link (h.?rel_path.orValue(h.path) + ":" + string(h.line_number) + "  " + h.line.trim())
-                                    on click
-                                        pick_file(to=h.?rel_path.orValue(h.path))
-                                        set line = h.line_number
-                                        set q = ""
-                        else
-                            LoadError of=found method="blood_code.file.file_find"
-                            Text (found.loading ? "Finding…" : string(found_rows.size()) + (found_rows.size() == 1 ? " file" : " files")) tone=mut size=12
-                            for f in found_rows key f.path max 50
-                                Link rel_of(f.path, base == "" ? coderoot + "/" + repo : base)
-                                    on click
-                                        pick_file(to=rel_of(f.path, base == "" ? coderoot + "/" + repo : base))
-                                        set q = ""
-                    if !("" in loaded) && reading == "" && failed.size() == 0
-                        Skeleton rows=8
-                    if "" in failed
-                        LoadError text=failed[?""].orValue("") method="blood_code.file.dir_list" retry=true
-                            on retry
-                                set failed = {}
-                                set failed_dirs = []
-                    elif "" in loaded && kids.filter(k, k.parent == "").size() == 0
-                        EmptyState ("Nothing in " + root_label)
-                    Tree items lazy=true expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed selected=(file != "" ? file : dir)
-                        on select
-                            set picked = key
-                            if kids.exists(k, k.id == key && !k.folder): pick_file(to=key)
-                            if kids.exists(k, k.id == key && k.folder): set dir = key
-                        menu n
-                            if !n.folder
-                                MenuItem "Open" icon="doc"
-                                    on click
-                                        set picked = n.id
-                                        pick_file(to=n.id)
-                            else
-                                MenuItem "New file…" icon="plus"
-                                    on click
-                                        set picked = n.id
-                                        set dir = n.id
-                                        set name = ""
-                                        set dialog = "file"
-                                MenuItem "New folder…" icon="files"
-                                    on click
-                                        set picked = n.id
-                                        set dir = n.id
-                                        set name = ""
-                                        set dialog = "folder"
-                            MenuSeparator
-                            MenuItem "Rename" icon="edit"
-                                on click
-                                    set picked = n.id
-                                    set name = n.id.split("/").last().orValue("")
-                                    set dialog = "rename"
-                            MenuItem "Move to a folder" icon="arrow-right"
-                                on click
-                                    set picked = n.id
-                                    set name = ""
-                                    set dialog = "move"
-                            if !n.folder && repo != "" && pad == "" && far == ""
-                                MenuItem "Open in new window" icon="expand"
-                                    on click: launch ("hero.code/editor?repo=" + repo + "&file=" + n.id + "&new_window=1")
-                            MenuItem "Copy…" icon="copy"
-                                on click
-                                    set picked = n.id
-                                    set name = n.id
-                                    set dialog = "copy"
-                            MenuItem "Copy path" icon="copy"
-                                on click: copy (repo == "" ? n.id : repo + "/" + n.id)
-                            MenuSeparator
-                            MenuItem "Delete…" icon="trash" tone=danger
-                                on click: set deleting = n.id
+                                MenuItem "Delete…" icon="trash" tone=danger
+                                    on click: set deleting = n.id
             Panel "" fill=true
                 if size(all_tabs) > 0
                     Row gap=1 align=center wrap=true
@@ -609,6 +680,9 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
                 elif is_binary || big
                     Column gap=2
                         Alert ("This file is " + (is_image ? "a picture" : is_binary ? "binary" : "too large to edit") + " (" + string(stat.?value.?size.orValue(0)) + " bytes): it is not loaded into the editor.") tone=info
+                        if drive != ""
+                            Button "Save a copy" disabled=(fetching != "")
+                                on click: set fetching = in_drive + file
                         if abs != ""
                             CopyButton abs label="Copy the path" what=("the path of " + file) size=sm
                 elif !read && !dirty && !content.?error.hasValue()
@@ -616,15 +690,19 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
                 elif content.?error.hasValue() && !dirty
                     LoadError of=content method="blood_code.file.file_read" retry=true
                         on retry: reload content
+                    if drive != ""
+                        Button "Save a copy" disabled=(fetching != "")
+                            on click: set fetching = in_drive + file
                 else
                     for v in [file + "#" + string(version)] key v max 1
                         if only_read
                             Alert ("Too large to change here: " + bytes(stat.?value.?size.orValue(0)) + ". Up to 1.8 MB can be saved.") tone=info
-                        SourceEditor file original=original text=shown root=root abs=abs repo=repo_path goto<=>line busy=writing readonly=only_read
+                        SourceEditor file mode<=>mode show<=>show original=original text=shown root=root abs=abs repo=repo_path goto<=>line busy=writing readonly=only_read
                             on edited: set drafts = drafts.filter(d, d.path != file) + [{path=file, was=original, text=text}]
                             on save: save_path(p=file)
                             on revert: drop_draft(p=file)
-            if repo != "" && !scm_off
+                            on link: if link_path(folder_of(file), href) != "": open_link(to=link_path(folder_of(file), href))
+            if repo != "" && !scm_off && !wide
                 Panel "Source control" width=280
                     SourceControl repo path=repo_path closable=true
                         on open: pick_file(to=file)
@@ -634,6 +712,12 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
                             reload stat
                             reload content
                         on close: set scm_off = true
+        SaveFile drive want<=>fetching
+        SaveFile "scratchpads" want<=>packed
+        for x in sending key x.path max 1
+            SendFile drive path=(in_drive + x.path) data=base64.of(x.text)
+                on done: written(p=x.path, text=x.text)
+                on failed: not_written(why=why)
         if gen_job != ""
             JobFollow gen_job what=("Doc generator → scratchpad " + gen_pad)
                 on close: set gen_job = ""
@@ -679,8 +763,14 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
                     if dialog == "rename": rename_entry(src=picked, dst=(parent_of(picked) == "" ? name.trim() : parent_of(picked) + "/" + name.trim()))
                     if dialog == "move": move_entry(src=picked, dst=(into == "" ? "" : into + "/") + picked.split("/").last().orValue(""))
                     if dialog == "copy": copy_entry(src=picked, dst=into)
-    Confirm open=(deleting != "") title=("Delete " + deleting + "?") effect=(kids.exists(k, k.id == deleting && k.folder) ? "The folder and the " + string(delcount.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").size()) + (delcount.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").size() == 1 ? " file" : " files") + " it holds are removed from " + root_label + ". This cannot be undone." : "The file is removed from " + root_label + ". This cannot be undone.") object=[["Path", deleting], ["Root", root_label]] verb="Delete"
-        on confirm: delete_entry()
+    Modal ("Delete " + deleting + "?") open=(deleting != "" && del_dir && !del_known)
+        on close: set deleting = ""
+        LoadError of=delcount method="blood_code.file.file_find" title="It is not known what this folder holds, so it is not deleted" retry=true
+            on retry: reload delcount
+        if delcount.loading
+            Text "Counting what it holds…" tone=mut
+    Confirm open=(deleting != "" && (!del_dir || del_known)) title=("Delete " + deleting + "?") effect=((del_dir ? "The folder and the " + string(size(del_files)) + (delcount.?fresh.?truncated.orValue(false) ? " or more" : "") + (size(del_files) == 1 ? " file" : " files") + " it holds are removed from " : "The file is removed from ") + root_label + ". This cannot be undone." + (size(del_drafts) > 0 ? " What you typed and did not save in it is lost too." : "")) object=([["Path", deleting], ["Root", root_label]] + (size(del_drafts) > 0 ? [["Not saved", del_drafts.join(", ")]] : [])) verb="Delete"
+        on confirm: if !del_dir || del_known: delete_entry()
         on cancel: set deleting = ""
     Modal ("Close " + closing + " without saving?") open=(closing != "")
         on close: set closing = ""
@@ -717,4 +807,4 @@ CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
                         set clash = ""
                         set close_after = ""
             Button (clash_why == "" ? "Write mine over it" : "Write mine anyway") tone=danger disabled=writing
-                on click: write(p=clash, text=mine)
+                on click: put(p=clash, text=mine)

@@ -1,0 +1,89 @@
+# The bytes of a file, from and to a drive of hcode, in pieces. They travel
+# as base64 and are never made a text: a file comes out as it went in.
+
+use blood_code.vfs
+
+# Saves the file `want` of a drive on this computer. "" is nothing to do.
+component SaveFile(vfs: string, most: int = 33000000)
+    bind want: string = ""
+    state data: string = ""
+    state at: int = 0
+    state total: int = 0
+    state etag: string = ""
+    state begun: string = ""
+    action stop(why: string) = local
+        do
+            if why != "": toast error (want.split("/").last().orValue("") + " is not saved: " + why)
+            set data = ""
+            set begun = ""
+            set want = ""
+    action begin(p: string) = call blood_code.vfs.entry_get(req={vfs=vfs, path=p})
+        remote
+        on ok
+            set data = ""
+            set at = 0
+            set total = result.size
+            set etag = result.?etag.orValue("")
+            if result.size > most: stop(why="it is larger than " + bytes(most) + ". Copy its path and take it from the disk")
+            if result.size == 0
+                save {name=p.split("/").last().orValue("file"), data=[]}
+                stop(why="")
+            if result.size > 0 && result.size <= most: more()
+        on err: stop(why=err.message)
+    # 999,999 is a multiple of three: the base64 of one piece fits on the next.
+    action more = call blood_code.vfs.file_read(req={vfs=vfs, path=want, etag=etag, offset=at, size=math.least([999999, total - at])})
+        remote
+        on ok
+            set data = data + base64.of(result)
+            set at = at + 999999
+            if at < total: more()
+            if at >= total
+                save {name=want.split("/").last().orValue("file"), data=data}
+                stop(why="")
+        on err: stop(why=err.message)
+    for p in [want].filter(x, x != "") key p max 1
+        Debounce p
+            # A file is begun once, whatever draws this again.
+            on settle
+                if begun != p
+                    set begun = p
+                    begin(p=p)
+    if want != "" && total > 2000000
+        Text ("Reading " + want.split("/").last().orValue("") + ": " + string(math.least([100, at * 100 / total])) + " %") tone=mut size=12
+
+# Writes `data` (base64) as the file `path` of a drive. The file changes only
+# when all of it is there. `fresh`: never over a file that is there.
+component SendFile(vfs: string, path: string, data: string, fresh: bool = false)
+    event done()
+    event failed(why: string)
+    state at: int = 0
+    state id: string = ""
+    state begun: bool = false
+    let total = size(data) / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0)
+    action begin = call blood_code.vfs.upload_open(req={vfs=vfs, path=path, check={absent=fresh}})
+        remote
+        on ok
+            set id = result.id
+            set at = 0
+            if total == 0: finish()
+            if total > 0: piece()
+        on err: emit failed(why=err.message)
+    # A call holds 2 MB, and a byte is up to four signs in it.
+    action piece = call blood_code.vfs.upload_write(req={upload=id, offset=at, data=base64.bytes(data.substring(at / 3 * 4, math.least([at / 3 * 4 + 600000, size(data)])))})
+        remote
+        on ok
+            set at = at + 450000
+            if at < total: piece()
+            if at >= total: finish()
+        on err: emit failed(why=err.message)
+    action finish = call blood_code.vfs.upload_commit(req={upload=id, size=total})
+        remote
+        on ok: emit done()
+        on err: emit failed(why=err.message)
+    # A file is begun once, whatever draws this again.
+    Debounce path
+        on settle
+            if !begun: begin()
+            set begun = true
+    if total > 1000000
+        Text ("Writing " + path.split("/").last().orValue("") + ": " + string(math.least([100, at * 100 / total])) + " %") tone=mut size=12

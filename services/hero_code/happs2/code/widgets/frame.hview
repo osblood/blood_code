@@ -37,8 +37,11 @@ component CodeNav(label: string, on: bool = false, count: int = -1, badge: strin
 # has a `guard` (CODE-IDE-R10). With `fill` the screen has the whole
 # height below the shell and does not scroll: its last part takes what is
 # left (the Editor's panels).
-component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], count: int = -1, fill: bool = false, external_side_toggle: bool = false)
-    bind side_off: bool = false
+component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], count: int = -1, fill: bool = false, alone: bool = false)
+    # The pages at the left as a slim bar: the same on every screen, and kept.
+    state slim: bool = false keep
+    command slim_bar "Show or hide the pages at the left" keys="Mod+B"
+        set slim = !slim
     action nav(to: string) = local
         do
             browse to
@@ -111,12 +114,15 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
                 if group == "skill": reload found_skills
                 if group == "job": reload found_jobs
         AppWindow "Hero Code" layout="wide"
-            if !side_off
+            if slim && !alone
+                El style="width:44px;flex:none;padding:12px 6px"
+                    IconButton "sidebar" label="Show navigation"
+                        on click: set slim = false
+            if !slim && !alone
                 Side
                     El style="display:flex;justify-content:flex-end;margin:0 0 4px"
-                        El tag="button" class="ib" label="Minimize navigation" title="Minimize navigation"
-                            on click: set side_off = true
-                            Icon "sidebar"
+                        IconButton "sidebar" label="Minimize navigation"
+                            on click: set slim = true
                     CodeNav "Overview" on=(active == "main")
                         on click: nav(to="main")
                     Section "Repositories"
@@ -177,11 +183,6 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
             if fill
                 Pane padding=3
                     Column gap=3 grow=1
-                        if side_off && !external_side_toggle
-                            Row gap=2 align=center
-                                El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation"
-                                    on click: set side_off = false
-                                    Icon "sidebar"
                         if down
                             LoadError error=alive.?error.orValue({message="", code=0}) method="blood_code.system.stats" node=node title="hero_code does not answer" hint=("hero_code on " + node + " cannot be reached. What is on screen is the last data it sent; it is tried again every 30 s. Start it with lab service core start, or pick another node.") retry=true of=alive
                                 on retry: reload alive
@@ -199,11 +200,6 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
             else
                 Pane padding=5
                     Column gap=4 scroll=true
-                        if side_off && !external_side_toggle
-                            Row gap=2 align=center
-                                El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation"
-                                    on click: set side_off = false
-                                    Icon "sidebar"
                         if down
                             LoadError error=alive.?error.orValue({message="", code=0}) method="blood_code.system.stats" node=node title="hero_code does not answer" hint=("hero_code on " + node + " cannot be reached. What is on screen is the last data it sent; it is tried again every 30 s. Start it with lab service core start, or pick another node.") retry=true of=alive
                                 on retry: reload alive

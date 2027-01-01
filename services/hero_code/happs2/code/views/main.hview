@@ -37,11 +37,15 @@ query clash = blood_code.collections.conflicts()
 
 # Memory, sampled each time the stats come in, the last hour (360 × 10 s).
 state mem: [number] = []
+state cpu: [number] = []
 every 10s
+    if stats.?value.hasValue(): set cpu = (cpu + [double(stats.?value.?cpu_percent.orValue(0.0))]).slice(math.greatest(0, size(cpu) + 1 - 360), size(cpu) + 1)
     if stats.?value.hasValue(): set mem = (mem + [double(stats.?value.?memory_rss_mb.orValue(0))]).slice(math.greatest(0, size(mem) + 1 - 360), size(mem) + 1)
 
 let node = ui.node == "" ? "local" : ui.node
 let repo_rows = repos.?value.?repos.orValue([])
+# Work that is only here: not committed, or not pushed.
+let open_work = repo_rows.filter(r, !r.?hidden.orValue(false) && (r.?dirty.orValue(0) > 0 || r.?ahead.orValue(0) > 0))
 # What the build master says of the newest commit of each branch it watches.
 query heads = blood_code.builds.branch_list()
     remote
@@ -93,6 +97,22 @@ CodeFrame "main"
                         Text "Nothing needs you." tone=mut
                 if size(needs) > 12
                     Text ("and " + string(size(needs) - 12) + " more") tone=faint size=12
+            Card "Your open work"
+                for r in open_work.slice(0, math.least([12, size(open_work)])) key r.path max 12
+                    Row gap=2 align=center
+                        Link r.name
+                            on click: go changes(repo=r.name)
+                        Text r.?branch.orValue("") mono=true tone=faint size=12
+                        Spacer
+                        Text ((r.?dirty.orValue(0) > 0 ? string(r.?dirty.orValue(0)) + " not committed" : "") + (r.?dirty.orValue(0) > 0 && r.?ahead.orValue(0) > 0 ? " · " : "") + (r.?ahead.orValue(0) > 0 ? string(r.?ahead.orValue(0)) + " not pushed" : "")) tone=mut size=12
+                empty
+                    if repos.loading
+                        Skeleton rows=3
+                    else
+                        Text "Everything is committed and pushed." tone=mut
+                if size(open_work) > 12
+                    Link ("and " + string(size(open_work) - 12) + " more")
+                        on click: browse "repos?changed=true"
             Card "Service"
                 KeyValue [["Memory", string(stats.?value.?memory_rss_mb.orValue(0)) + " MB"], ["CPU", string(math.round(stats.?value.?cpu_percent.orValue(0.0) * 10.0) / 10.0) + " %"], ["Auto-update", auto.?value.?settings.?enabled.orValue(false) ? "every " + string(interval) + " min" : "off"], ["Engines", engines.filter(e, e.?available.orValue(false)).map(e, e.?name.orValue("")).join(", ")], ["Code root", info.?value.?coderoot.orValue("")]]
                 Row gap=2 align=center
@@ -105,3 +125,5 @@ CodeFrame "main"
                     Column gap=1
                         Sparkline mem
                         Text "memory, since this page opened (up to an hour)" tone=faint size=12
+                        Sparkline cpu
+                        Text "CPU, over the same time" tone=faint size=12

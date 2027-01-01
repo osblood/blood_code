@@ -55,7 +55,10 @@ pub fn written(input: SchemaGenerateRequest) -> SchemaGenerateResult needs { wor
     // Another program may have written it while the model was thinking.
     if text_of(full) != now { fail workbench.wrong("the file was changed meanwhile: nothing was written") }
     if now != "" {
+        // Each old text stays: a second time has a backup of its own.
         out.backup_path = "$full.bak"
+        let n: u64 = 2
+        while std.sys.Fs.exists(out.backup_path) ?? true { if n > 999 { fail workbench.wrong("there are too many backups of $full: nothing was written") }; out.backup_path = "$full.bak$n"; n += 1 }
         std.sys.write_text(out.backup_path, now) catch { _ => fail workbench.broken("${out.backup_path} cannot be written: the schema is as it was") }
     }
     std.sys.write_text(full, out.content) catch { _ => fail workbench.broken("$full cannot be written") }

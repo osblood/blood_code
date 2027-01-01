@@ -20,6 +20,13 @@ state last_ok: int = 0
 query stats = blood_code.system.stats()
     remote
     refresh every 10s
+# Each time the stats come in, up to an hour back.
+state mem: [number] = []
+state cpu: [number] = []
+every 10s
+    if stats.?value.hasValue()
+        set mem = (mem + [double(stats.?value.?memory_rss_mb.orValue(0))]).slice(math.greatest(0, size(mem) + 1 - 360), size(mem) + 1)
+        set cpu = (cpu + [double(stats.?value.?cpu_percent.orValue(0.0))]).slice(math.greatest(0, size(cpu) + 1 - 360), size(cpu) + 1)
 query info = blood_code.system.engine_info()
     remote
 query me = blood_code.system.whoami()
@@ -27,7 +34,11 @@ query me = blood_code.system.whoami()
 query auto = blood_code.system.autoupdate_get()
     remote
     refresh every 10s
-    when tab == "roots"
+    when tab == "auto"
+# The clones with edits that are not committed: what a run may throw away.
+query clones = blood_code.code.list(input={force=true})
+    remote
+    when tab == "auto"
 
 # The forge account (`repo.user`, a read).
 query who = blood_code.repo.user()
@@ -46,12 +57,15 @@ action save(enabled: bool, interval: int, ignore: bool) = call blood_code.system
 
 action run_now = call blood_code.system.autoupdate_run()
     remote
-    confirm {title="Pull every tracked clone now?", effect="An auto-update run starts at once: each of the tracked clones is pulled from the forge (local changes are " + (auto.?value.?settings.?ignore_local_changes.orValue(false) ? "thrown away" : "skipped") + "). Pulls cannot be undone.", object=[["Clones tracked", string(auto.?value.?repos_tracked.orValue(0))]], verb="Run now", tone="primary"}
+    confirm {title=(throws ? "Pull every clone now, and throw edits away?" : "Pull every clone now?"), effect=(throws ? "A clone that is behind the forge is pulled with force: its edits that are not committed are lost for good. A clone with commits of its own is left alone." : "Each clone that is behind the forge is pulled. One with edits that are not committed, or with commits of its own, is left alone."), object=[["Clones", string(auto.?value.?repos_tracked.orValue(0))], [(throws ? "Edits that can be lost" : "Left alone, if behind"), edited_names == "" ? "none" : edited_names]], verb=(throws ? "Pull and throw edits away" : "Pull them"), tone=(throws ? "danger" : "primary")}
     on ok
         toast ok ("Auto-update running: " + string(result.active_jobs) + " jobs") action "Open the jobs": go jobs(status="running")
         reload auto
     on err: toast error ("system.autoupdate_run: " + err.message)
 
+let edited = clones.?value.?repos.orValue([]).filter(r, r.?dirty.orValue(0) > 0)
+let edited_names = edited.slice(0, math.least([12, size(edited)])).map(r, r.name + " (" + string(r.?dirty.orValue(0)) + ")").join(", ") + (size(edited) > 12 ? " and " + string(size(edited) - 12) + " more" : "")
+let throws = auto.?value.?settings.?ignore_local_changes.orValue(false)
 let node = ui.node == "" ? "local" : ui.node
 # The Navigator's own "too many calls at once" (-33003) says nothing
 # of the service (UX 17 Dec re-test 2, as Proc).
@@ -70,7 +84,7 @@ let engines = info.?value.?engines.orValue([])
 let tabs = [{label="Health", id="health"}, {label="Auto-update", id="auto"}, {label="File roots", id="roots"}, {label="Engines", id="engines"}]
 
 CodeFrame "service"
-    PageHead "Service" sub=("hero_code on node " + node + (down ? " · not answering" + (last_ok > 0 ? " since " + string(timestamp(last_ok)).substring(11, 16) + " UTC" : "") : stats.?value.hasValue() ? " · answering · version " + stats.?value.?version.orValue("") : " · connecting…"))
+    PageHead "Service" sub=("hero_code on node " + node + (down ? " · not answering" + (last_ok > 0 ? " since " + string(timestamp(last_ok + time.offset(last_ok))).substring(11, 16) : "") : stats.?value.hasValue() ? " · answering · version " + stats.?value.?version.orValue("") : " · connecting…"))
         Button "Stop the server…" tone=danger disabled=(down || stop.running)
             on click: stop()
     OpsTabs tabs on=tab
@@ -85,6 +99,14 @@ CodeFrame "service"
                 Stat "CPU" value=(string(math.round(stats.?value.?cpu_percent.orValue(0.0) * 10.0) / 10.0) + " %")
                 Stat "Jobs" value=(stats.?value.?jobs.hasValue() ? string(stats.?value.?jobs.?total.orValue(0)) : "unknown") delta=(stats.?value.?jobs.hasValue() ? string(stats.?value.?jobs.?running.orValue(0)) + " running · " + string(stats.?value.?jobs.?succeeded.orValue(0)) + " succeeded · " + string(stats.?value.?jobs.?failed.orValue(0)) + " failed" : "hero_proc gave no counts")
             Grid columns=2 gap=4
+                Card "Since this page opened"
+                    if size(mem) > 1
+                        Text ("Memory: " + string(math.round(mem[size(mem) - 1])) + " MB") tone=mut size=12
+                        Sparkline mem
+                        Text ("CPU: " + string(math.round(cpu[size(cpu) - 1] * 10.0) / 10.0) + " %") tone=mut size=12
+                        Sparkline cpu
+                    else
+                        Text "A moment: a point comes every 10 seconds." tone=mut
                 Card "Where it runs"
                     KeyValue [["Version", stats.?value.?version.orValue(info.?value.?version.orValue(""))], ["Socket", info.?value.?socket_path.orValue("")], ["Code root", info.?value.?coderoot.orValue("")], ["Engines", engines.map(e, e.?name.orValue("") + (e.?available.orValue(false) ? "" : " (missing)") + (e.?version.orValue("") != "" ? " " + e.?version.orValue("") : "")).join(", ")], ["You are", me.?value.orValue("")], ["Forge account", who.?value.hasValue() ? who.?value.?login.orValue("") : who.?error.hasValue() ? "not known: " + who.?error.?message.orValue("") : "…"]]
     elif tab == "auto"
@@ -92,10 +114,10 @@ CodeFrame "service"
             on retry: reload auto
         if auto.loading && !auto.?value.hasValue()
             Skeleton rows=6
-        else
+        elif auto.?value.hasValue()
             Grid columns=2 gap=4
                 Card "Settings"
-                    AutoSettings enabled=enabled interval=auto.?value.?settings.?interval_mins.orValue(15) ignore=auto.?value.?settings.?ignore_local_changes.orValue(false) en=enabled every=string(auto.?value.?settings.?interval_mins.orValue(15)) ign=auto.?value.?settings.?ignore_local_changes.orValue(false) busy=save.running
+                    AutoSettings lost=(clones.?value.hasValue() ? edited_names : "not known yet") enabled=enabled interval=auto.?value.?settings.?interval_mins.orValue(15) ignore=auto.?value.?settings.?ignore_local_changes.orValue(false) en=enabled every=string(auto.?value.?settings.?interval_mins.orValue(15)) ign=auto.?value.?settings.?ignore_local_changes.orValue(false) busy=save.running
                         on save: save(enabled=enabled, interval=interval, ignore=ignore)
                 Card "Status"
                     Row gap=2 align=center
@@ -117,7 +139,7 @@ CodeFrame "service"
                         Text "Last result" tone=mut
                         Text (string(auto.?value.?last_repos.orValue(0)) + " repos updated, " + string(auto.?value.?last_books.orValue(0)) + " books reset")
                     Row gap=3 align=center wrap=true
-                        Button "Run now…" disabled=(run_now.running || active > 0)
+                        Button "Run now…" disabled=(run_now.running || active > 0 || !enabled || !clones.?value.hasValue())
                             on click: run_now()
                         Link "Schedule in hero_proc ↗"
                             on click: browse ("/" + node + "/hero_proc/ui/schedules")

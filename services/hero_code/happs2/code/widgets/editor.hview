@@ -3,8 +3,11 @@
 # compared with what was read and with the last commit; and the source
 # control rail of a repository. Paths are relative to the root they are in.
 
+import "widgets/repos"
+
 use blood_code.file
 use blood_code.git_flow
+use blood_code.code
 use blood_code.git
 use hero_system_sal.git
 
@@ -48,8 +51,9 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
     event save()
     event revert()
     event edited(text: string)
-    state show: string = "text"
-    state mode: string = "edit"
+    event link(href: string)
+    bind show: string = "text"
+    bind mode: string = "edit"
     state full: bool = false
     let dirty = text != original
     let lang = path.endsWith(".rs") ? "rust" : path.endsWith(".blood") ? "blood" : path.endsWith(".otoml") ? "otoml" : path.endsWith("Dockerfile") ? "dockerfile" : path.endsWith(".ini") || path.endsWith(".conf") || path.endsWith(".service") || path.endsWith(".gitignore") || path.endsWith(".env") ? "ini" : path.endsWith(".swift") ? "swift" : path.endsWith(".scss") ? "scss" : path.endsWith(".lua") ? "lua" : path.endsWith(".java") ? "java" : path.endsWith(".php") ? "php" : path.endsWith(".rb") ? "ruby" : path.endsWith(".diff") || path.endsWith(".patch") ? "diff" : path.endsWith(".py") || path.endsWith(".pyflow") ? "python" : path.endsWith(".md") || path.endsWith(".markdown") ? "markdown" : path.endsWith(".toml") || path.endsWith(".otoml") || path.endsWith(".tomlflow") || path.endsWith("Cargo.lock") || path.endsWith(".lock") ? "toml" : path.endsWith(".json") || path.endsWith(".jsonl") ? "json" : path.endsWith(".oschema") ? "oschema" : path.endsWith(".hview") ? "hview" : path.endsWith(".hflow") ? "hflow" : path.endsWith(".ts") || path.endsWith(".tsx") ? "typescript" : path.endsWith(".js") || path.endsWith(".jsx") || path.endsWith(".mjs") || path.endsWith(".cjs") || path.endsWith(".jsflow") ? "javascript" : path.endsWith(".yaml") || path.endsWith(".yml") ? "yaml" : path.endsWith(".sh") || path.endsWith(".bash") || path.endsWith(".zsh") ? "bash" : path.endsWith("Makefile") || path.endsWith(".mk") ? "makefile" : path.endsWith(".css") || path.endsWith(".scss") ? "css" : path.endsWith(".html") || path.endsWith(".htm") || path.endsWith(".xml") || path.endsWith(".svg") ? "html" : path.endsWith(".sql") ? "sql" : path.endsWith(".go") ? "go" : path.endsWith(".c") || path.endsWith(".h") || path.endsWith(".cpp") || path.endsWith(".hpp") || path.endsWith(".cc") ? "cpp" : "plain"
@@ -66,6 +70,7 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
             TextEditor text<=>text lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>goto link="source"
                 # Not `value`: hnav tells an input too when it writes `goto` back, and then it is that number.
                 on input: emit edited(text=text)
+                on link: emit link(href=href)
                 slot tools
                     SourceBar path dirty=dirty readonly=readonly busy=busy text=text show<=>show
                         on save: emit save()
@@ -115,22 +120,36 @@ component SourceControl(repo: string, path: string, closable: bool = false)
     let entries = st.?value.?entries.orValue([])
     let changed = entries.filter(e, e.code != "??" && !e.code.contains("D"))
     let untracked = entries.filter(e, e.code == "??")
+    # New, and never committed: to discard it is to delete it.
+    let made = entries.filter(e, e.code == "??" || e.code.startsWith("A"))
     let deleted = entries.filter(e, e.code.contains("D"))
     let model_ok = ai.?value.?model_ok.orValue(false)
-    action push = call blood_code.git_flow.push(input={repo_name=repo, opts={message=message.trim()}})
+    # Both can take many minutes, so they are jobs: closing this stops nothing.
+    state job: string = ""
+    state job_what: string = ""
+    # The message stays until the push is done: a failed one can be tried again.
+    state sent: string = ""
+    state busy: bool = false
+    action push = call blood_code.code.push(input={path=path, message=message.trim()})
         remote
         on ok
-            set message = ""
+            set sent = message
             set asking = false
-            toast ok (result.?pull_request.orValue("") != "" ? "Pull request opened: " + result.?pull_request.orValue("") : result.?pushed_to.orValue("") != "" ? "Pushed " + repo + " to " + result.?pushed_to.orValue("") : result.?outcome.orValue("") == "synced" ? "Pushed " + repo + (result.?committed.orValue(false) ? ", with a new commit" : "") : "Push of " + repo + ": " + result.?outcome.orValue("done"))
+            set job_what = "Commit and push of " + repo
+            set job = result.job_id
+            set busy = true
+        on err
+            set asking = false
+            toast error ("code.push: " + err.message)
+    action ended(ok: bool) = local
+        do
+            set busy = false
+            if ok && sent != "" && message == sent: set message = ""
+            set sent = ""
             reload st
             reload head
             reload log
             emit changed()
-        on err
-            set asking = false
-            toast error ("git_flow.push: " + err.message)
-            reload st
     query log = blood_code.git.log(input={repo=repo, limit=12})
         when repo != ""
         remote
@@ -147,7 +166,7 @@ component SourceControl(repo: string, path: string, closable: bool = false)
             reload log
             emit changed()
         on err: toast error ("git.commit: " + err.message)
-    action discard(file: string) = call blood_code.git.discard(input={repo=repo, files=[file]})
+    action discard(file: string) = call blood_code.git.discard(input={repo=repo, files=[file] + entries.filter(e, e.path == file && e.?orig_path.orValue("") != "").map(e, e.?orig_path.orValue(""))})
         remote
         on ok
             set dropping = ""
@@ -157,18 +176,16 @@ component SourceControl(repo: string, path: string, closable: bool = false)
         on err
             set dropping = ""
             toast error ("git.discard: " + err.message)
-    action pull = call blood_code.git_flow.pull(input={repo_name=repo, opts={}})
+    action pull = call blood_code.code.pull(path=path)
         remote
         on ok
             set pulling = false
-            toast ok ("Pulled " + repo + ": " + result.?outcome.orValue("done"))
-            reload st
-            reload head
-            reload log
-            emit changed()
+            set job_what = "Pull of " + repo
+            set job = result.job_id
+            set busy = true
         on err
             set pulling = false
-            toast error ("git_flow.pull: " + err.message)
+            toast error ("code.pull: " + err.message)
     El style="display:flex;flex-direction:column;gap:8px;min-width:0"
         El style="display:flex;flex-direction:column;gap:8px;min-width:0" label="Source control"
             Row gap=2 align=center
@@ -186,6 +203,13 @@ component SourceControl(repo: string, path: string, closable: bool = false)
             LoadError of=st method="hero_system_sal.git.status" retry=true
                 on retry: reload st
             Text (st.?value.?branch.orValue("…") + " · ↑" + string(st.?value.?ahead.orValue(0)) + " ↓" + string(st.?value.?behind.orValue(0))) mono=true tone=mut size=12
+            if job != ""
+                JobFollow job what=job_what
+                    on ended: ended(ok=ok)
+                    on close
+                        set job = ""
+                        set busy = false
+                        set sent = ""
             Text ("Changed " + string(changed.size())) tone=mut size=12
             for e in changed key e.path max 200
                 Row gap=1 align=center
@@ -223,13 +247,13 @@ component SourceControl(repo: string, path: string, closable: bool = false)
             TextArea value<=>message rows=3 placeholder=(model_ok ? "Commit message (empty: the model writes one)" : "Commit message")
             if need_message && message.trim() == ""
                 Text "Write a message first: the commit model cannot run here." tone=danger size=12
-            Button "Commit and push…" tone=primary disabled=(entries.size() == 0 || push.running)
+            Button "Commit and push…" tone=primary disabled=(entries.size() == 0 || push.running || busy)
                 on click
                     if message.trim() == "" && !model_ok: set need_message = true
                     if message.trim() != "" || model_ok: set asking = true
             Button "Commit, not pushed" disabled=(entries.size() == 0 || message.trim() == "" || commit.running)
                 on click: commit()
-            Button "Pull…" disabled=pull.running
+            Button "Pull…" disabled=(pull.running || busy)
                 on click: set pulling = true
             Text "Recent commits" tone=mut size=12
             for c in log.?value.orValue([]) key c.hash max 12
@@ -242,7 +266,6 @@ component SourceControl(repo: string, path: string, closable: bool = false)
         Modal ("Commit and push " + repo + "?") open=asking width=640
             on close: set asking = false
             Column gap=3
-                Text ("Commits every change below, pulls, then pushes " + st.?value.?branch.orValue("") + ".") tone=mut
                 Table entries as e key=e.path search=false page_size=0
                     Col "" width="40px"
                         Pill (e.code.trim() == "??" ? "U" : e.code.trim()) tone=(e.code.contains("D") ? "danger" : e.code == "??" ? "success" : "warning")
@@ -253,15 +276,15 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                 Field "Message"
                     TextArea value<=>message rows=3 placeholder=(model_ok ? "Empty: the model writes one" : "Required")
                 Pill ("commit model: " + (model_ok ? "available" : "not available" + (ai.?value.?model_reason.orValue("") != "" ? " (" + ai.?value.?model_reason.orValue("") + ")" : ""))) tone=(model_ok ? "success" : "warning")
-                Text "When the account cannot write, a fork and a pull request are made. Conflicts go to the conflict agent; the result names what happened." tone=mut size=12
+                Text push_does(st.?value.?branch.orValue("")) tone=mut size=12
             slot actions
                 Button "Cancel"
                     on click: set asking = false
                 Button ("Commit and push " + string(entries.size()) + (entries.size() == 1 ? " file" : " files")) tone=primary disabled=(push.running || (message.trim() == "" && !model_ok))
                     on click: push()
-        Confirm open=(dropping != "") title=(untracked.exists(e, e.path == dropping) ? "Remove the new file " + dropping + "?" : "Discard the changes in " + dropping + "?") effect=(untracked.exists(e, e.path == dropping) ? "Git does not know it: it is gone for good." : "It becomes what was committed last. This cannot be undone.") object=[["Repository", repo], ["File", dropping]] verb="Discard"
+        Confirm open=(dropping != "") title=(made.exists(e, e.path == dropping) ? "Delete the new file " + dropping + "?" : "Discard the changes in " + dropping + "?") effect=(made.exists(e, e.path == dropping) ? "It was never committed: it is gone for good." : entries.exists(e, e.path == dropping && e.?orig_path.orValue("") != "") ? "It gets its old name back, " + entries.filter(e, e.path == dropping).map(e, e.?orig_path.orValue("")).first().orValue("") + ", with what was committed last. This cannot be undone." : "It becomes what was committed last. This cannot be undone.") object=[["Repository", repo], ["File", dropping]] verb=(made.exists(e, e.path == dropping) ? "Delete" : "Discard")
             on confirm: discard(file=dropping)
             on cancel: set dropping = ""
-        Confirm open=pulling title=("Pull " + repo + "?") effect=("Fetches the forge and merges into " + st.?value.?branch.orValue("the branch") + ". Local changes stay; a conflict is handed to the conflict agent.") object=[["Repository", repo]] verb="Pull" tone=primary
+        Confirm open=pulling title=("Pull " + repo + "?") effect=pull_does(st.?value.?branch.orValue("")) object=[["Repository", repo]] verb="Pull" tone=primary
             on confirm: pull()
             on cancel: set pulling = false

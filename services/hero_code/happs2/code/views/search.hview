@@ -19,7 +19,7 @@ state typed: string = ""
 
 query repos = blood_code.code.list(input={force=false})
     remote
-query hits = blood_code.file.file_grep(input={path="", root=(repo == "" ? {kind="code", name=""} : {kind="repo", name=repo}), pattern=word, patterns=names.split(",").map(p, p.trim()).filter(p, p != ""), recursive=true, max_depth=0, ignore=[], skip_default_ignore=false, case_sensitive=cased, context_lines=0, max_file_size=1000000, max_matches=400, regex=regex})
+query hits = blood_code.file.file_grep(input={path="", root=(repo == "" ? {kind="code", name=""} : {kind="repo", name=repo}), pattern=word, patterns=names.split(",").map(p, p.trim()).filter(p, p != ""), recursive=true, max_depth=0, ignore=[], skip_default_ignore=false, case_sensitive=cased, context_lines=0, max_file_size=16000000, max_matches=400, regex=regex})
     remote
     when word != ""
 
@@ -57,6 +57,8 @@ CodeFrame "search"
         Switch "Regular expression" value<=>regex
     LoadError of=hits title="The search failed" method="blood_code.file.file_grep" retry=true
         on retry: reload hits
+    if word != "" && size(hits.?fresh.?skipped_large.orValue([])) > 0
+        Text ("Not searched, larger than 16 MB: " + hits.?fresh.?skipped_large.orValue([]).slice(0, math.least([5, size(hits.?fresh.?skipped_large.orValue([]))])).join(", ") + (size(hits.?fresh.?skipped_large.orValue([])) > 5 ? " and " + string(size(hits.?fresh.?skipped_large.orValue([])) - 5) + " more" : "")) tone=mut size=12
     if hits.loading && word != ""
         Skeleton rows=8
     elif hits.?value.hasValue() && word != ""

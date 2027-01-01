@@ -9,6 +9,8 @@
 view collection "Collection"
 
 import "widgets/frame"
+import "widgets/code"
+import "widgets/bytes"
 import "widgets/know"
 
 use blood_code.collections
@@ -31,6 +33,7 @@ let here = dir == "" ? rel : rel + "/" + dir
 let name = col.?value.?name.orValue(sid)
 let ctype = string(col.?value.?type.orValue("docs"))
 let node = ui.node == "" ? "local" : ui.node
+state want: string = ""
 let on_disk = col.?value.?root.orValue("") + "/" + rel
 let repo = rel.split("/").first().orValue("")
 let in_repo = rel.substring(size(repo) + 1 > size(rel) ? size(rel) : size(repo) + 1)
@@ -57,6 +60,12 @@ let others = entries.filter(e, string(e.kind) == "file" && !e.name.endsWith(".md
 let up = dir.lastIndexOf("/") > 0 ? dir.substring(0, dir.lastIndexOf("/")) : ""
 let page_name = page.split("/").last().orValue(page)
 
+# A link stays in this collection, or opens the editor in its repository.
+action follow(to: string) = local
+    do
+        if to.startsWith(rel + "/"): set page = to.substring(size(rel) + 1)
+        if to != "" && !to.startsWith(rel + "/"): go editor(repo=to.split("/")[0], file=to.substring(size(to.split("/")[0]) + 1))
+
 # One entry of the pages and files list: its name and size; the open one
 # marked.
 component CollectionEntry(label: string, size_b: int, on: bool = false, folder: bool = false)
@@ -69,6 +78,7 @@ component CollectionEntry(label: string, size_b: int, on: bool = false, folder: 
                 Size size_b
 
 CodeFrame "collection" crumbs=[{label="Collections", to="collections"}, {label=name, to=""}]
+    SaveFile "repos" want<=>want
     PageHead name sub=(ctype + " · " + rel + " · " + string(col.?value.?pages.orValue(0)) + " pages · " + string(col.?value.?files.orValue(0)) + " files")
         Button "Open folder in editor" disabled=(rel == "")
             on click: go editor(repo=repo, dir=in_repo)
@@ -158,24 +168,23 @@ CodeFrame "collection" crumbs=[{label="Collections", to="collections"}, {label=n
                                     on click: book {book=name, page=page}
                             Link "Open in editor"
                                 on click: go editor(repo=repo, dir=(in_repo + (page.contains("/") ? "/" + page.substring(0, page.lastIndexOf("/")) : "")), file=in_repo + "/" + page)
-                            Link "Open ↗"
-                                on click: browse (dav_sid + page)
-                            Link "Copy address"
-                                on click
-                                    copy (dav_sid + page)
-                                    toast ("Copied the address of " + page_name)
+                            Link "Save a copy"
+                                on click: set want = rel + "/" + page
+                            Link "Copy the path"
+                                on click: copy (on_disk + "/" + page)
                         LoadError of=body method="blood_code.file.file_read" retry=true
                             on retry: reload body
                         if body.loading && !body.?value.hasValue()
                             Skeleton rows=6
                         elif page.endsWith(".md")
                             Markdown body.?value.?content.orValue("")
+                                on link: follow(to=link_path(folder_of(rel + "/" + page), href))
                         elif page.endsWith(".svg") && body.?value.hasValue()
                             Svg body.?value.?content.orValue("")
                         elif body.?value.hasValue()
                             FileText page text=body.?value.?content.orValue("")
                         else
                             Column gap=2
-                                Text "Not a text file: open it in its own tab, or download it." tone=mut
-                                Button "Open ↗"
-                                    on click: browse (dav_sid + page)
+                                Text "Not a text file: save a copy, and open it in another program." tone=mut
+                                Button "Save a copy"
+                                    on click: set want = rel + "/" + page

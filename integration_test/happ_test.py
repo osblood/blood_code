@@ -5,6 +5,7 @@
 
 It makes a scratchpad, an MCP server, a repository in the code folder and a job, all with the name test_code_happ, and takes them away again.
 """
+import random
 import http.client, json, os, re, shutil, socket, subprocess, sys, time, traceback
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -47,7 +48,8 @@ class Screen:
         end = time.time() + seconds
         while time.time() < end:
             t = self.ui("ui_elements", **({"find": find} if find else {}))
-            m = re.search(what, t, re.M)
+            # "nothing with `word` is on screen" has the word in it as well.
+            m = None if t.startswith("nothing with `") else re.search(what, t, re.M)
             if m: return m
             time.sleep(0.1)
         raise AssertionError(f"{what} is not in\n" + "\n".join(x for x in t.splitlines() if 'group ""  at' not in x))
@@ -58,9 +60,9 @@ class Screen:
             assert time.time() < end, f"{what} is still there"
             time.sleep(0.1)
 
-    def press(self, label, find="", last=False, **how):
+    def press(self, label, find="", last=False, seconds=8, **how):
         if last: return self.ui("ui_click", on=re.findall(rf'^(\w+)\s+button "{label}"', self.ui("ui_elements"), re.M)[-1])
-        self.ui("ui_click", on=self.wait(rf'^(\w+)\s+button "{label}"', find=find or "")[1], **how)
+        self.ui("ui_click", on=self.wait(rf'^(\w+)\s+button "{label}"', find=find or "", seconds=seconds)[1], **how)
 
     def write(self, label, text):
         self.ui("ui_click", on=self.wait(rf'^(\w+)\s+text field "{label}', find="")[1])
@@ -270,13 +272,23 @@ LARGE = "".join(f"line {i} of a large text\n" for i in range(240000))
 HALF = LARGE[:1500000]
 
 
+BYTES = random.Random(7).randbytes(9_000_000) + b"\xff\x00end"
+
+
 def big(s):
-    """A text of 7 MB can be read, and its screen does not take typing that could not be saved; 1.5 MB is typed in without a wait and saved whole."""
+    """A text of 7 MB and one of 1.5 MB are typed in without a wait, and saved whole."""
     s.press("big.txt")
-    s.wait("Too large to change", find="Too large", seconds=30)
-    s.ui("ui_key", keys=["a"])
-    s.picture("big")
-    assert "●" not in s.ui("ui_elements")
+    s.wait("code editor", find="code editor", seconds=30)
+    time.sleep(3)
+    s.type_in("code editor", "x")
+    s.wait("● big.txt", find="big.txt", seconds=30)
+    t = time.time()
+    for c in "abcdefghij": s.ui("ui_type", text=c)
+    s.wait("● big.txt", find="big.txt", seconds=60)
+    print(f"     a key in {len(LARGE) / 1e6:.1f} MB: {(time.time() - t) * 100:.0f} ms")
+    s.ui("ui_key", keys=[f"{MOD}+s"])
+    s.until(lambda: disk("big.txt") == LARGE + "xabcdefghij", 60)
+    s.gone("● big.txt")
     s.press("half.txt")
     s.wait("1.5 MB|half.txt", find="half.txt", seconds=30)
     time.sleep(2)
@@ -317,6 +329,267 @@ def foundry(s):
     s.picture("foundry_file")
 
 
+def save_bytes(s):
+    """What is no text comes out as it is: saved on this computer, and put in a scratchpad again, over nothing that is there."""
+    there, more = [os.path.expanduser(f"~/Downloads/{NAME}{n}") for n in (".bin", " (2).bin")]
+    for f in (there, more): assert not os.path.exists(f), f
+    pad = os.path.expanduser(f"~/hero/var/scratchpads/{NAME}/{NAME}.bin")
+    try:
+        s.wait("This file is binary", find="binary")
+        s.press("Save a copy")
+        s.until(lambda: os.path.exists(there) and os.path.getsize(there) == len(BYTES), 20)
+        assert open(there, "rb").read() == BYTES
+        s.press("Scratchpads")
+        s.ui("ui_click", on=s.wait(rf'^(\w+)\s+text "{NAME}"', find=NAME)[1])
+        os.remove(pad)
+        s.write("Path of a file", there)
+        s.press("Upload files")
+        s.until(lambda: os.path.exists(pad), 20)
+        assert open(pad, "rb").read() == BYTES
+        open(pad, "wb").write(b"mine\0")
+        s.press("Upload files")
+        s.wait(f"Replace {NAME}.bin", find="Replace")
+        assert open(pad, "rb").read() == b"mine\0", "an upload went over a file without a question"
+        s.picture("replace")
+        s.press("Replace", last=True)
+        s.until(lambda: open(pad, "rb").read() == BYTES, 20)
+    finally:
+        for f in (there, more):
+            if os.path.exists(f): os.remove(f)
+
+
+def link(s):
+    """A link of a page goes to the file it names."""
+    s.wait("code editor", find="code editor")
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+button "" = "Preview"', find="Preview")[1])
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+(?:link|button|text) "the other', find="the other")[1])
+    s.wait("kept.txt", find="Close kept.txt")
+
+
+def discard(s):
+    """A file that was never committed is said to be deleted; against another commit nothing can be discarded."""
+    s.press("[^\"]*made.txt[^\"]*", find="made.txt")
+    s.press("Delete file…")
+    s.wait("never committed", find="never committed")
+    s.picture("discard")
+    s.press("Cancel")
+    assert os.path.exists(f"{REPO}/made.txt")
+    s.press("[^\"]*kept.txt[^\"]*", find="kept.txt")
+    s.press("Discard file…")
+    s.wait("last commit", find="last commit")
+    s.press("Discard file", last=True)
+    s.until(lambda: git("status", "--porcelain").split() == ["A", "made.txt", "M", "other.txt"])
+
+
+def delete(s):
+    """A clone is deleted only with its name typed, and with what is only here in view: also of a branch that follows nothing."""
+    s.press(f"Run on {NAME}")
+    s.press("Delete clone…")
+    s.wait("Commits only here", find="only here", seconds=30)
+    s.wait("2: ", find="2: ")
+    s.wait("test side", find="test side")
+    s.picture("delete")
+    s.press("Delete clone")
+    time.sleep(1)
+    assert os.path.exists(REPO), "deleted without its name"
+    s.write(NAME, NAME)
+    s.press("Delete clone")
+    s.until(lambda: not os.path.exists(REPO))
+
+
+def delete_pushed(s):
+    """What the forge has is not counted; what follows nothing is."""
+    s.press(f"Run on {NAME}")
+    s.press("Delete clone…")
+    s.wait(r'"1: test side"', find="test side", seconds=30)
+    s.picture("delete_pushed")
+    s.press("Cancel")
+    assert os.path.exists(REPO)
+
+
+FORGE = os.path.expanduser(f"~/hero/var/{NAME}.git")
+def forge(*args): return subprocess.run(["git", "-C", FORGE, *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def pushes(s):
+    """Against a Forge that is a folder: a refused push keeps its message, and the same one goes through afterwards, over nothing of another."""
+    # lab pushes to a folder without its hooks, so the folder takes nothing.
+    closed = [f"{FORGE}/refs/heads", f"{FORGE}/objects"]
+    for d in closed: os.chmod(d, 0o555)
+    there = forge("rev-parse", "development")
+    s.type_in("Commit message", "test message kept")
+    s.press("Commit and push…")
+    s.press("Commit and push 2 files")
+    s.wait("Commit and push of", find="Commit and push of")
+    s.picture("push_runs")
+    m = s.wait(r'button "Commit and push…".*')[0]
+    assert "disabled" in m, "a second push can be started: " + m
+    s.wait("failed", find="failed", seconds=150)
+    s.picture("push_refused")
+    assert forge("rev-parse", "development") == there
+    s.wait("test message kept", find="test message kept")
+    assert len(jobs("push:")) == 1, jobs("push:")
+    # Now the other side is ahead, in another file.
+    for d in closed: os.chmod(d, 0o755)
+    theirs("theirs.txt", "theirs\n")
+    open(f"{REPO}/kept.txt", "a").write("more\n")
+    s.press("Close the job")
+    s.press("Refresh the source control")
+    s.press("Commit and push…", seconds=20)
+    s.press("Commit and push 1 file")
+    s.until(lambda: "test message kept" in forge("log", "--format=%s", "development"), 150)
+    assert "theirs.txt" in forge("ls-tree", "--name-only", "development"), "a push went over the work of another"
+    s.gone("test message kept\"? *at", 20)
+    s.picture("push_done")
+
+
+def pulls(s):
+    """Where both changed the same lines a model merges, as the question says. What was here is in the history whatever it makes of it."""
+    theirs("kept.txt", "theirs\n")
+    s.press("Pull…")
+    s.wait("a model merges", find="a model merges")
+    s.press("Pull", last=True)
+    s.wait("Pull of", find="Pull of")
+    s.wait("succeeded|failed", find="ed", seconds=400)
+    s.picture("pull_conflict")
+    assert any("zebra_in_the_test" in git("show", f"{c}:kept.txt") for c in git("log", "--format=%H").split()), "what was here is lost"
+    assert "zebra_in_the_test" in open(f"{REPO}/other.txt").read()
+    assert forge("log", "--format=%s", "development").split("\n")[0] == "theirs", "a pull pushed"
+
+
+def theirs(file, text):
+    """Another person changes `file` on the Forge."""
+    other = FORGE + "_other"
+    subprocess.run(["git", "clone", "-q", FORGE, other], check=True, capture_output=True)
+    try:
+        open(f"{other}/{file}", "w").write(text)
+        for a in (["add", "-A"], ["-c", "user.name=other", "-c", "user.email=other@example.org", "commit", "-qm", "theirs"], ["push", "-q"]): subprocess.run(["git", "-C", other, *a], check=True, capture_output=True)
+    finally: shutil.rmtree(other)
+
+
+def jobs(op): return [j for j in ask("job", "list", {"input": {"limit": 50}}) if j.get("name") == op + NAME]
+
+
+def key(s, k): s.ui("ui_key", keys=[k.replace("Mod", MOD)])
+
+
+def keys(s):
+    """Full screen, the files away, the slim bar on another screen too, and a Markdown page beside its code."""
+    s.wait("code editor", find="code editor", seconds=20)
+    s.wait('"FILES"', find="FILES")
+    key(s, "Mod+shift+b")
+    s.gone('"FILES"')
+    key(s, "Mod+shift+b")
+    s.wait('"FILES"', find="FILES")
+    key(s, "Mod+shift+v")
+    s.wait("the other file", find="the other file")
+    s.wait("code editor", find="code editor")
+    s.picture("beside")
+    key(s, "Mod+shift+v")
+    s.gone('code editor"')
+    key(s, "Mod+e")
+    s.wait("code editor", find="code editor")
+    key(s, "Mod+shift+f")
+    s.gone('"FILES"')
+    s.gone('"Overview"')
+    s.picture("wide")
+    key(s, "Mod+shift+f")
+    s.wait('"Overview"', find="Overview")
+    key(s, "Mod+b")
+    s.gone('"Overview"')
+    s.press("Changes")
+    s.wait("Commit and push", find="Commit and push", seconds=20)
+    assert '"Overview"' not in s.ui("ui_elements"), "the slim bar is gone on another screen"
+    s.picture("slim")
+    s.press("Show navigation")
+    s.wait('"Overview"', find="Overview")
+
+
+def folder_up(s):
+    """Cmd+Up goes one folder up."""
+    s.wait(NAME, find=NAME, seconds=20)
+    s.wait(f"{NAME}.bin", find=f"{NAME}.bin")
+    key(s, "Mod+Up")
+    s.gone(f"{NAME}.bin", 10)
+
+
+def open_work(s):
+    """A repository with work that is only here is on the first page; the Hero's load is drawn."""
+    s.wait("Your open work", find="Your open work", seconds=20)
+    s.wait("CPU, over the same time", find="CPU, over", seconds=40)
+    s.picture("open_work")
+
+
+def new_context(s):
+    """A new context has nothing of the one before."""
+    s.press("New context")
+    s.press("Rust|Markdown|Docs|Blood", seconds=15)
+    s.picture("kinds")
+    s.press("New context")
+    s.press("Discard")
+    time.sleep(1)
+    s.picture("new_context")
+    m = [l for l in s.ui("ui_elements").splitlines() if re.search(r'"Show every|text field', l)]
+    assert not any('= "' in l and "ext" in l.lower() for l in m), m
+
+
+def model(s):
+    """What a model writes goes into the editor as text that is not saved, and the file stays as it is."""
+    file = f"{REPO}/oschemas/test/schema.oschema"
+    was = open(file).read()
+    s.wait("NoSuchType", find="NoSuchType", seconds=20)
+    s.press("[^\"]*model[^\"]*", find="model")
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+\w[^"]*"[^"]*a struct TestItem', find="a struct TestItem")[1])
+    s.ui("ui_type", text="Replace NoSuchType with str. Change nothing else.")
+    s.press("Draft")
+    for _ in range(120):
+        t = s.ui("ui_elements")
+        if re.search(r'button "Put it in the editor"(?!.*disabled)', t) or "did not answer" in t: break
+        time.sleep(1)
+    s.picture("model")
+    if "did not answer" in t:
+        assert open(file).read() == was
+        return print("     no model answers on this Hero: only that is seen")
+    s.press("Put it in the editor")
+    s.wait("not saved|●", seconds=10)
+    assert open(file).read() == was, "the file was written before one saved it"
+    s.picture("model_in")
+
+
+def compared(s):
+    """Beside another branch nothing can be discarded: that would go to another text than the one shown."""
+    s.press("[^\"]*kept.txt[^\"]*", find="kept.txt", seconds=20)
+    s.wait("changed|@@", seconds=20)
+    time.sleep(1)
+    t = s.ui("ui_elements")
+    assert "Discard" not in t and "Delete file" not in t, t
+    s.picture("compared")
+
+
+def folder(s):
+    """To delete a folder says how many files go, and names what was typed in it and not saved."""
+    s.type_in("code editor", "typed")
+    s.wait("● ", find="page.md")
+    s.press("docs[^\"]*", find="docs", button="right")
+    s.press("Delete[^\"]*", find="Delete")
+    s.wait("2 files", find="2 files", seconds=20)
+    s.wait("Not saved", find="Not saved")
+    s.picture("folder")
+    s.press("Cancel")
+    assert os.path.exists(f"{REPO}/docs/page.md")
+
+
+def auto(s):
+    """The settings are read where they are shown; without them nothing can be run. Nothing is run or changed."""
+    try: ask("system", "autoupdate_get")
+    except RuntimeError:
+        s.wait("could not be read", find="could not be read", seconds=30)
+        assert "Run now" not in s.ui("ui_elements")
+        return print("     this server has no auto-update yet: only that is seen")
+    s.wait("Run now", find="Run now", seconds=30)
+    s.picture("auto")
+
+
 def script(s):
     """A script runs, and its output is there."""
     s.ui("ui_click", on=s.wait(r'^(\w+)\s+group "Text, code editor"', find="code editor")[1])
@@ -330,7 +603,7 @@ def main():
     hnav, pictures = [*sys.argv[1:], *[os.path.expanduser("~/hero/bin/hnav"), ""][len(sys.argv) - 1:]]
     bad = 0
     with Ui() as ui:
-        for name, page, use in [c for c in [("files", f"editor?pad={NAME}", files), ("server", "mcps", server), ("paste", "mcps", paste), ("source", f"editor?repo={NAME}", source), ("search", f"search?repo={NAME}", search), ("schema", f"schemas?file={NAME}/oschemas/test/schema.oschema", schema), ("clones", "repos", clones), ("drive", f"drives?drive=scratchpads&path={NAME}", drive), ("script", "run", script), ("foundry", "foundry", foundry), ("context", "contexts", context), ("big", f"editor?pad={NAME}", big)] if not ONLY or c[0] in ONLY]:
+        for name, page, use in [c for c in [("files", f"editor?pad={NAME}", files), ("server", "mcps", server), ("paste", "mcps", paste), ("source", f"editor?repo={NAME}", source), ("search", f"search?repo={NAME}", search), ("schema", f"schemas?file={NAME}/oschemas/test/schema.oschema", schema), ("clones", "repos", clones), ("drive", f"drives?drive=scratchpads&path={NAME}", drive), ("script", "run", script), ("foundry", "foundry", foundry), ("context", "contexts", context), ("big", f"editor?pad={NAME}", big), ("save_bytes", f"editor?pad={NAME}&file={NAME}.bin", save_bytes), ("link", f"editor?repo={NAME}&file=docs/page.md", link), ("discard", f"changes?repo={NAME}", discard), ("delete", f"repo?name={NAME}", delete), ("delete_pushed", f"repo?name={NAME}", delete_pushed), ("pushes", f"editor?repo={NAME}", pushes), ("pulls", f"editor?repo={NAME}", pulls), ("keys", f"editor?repo={NAME}&file=docs/page.md", keys), ("folder_up", f"drives?drive=scratchpads&path={NAME}", folder_up), ("open_work", "main", open_work), ("new_context", "contexts", new_context), ("model", f"schemas?file={NAME}/oschemas/test/schema.oschema", model), ("compared", f"changes?repo={NAME}&vs=origin/side", compared), ("folder", f"editor?repo={NAME}&file=docs/page.md", folder), ("auto", "service?tab=auto", auto)] if not ONLY or c[0] in ONLY]:
             ask("scratchpad", "create", {"input": {"name": NAME}})
             ask("mcp", "add", {"input": {"name": NAME, "transport": "stdio", "command": "true", "args": ["-y", "two words"], "env": {k: "test" for k in "ABCDE"}, "url": "", "headers": {}, "description": "", "tags": [], "enabled": False}})
             repository()
@@ -338,6 +611,27 @@ def main():
                 put("one.txt", "first\n")
                 put("two.txt", "second\n")
                 put("half.txt", HALF)
+                open(os.path.expanduser(f"~/hero/var/scratchpads/{NAME}/{NAME}.bin"), "wb").write(BYTES)
+                if name in ("pushes", "pulls"):
+                    subprocess.run(["git", "init", "-q", "--bare", "-b", "development", FORGE], check=True)
+                    git("remote", "add", "origin", FORGE)
+                    git("push", "-q", "-u", "origin", "development")
+                if name == "compared": git("update-ref", "refs/remotes/origin/side", "HEAD")
+                if name in ("link", "folder", "keys"):
+                    os.mkdir(f"{REPO}/docs")
+                    open(f"{REPO}/docs/page.md", "w").write("# Page\n\nSee [the other file](../kept.txt).\n")
+                    open(f"{REPO}/docs/more.md", "w").write("more\n")
+                if name == "discard":
+                    open(f"{REPO}/made.txt", "w").write("never committed\n")
+                    git("add", "made.txt")
+                if name in ("delete", "delete_pushed"):
+                    git("stash")
+                    if name == "delete_pushed": git("update-ref", "refs/remotes/origin/development", "HEAD")
+                    git("switch", "-q", "-c", "side")
+                    open(f"{REPO}/side.txt", "w").write("side\n")
+                    git("add", "-A")
+                    git("commit", "-q", "-m", "test side")
+                if name in ("discard", "delete"): ask("code", "list", {"input": {"force": True}})
                 open(os.path.expanduser(f"~/hero/var/scratchpads/{NAME}/big.txt"), "w").write(LARGE)
                 s = Screen(ui, hnav, page, pictures)
                 try: use(s)
@@ -353,7 +647,10 @@ def main():
             finally:
                 ask("scratchpad", "delete", {"name": NAME})
                 ask("mcp", "delete", {"name": NAME})
-                shutil.rmtree(REPO)
+                shutil.rmtree(REPO, ignore_errors=True)
+                for d in ("refs/heads", "objects"):
+                    if os.path.exists(f"{FORGE}/{d}"): os.chmod(f"{FORGE}/{d}", 0o755)
+                shutil.rmtree(FORGE, ignore_errors=True)
                 if any(r["name"] == NAME for r in (ask("server", "server_list_repositories", service="blood_foundry") if name == "foundry" else [])): ask("server", "server_delete_repository", {"repo_name": NAME}, "blood_foundry")
                 for c in ask("context", "context_list_full"):
                     if c["name"] == NAME: ask("context", "context_delete", {"sid": c["sid"]})

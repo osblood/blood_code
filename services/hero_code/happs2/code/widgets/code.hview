@@ -22,3 +22,9 @@ component Unsaved(what: string, on: bool)
 component UnsavedForm(what: string, now: string)
     state was: string = now
     guard now != was (what)
+
+# Where a link in a Markdown page leads: `href` from the folder of the page.
+# The part behind # and ? is left out.
+fn link_path(folder: string, href: string) -> string = link_parts(folder, href.split("#").first().orValue("").split("?").first().orValue("").replace("%20", " ").split("/"))
+fn link_parts(folder: string, to: [string]) -> string = ((to.first().orValue("") == "" || folder == "" ? [] : folder.split("/").slice(0, math.greatest([0, size(folder.split("/")) - size(to.filter(x, x == ".."))]))) + to.filter(x, x != "" && x != "." && x != "..")).join("/")
+fn folder_of(path: string) -> string = path.contains("/") ? path.substring(0, path.lastIndexOf("/")) : ""

@@ -27,6 +27,7 @@ state discarding: string = ""
 state hunk_at: int = -1
 state committing: bool = false
 state message: string = ""
+guard message.trim() != "" && !push.running ("The commit message for " + repo + " is not used yet")
 state job: string = ""
 
 query repos = blood_code.code.list(input={force=false})
@@ -118,6 +119,7 @@ let commits = recent.?value.orValue([]).map(c, {id=c.id, short=c.short_id, subje
 action push = call blood_code.code.push(input={path=path, message=message})
     remote
     on ok
+        set message = ""
         set committing = false
         set job = result.job_id
     on err: toast error ("Commit and push of " + repo + " did not start (code.push): " + err.message)
@@ -157,6 +159,8 @@ CodeFrame "changes"
                 on click
                     set vs = typed.trim()
                     set file = ""
+    if commit_ok && commit.?value.?body.orValue("").trim() != ""
+        Text commit.?value.?message.orValue("") mono=true tone=mut size=12
     if repo != "" && (target == "branch" || on_branch)
         Select (remote_branches.?value.orValue([]).map(b, b.name).filter(n, n.startsWith("origin/") && n != "origin/HEAD")) value=vs placeholder="Pick a branch on the forge" width="300px"
             on change

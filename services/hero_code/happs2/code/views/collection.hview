@@ -31,8 +31,7 @@ let here = dir == "" ? rel : rel + "/" + dir
 let name = col.?value.?name.orValue(sid)
 let ctype = string(col.?value.?type.orValue("docs"))
 let node = ui.node == "" ? "local" : ui.node
-let dav_sid = "/" + node + "/blood_code/webdav/sid/" + sid + "/"
-let dav_named = "/" + node + "/blood_code/webdav/named/" + ctype + "/" + name + "/"
+let on_disk = col.?value.?root.orValue("") + "/" + rel
 let repo = rel.split("/").first().orValue("")
 let in_repo = rel.substring(size(repo) + 1 > size(rel) ? size(rel) : size(repo) + 1)
 let errs = col.?value.?errors.orValue([])
@@ -101,13 +100,9 @@ CodeFrame "collection" crumbs=[{label="Collections", to="collections"}, {label=n
                         Text "Long address" tone=mut size=12
                         Text ("(" + name + ", " + ctype + ")") mono=true
                     Row gap=2 align=center wrap=true
-                        Text "DAV (sid)" tone=mut size=12
-                        Text dav_sid mono=true size=12
-                        CopyButton dav_sid label="Copy DAV (sid)" what=("the WebDAV address of " + name) icon=true size=sm
-                    Row gap=2 align=center wrap=true
-                        Text "DAV (named)" tone=mut size=12
-                        Text dav_named mono=true size=12
-                        CopyButton dav_named label="Copy DAV (named)" what=("the named WebDAV address of " + name) icon=true size=sm
+                        CopyButton on_disk label="Copy the path" what=("the folder of " + name) size=sm
+                        Button "Open in Drives" size=sm
+                            on click: go drives(drive="collections", path=ctype + "/" + name)
                 Column gap=2
                     KeyValue [["Group", col.?value.?group.orValue("")], ["Path", col.?value.?root.orValue("") + "/" + rel], ["Path in repository", in_repo]]
                     Text "Books built from it" tone=mut size=12

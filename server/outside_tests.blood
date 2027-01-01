@@ -1,0 +1,78 @@
+namespace workbench
+
+/// The Forge and the model, as a list of answers. What was asked is kept.
+pub layer Outside.Script(answers: std.sync.Mutex<Vec<Said>>, asked: std.sync.Mutex<Vec<str>>): Outside {
+    fn forge(method: str, path: str, body: str) -> Said fails { rpcbin.Fault } {
+        std.sync.Mutex.with(asked) { mut a => a.push("$method $path $body".trim().clone()) }
+        next(answers)?
+    }
+    fn model(name: str, system: str, said: Vec<(str, str)>) -> str fails { rpcbin.Fault } {
+        std.sync.Mutex.with(asked) { mut a => a.push("$name: ${said[said.len() - 1].1}") }
+        next(answers)?.body
+    }
+}
+
+priv fn next(answers: std.sync.Mutex<Vec<Said>>) -> Said fails { rpcbin.Fault } {
+    let s = std.sync.Mutex.with(answers) { mut a => if a.len() == 0 { Said { status: 0, body: "" } } else { (try a.remove(0)).ok() ?? Said { status: 0, body: "" } } }
+    if s.status == 0 { fail broken("nothing more was to be asked") }
+    s
+}
+
+pub fn facts_in(code: str) -> Facts {
+    Facts { code: code.clone(), data: "$code/data", pads: "$code/pads", scratch: "$code/scratch", home: code.clone(), socket: "", user: "test", lab: "lab", rules: [], search: [], build_master: "", started: 0 }
+}
+
+pub fn no_place() -> proc.Place { proc.Place { router: rpcbin.Peer { service: "hero_router", path: "/none/rpc_bin.sock", session: [] }, path: "/none" } }
+
+priv fn forge_with(answers: std.sync.Mutex<Vec<Said>>, asked: std.sync.Mutex<Vec<str>>) needs { git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+    provide { Outside.Script(answers, asked), Home.Is(facts_in("/none"), no_place()), workbench.repo.RepoApi.Live } {
+        assert workbench.repo.RepoApi.user()?.login == "ann"
+        let r = workbench.repo.RepoApi.info("o/r")?
+        assert r.branch == .Some("main") && r.stars == .Some(2) && r.local_path is .None && r.created == .Some(rpcbin.Time { secs: 1767323045 }) && r.updated is .None
+        assert workbench.repo.RepoApi.default_branch_set(workbench.repo.ForgeSetDefaultBranchRequest { full_name: "o/r", branch: "a\"b" })?
+        assert (try workbench.repo.RepoApi.info("o/r")) is .Err(rpcbin.Fault { code: -32002, .. })
+        assert (try workbench.repo.RepoApi.user()) is .Err(rpcbin.Fault { code: -32602, .. })
+        for bad in ["r", "o/r/x", "../r", "o/..", "o/r?x=1", "o/"] { assert (try workbench.repo.RepoApi.info(bad)) is .Err(_) }
+    }
+}
+
+priv const GOOD: str = "Thing = {\n  name: str\n}\n"
+
+priv fn schema_with(answers: std.sync.Mutex<Vec<Said>>, asked: std.sync.Mutex<Vec<str>>) needs { git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    provide { Outside.Script(answers, asked), Home.Is(facts_in("/c"), no_place()) } {
+        std.sys.Fs.make_dir_all("/c/r/oschemas/a") ?? ()
+        let file = "/c/r/oschemas/a/a.oschema"
+        std.sys.write_text(file, "Old = {\n  name: str\n}\n") ?? ()
+        let ask = workbench.oschema.SchemaGenerateRequest { path: file.clone(), instruction: "make a Thing", apply: true }
+        let r = workbench.oschema.written(ask)?
+        assert r.ok && r.applied && r.content == GOOD && [a.ok for a in r.attempts] == [false, true]
+        assert std.text.from_utf8_lossy(std.sys.Fs.read(file) ?? []) == GOOD
+        assert std.text.from_utf8_lossy(std.sys.Fs.read("$file.bak") ?? []) == "Old = {\n  name: str\n}\n"
+        // One that stays wrong is not written.
+        let no = workbench.oschema.written(workbench.oschema.SchemaGenerateRequest { max_attempts: 1, ..ask })?
+        assert !no.ok && !no.applied && std.text.from_utf8_lossy(std.sys.Fs.read(file) ?? []) == GOOD
+    }
+}
+
+test "the Forge is asked as it should be, and says why not" {
+    let answers: std.sync.Mutex<Vec<Said>> = std.sync.Mutex.new([
+        Said { status: 200, body: "{\"login\":\"ann\",\"email\":\"a@x\",\"html_url\":\"https://f/ann\",\"id\":3}" },
+        Said { status: 200, body: "{\"full_name\":\"o/r\",\"description\":\"d\",\"default_branch\":\"main\",\"stars_count\":2,\"size\":9,\"created_at\":\"2026-01-02T03:04:05Z\",\"updated_at\":\"\"}" },
+        Said { status: 200, body: "{}" }, Said { status: 404, body: "no" }, Said { status: 403, body: "no" },
+    ])
+    let asked: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new([])
+    let went = try { provide { std.sys.Host, git_work.Look.Native } { forge_with(answers, asked)? } }
+    let _ = std.sync.Mutex.into_inner(move answers)
+    let words = std.sync.Mutex.into_inner(move asked)
+    went?
+    assert words == ["GET /user", "GET /repos/o/r", "PATCH /repos/o/r {\"default_branch\":\"a\\\"b\"}", "GET /repos/o/r", "GET /user"]
+}
+
+test "a schema of a model is tried again until it is right, and the old one is kept" {
+    let answers: std.sync.Mutex<Vec<Said>> = std.sync.Mutex.new([Said { status: 1, body: "Thing = {\n  name: Nothing\n}" }, Said { status: 1, body: "```oschema\n${GOOD}```" }, Said { status: 1, body: "Thing = {\n  name: Nothing\n}" }])
+    let asked: std.sync.Mutex<Vec<str>> = std.sync.Mutex.new([])
+    let went = try { provide { std.sys.MemFs, git_work.Look.Native } { schema_with(answers, asked)? } }
+    let _ = std.sync.Mutex.into_inner(move asked)
+    let _ = std.sync.Mutex.into_inner(move answers)
+    went?
+}

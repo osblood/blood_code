@@ -11,7 +11,6 @@ view editor "Editor"
 import "widgets/frame"
 import "widgets/editor"
 import "widgets/repos"
-import "widgets/publish"
 
 use blood_code.file
 use blood_code.code
@@ -20,7 +19,6 @@ use blood_code.dav
 use blood_code.scratchpad
 use blood_code.repo
 use blood_code.job
-use blood_code.publish
 
 state repo: string = "" route
 state pad: string = "" route
@@ -56,7 +54,6 @@ state version: int = 0
 # saved, and the screen to go to that waits for an answer (CodeFrame).
 state closing: string = ""
 state close_after: string = ""
-state leaving: string = ""
 # A file that cannot just be written: another program changed it, or it could
 # not be read (`clash_why`). What the disk has, and what was typed.
 state clash: string = ""
@@ -81,7 +78,6 @@ state gen_fmt: string = "pdf"
 state gen_name: string = ""
 state gen_pad: string = ""
 state gen_job: string = ""
-state pub_open: bool = false
 
 query croot = blood_code.code.coderoot_get()
     remote
@@ -117,24 +113,28 @@ let word = q.trim()
 let grep = word.startsWith("?")
 let needle = grep ? word.substring(1).trim() : word
 let is_binary = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".pdf", ".zip", ".tgz", ".gz", ".tar", ".wasm", ".so", ".dylib", ".a", ".rlib", ".exe", ".bin", ".mp4", ".mov", ".mp3", ".wav", ".ttf", ".otf", ".woff", ".woff2", ".lock.bin", ".db", ".sqlite"].exists(x, file.lowerAscii().endsWith(x))
-let is_image = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"].exists(x, file.lowerAscii().endsWith(x))
+let is_image = [".png", ".jpg", ".jpeg", ".gif", ".webp"].exists(x, file.lowerAscii().endsWith(x))
 
 query stat = blood_code.file.file_stat(input={path=file, root=root})
     when has_root && file != ""
     remote
-let big = stat.?value.?size.orValue(0) > 2000000
+# hcode reads a text of up to 8 MB. A call holds at most 2 MB, so a larger
+# one cannot be written back and is shown to read.
+let big = stat.?value.?size.orValue(0) > 8000000
+let only_read = stat.?value.?size.orValue(0) > 1800000
 query content = blood_code.file.file_read(input={path=file, root=root})
     when has_root && file != "" && stat.?value.?exists.orValue(false) && !stat.?value.?is_dir.orValue(false) && !is_binary && !big
     remote
 # While another file is read, the answer for the one before is still here.
-let read = content.?value.hasValue() && (!content.loading || content.?value.?path.orValue("") == file || content.?value.?path.orValue("").endsWith("/" + file))
+let read = content.?fresh.hasValue() && (!content.loading || content.?fresh.?path.orValue("") == file || content.?fresh.?path.orValue("").endsWith("/" + file))
 let draft = drafts.filter(d, d.path == file)
 let dirty = draft.exists(d, d.was != d.text)
 # A file that was saved keeps its text until it is read again.
-let original = size(draft) > 0 && (dirty || !read || content.loading) ? draft[0].was : content.?value.?content.orValue("")
+let original = size(draft) > 0 && (dirty || !read || content.loading) ? draft[0].was : content.?fresh.?content.orValue("")
 let shown = dirty ? draft[0].text : original
 let unsaved = drafts.filter(d, d.was != d.text).map(d, d.path)
 let any_dirty = size(unsaved) > 0
+guard any_dirty ((size(unsaved) == 1 ? unsaved[0] + " is" : string(size(unsaved)) + " files are") + " not saved")
 let all_tabs = file != "" && !(file in tabs) ? tabs + [file] : tabs
 query found = blood_code.file.file_find(input={path="", root=root, patterns=["*" + needle + "*"], recursive=true, max_depth=12, ignore=[], skip_default_ignore=false})
     when has_root && !grep && size(needle) >= 2
@@ -142,7 +142,7 @@ query found = blood_code.file.file_find(input={path="", root=root, patterns=["*"
 query delcount = blood_code.file.file_find(input={path=deleting, root=root, patterns=["*"], recursive=true, max_depth=30, ignore=[], skip_default_ignore=true})
     when deleting != ""
     remote
-let base = croot.?value.hasValue() && content.?value.hasValue() ? content.?value.?path.orValue("").replace("/" + file, "") : ""
+let base = croot.?value.hasValue() && content.?fresh.hasValue() ? content.?fresh.?path.orValue("").replace("/" + file, "") : ""
 fn rel_of(p: string, b: string) -> string = b != "" && p.startsWith(b + "/") ? p.substring(size(b) + 1) : p
 let found_rows = found.?value.?entries.orValue([]).filter(e, string(e.kind) == "file").map(e, {path=e.path, name=e.name})
 let picked_is_dir = picked == "" || kids.exists(k, k.id == picked && k.folder)
@@ -275,7 +275,8 @@ action delete_entry() = call blood_code.file.file_delete(input={path=deleting, r
 
 action archive() = call blood_code.file.dir_archive(input={path=here, root=root, format="tgz", scratchpad=pad})
     remote
-    on ok: toast ok ("Packed " + result.filename + " (" + string(result.size) + " bytes) into scratchpad " + result.scratchpad) action "Download": browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/scratchpads/" + result.scratchpad + "/" + result.filename)
+    on ok
+        toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
     on err: toast error ("file.dir_archive: " + err.message)
 
 # Save: the disk is read first. When it still has what was read, the text is
@@ -313,9 +314,11 @@ action write(p: string, text: string) = call blood_code.file.file_write(input={p
         set close_after = ""
         toast error ("Nothing was saved. file.file_write: " + err.message)
 
+let writing = save.running || write.running
+
 action save_path(p: string) = local
     do
-        if drafts.exists(d, d.path == p && d.was != d.text) && !save.running && !write.running: save(p=p, was=drafts.filter(d, d.path == p)[0].was, text=drafts.filter(d, d.path == p)[0].text)
+        if drafts.exists(d, d.path == p && d.was != d.text) && !writing: save(p=p, was=drafts.filter(d, d.path == p)[0].was, text=drafts.filter(d, d.path == p)[0].text)
 
 command save_file "Save the file" keys="Mod+S"
     save_path(p=file)
@@ -337,12 +340,6 @@ action close_tab(p: string) = local
         if p == file: set tabs = all_tabs
         if p == file: set file = tabs.indexOf(p) > 0 ? tabs[tabs.indexOf(p) - 1] : size(tabs) > 1 ? tabs[1] : ""
         set tabs = tabs.filter(t, t != p)
-
-# Another screen: with something not saved, CodeFrame asks first.
-action leave(to: string) = local
-    do
-        if any_dirty: set leaving = to
-        if !any_dirty: browse to
 
 # The doc generator: a scratchpad for the output (scratchpad.resolve, a
 # fresh one), then `hdocs build` as a job in the folder
@@ -398,7 +395,7 @@ action pick_file(to: string) = local
         set file = to
         set line = -1
 
-CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_off external_side_toggle=true
+CodeFrame "editor" fill=true side_off<=>nav_off external_side_toggle=true
     # The work that waits, one piece at a time: the folders the address
     # opens, an address from the search, the next folder to read.
     for x in [target].filter(t, !seeded && t != "") key x max 1
@@ -415,7 +412,7 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                 if !read_dir.running: set reading = d
                 if !read_dir.running: read_dir(d=d)
     # Compact single-line editor toolbar: navigation toggle, root switcher,
-    # current path, and repository actions (Publish, Changes, Terminal, Forge, SCM).
+    # current path, and repository actions (Changes, Terminal, Forge, SCM).
     El style="display:flex;align-items:center;gap:8px;min-height:36px;padding-bottom:6px;border-bottom:1px solid var(--line)"
         if nav_off
             El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation" style="flex:none"
@@ -449,10 +446,8 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                 Text (file != "" ? file : dir) tone=mut size=13 mono=true
         if repo != ""
             Row gap=1 align=center
-                Button "Publish…" icon="compass" size=sm
-                    on click: set pub_open = true
                 Button "Changes" size=sm
-                    on click: leave(to="changes?repo=" + repo)
+                    on click: browse ("changes?repo=" + repo)
                 Button "Terminal ↗" size=sm
                     on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/hero_proc/ui/terminal?cwd=" + repo_path)
                 Button "Forge" size=sm
@@ -480,14 +475,11 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                                 set dialog = "folder"
                         MenuButton label="⋯" size=sm
                             slot menu
-                                if repo != ""
-                                    MenuItem "Publish to Aggregator…" icon="compass"
-                                        on click: set pub_open = true
                                 MenuItem "Doc generator…"
                                     on click
                                         set gen_name = "docs_" + (here == "" ? root_label.split(" ").last().orValue("root") : here.split("/").last().orValue(here))
                                         set gen_dir = here
-                                MenuItem "Download folder (.tgz)"
+                                MenuItem "Pack the folder (.tgz)"
                                     on click: archive()
                                 MenuSeparator
                                 MenuItem "Rename" disabled=(picked == "")
@@ -545,7 +537,7 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                                 set failed_dirs = []
                     elif "" in loaded && kids.filter(k, k.parent == "").size() == 0
                         EmptyState ("Nothing in " + root_label)
-                    Tree items lazy=true expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed selected=(file != "" ? file : dir) key="editor-tree"
+                    Tree items lazy=true expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed selected=(file != "" ? file : dir)
                         on select
                             set picked = key
                             if kids.exists(k, k.id == key && !k.folder): pick_file(to=key)
@@ -614,15 +606,11 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                         on retry: reload stat
                 elif !stat.?value.?exists.orValue(false)
                     EmptyState ("No file " + file + " in " + root_label)
-                elif is_image
-                    Column gap=2
-                        Text (file + " · " + string(stat.?value.?size.orValue(0)) + " bytes") tone=mut
-                        Image ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/webdav/" + (pad != "" ? "scratchpads/" + pad : "repos/" + repo) + "/" + file)
                 elif is_binary || big
                     Column gap=2
-                        Alert ("This file is " + (is_binary ? "binary" : "too large to edit") + " (" + string(stat.?value.?size.orValue(0)) + " bytes): it is not loaded into the editor.") tone=info
-                        Button "Open raw"
-                            on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/webdav/" + (pad != "" ? "scratchpads/" + pad : "repos/" + repo) + "/" + file)
+                        Alert ("This file is " + (is_image ? "a picture" : is_binary ? "binary" : "too large to edit") + " (" + string(stat.?value.?size.orValue(0)) + " bytes): it is not loaded into the editor.") tone=info
+                        if abs != ""
+                            CopyButton abs label="Copy the path" what=("the path of " + file) size=sm
                 elif !read && !dirty && !content.?error.hasValue()
                     Skeleton rows=10
                 elif content.?error.hasValue() && !dirty
@@ -630,7 +618,9 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                         on retry: reload content
                 else
                     for v in [file + "#" + string(version)] key v max 1
-                        SourceEditor file original=original text=shown root=root abs=abs repo=repo_path goto<=>line busy=(save.running || write.running)
+                        if only_read
+                            Alert ("Too large to change here: " + bytes(stat.?value.?size.orValue(0)) + ". Up to 1.8 MB can be saved.") tone=info
+                        SourceEditor file original=original text=shown root=root abs=abs repo=repo_path goto<=>line busy=writing readonly=only_read
                             on edited: set drafts = drafts.filter(d, d.path != file) + [{path=file, was=original, text=text}]
                             on save: save_path(p=file)
                             on revert: drop_draft(p=file)
@@ -638,7 +628,7 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                 Panel "Source control" width=280
                     SourceControl repo path=repo_path closable=true
                         on open: pick_file(to=file)
-                        on leave: leave(to=to)
+                        on leave: browse to
                         on changed
                             reload git
                             reload stat
@@ -650,9 +640,9 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
             Row gap=2 align=center wrap=true
                 Text ("The result goes to the scratchpad " + gen_pad + ".") tone=mut size=12
                 Button "Open the result in the editor" size=sm
-                    on click: leave(to="editor?pad=" + gen_pad)
-                Button "Browse the result ↗" size=sm
-                    on click: browse ("/" + (ui.node == "" ? "local" : ui.node) + "/blood_code/scratchpads/" + gen_pad + "/")
+                    on click: browse ("editor?pad=" + gen_pad)
+                Button "Open the scratchpad" size=sm
+                    on click: go scratchpad(name=gen_pad)
     Modal ("Build " + (gen_dir == "" ? root_label : gen_dir) + " with the doc generator") open=(gen_dir != "~") width=560
         on close: set gen_dir = "~"
         Column gap=3
@@ -726,7 +716,5 @@ CodeFrame "editor" dirty=any_dirty leaving<=>leaving fill=true side_off<=>nav_of
                         drop_draft(p=clash)
                         set clash = ""
                         set close_after = ""
-            Button (clash_why == "" ? "Write mine over it" : "Write mine anyway") tone=danger disabled=write.running
+            Button (clash_why == "" ? "Write mine over it" : "Write mine anyway") tone=danger disabled=writing
                 on click: write(p=clash, text=mine)
-    PublishModal open=pub_open repo=repo rel_path=here branch="trunk"
-        on close: set pub_open = false

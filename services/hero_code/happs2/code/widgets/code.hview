@@ -12,3 +12,13 @@ component SyncState(ahead: int, behind: int, dirty: int)
         if ahead == 0 && behind == 0 && dirty == 0
             Text "in sync" tone=faint
 
+# In a dialog with typed text: closing the dialog asks first, for hnav asks
+# when a press takes away the part of the page that has a `guard`.
+component Unsaved(what: string, on: bool)
+    guard on (what)
+
+# The same for a whole form as one text: what it is when the dialog opens is
+# what is saved.
+component UnsavedForm(what: string, now: string)
+    state was: string = now
+    guard now != was (what)

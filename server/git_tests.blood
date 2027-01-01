@@ -1,0 +1,95 @@
+/// On repositories of their own in target/, which are made here and taken away again.
+namespace workbench
+
+priv fn git(at: str, words: str) -> str needs { std.sys.Process } fails { git_work.Trouble } { git_work.run(at, words.split(" "), 1)? }
+
+priv fn commit(at: str, file: str, text: str) needs { std.sys.Process, std.sys.Fs } fails { git_work.Trouble, std.sys.IoError } {
+    std.sys.write_text("$at/$file", text)?
+    let _ = git(at, "add -A")?
+    let _ = git(at, "-c user.name=test -c user.email=test@example.org commit -q -m test_$file")?
+}
+
+/// A forge that is a folder, and two clones of it: `mine` and `hers`.
+priv fn two_clones(name: str) -> str needs { std.sys.Process, std.sys.Fs } fails { git_work.Trouble, std.sys.IoError } {
+    let top = "${std.sys.Fs.resolve(".")?}/target/test_$name"
+    std.sys.Fs.remove_tree(top) ?? ()
+    std.sys.Fs.make_dir_all(top)?
+    let _ = git(top, "init -q --bare -b main forge.git")?
+    for c in ["mine", "hers"] {
+        let _ = git(top, "clone -q $top/forge.git $c")?
+        let _ = git("$top/$c", "config user.name test")?
+        let _ = git("$top/$c", "config user.email test@example.org")?
+        let _ = git("$top/$c", "config commit.gpgsign false")?
+    }
+    let hers = "$top/hers"
+    let _ = git(hers, "checkout -q -B main")?
+    commit(hers, "a.txt", "one\n")?
+    let _ = git(hers, "push -q -u origin main")?
+    let _ = git("$top/mine", "pull -q origin main")?
+    let _ = git("$top/mine", "checkout -q -B main origin/main")?
+    top
+}
+
+priv fn merge(branch: str) -> Result<workbench.git_flow.GitFlowResult, rpcbin.Fault> needs { workbench.git_flow.GitFlowApi } { try workbench.git_flow.GitFlowApi.merge_branch(workbench.git_flow.GitFlowMergeBranchRequest { repo_name: "mine", branch: branch.clone() }) }
+
+test "a branch is merged, and one that does not fit leaves everything as it was" {
+    provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
+        let top = two_clones("merge")?
+        defer { std.sys.Fs.remove_tree(top) ?? () }
+        let hers = "$top/hers"
+        let mine = "$top/mine"
+        let _ = git(hers, "checkout -q -b more")?
+        commit(hers, "b.txt", "b\n")?
+        let _ = git(hers, "push -q origin more")?
+        provide { Home.Is(facts_in(top), no_place()), workbench.git_flow.GitFlowApi.Live } {
+            assert merge("nothing")?.outcome == "skipped"
+            let r = merge("more")?
+            assert r.outcome == "merged" && r.committed && r.branch == "main" && std.sys.Fs.exists("$mine/b.txt")?
+            assert merge("more")?.outcome == "synced"
+            // Nothing of it went to the forge.
+            assert git(top, "--git-dir=$top/forge.git log --format=%s main")?.trim() == "test_a.txt"
+            // Work that is not committed is not put at risk.
+            commit(hers, "a.txt", "two\n")?
+            let _ = git(hers, "push -q origin more")?
+            std.sys.write_text("$mine/a.txt", "mine\n")?
+            assert merge("more") is .Err(_) && git(mine, "diff --name-only")?.trim() == "a.txt"
+            commit(mine, "a.txt", "mine\n")?
+            let head = git(mine, "rev-parse HEAD")?
+            let no = merge("more")
+            assert no is .Err(f) && f.text.contains("a.txt")
+            assert git(mine, "rev-parse HEAD")? == head && git(mine, "status --porcelain")? == "" && std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "mine\n"
+            assert merge("--abort") is .Err(_)
+            // No router runs at the place of this test.
+            let s = workbench.git_flow.GitFlowApi.ai_status()?
+            assert !s.model_ok && s.model_reason == .Some("hero_router does not run") && !s.agent_ok
+        }
+    }
+}
+
+test "a clone beside its forge: the same, behind, or with commits of its own" {
+    provide { std.sys.Host } {
+        let top = two_clones("beside")?
+        defer { std.sys.Fs.remove_tree(top) ?? () }
+        let mine = "$top/mine"
+        assert workbench.system.beside(mine) == .Same
+        commit("$top/hers", "c.txt", "c\n")?
+        let _ = git("$top/hers", "push -q origin main")?
+        assert workbench.system.beside(mine) == .Behind
+        commit(mine, "d.txt", "d\n")?
+        assert workbench.system.beside(mine) == .Own
+        // Ahead only is not behind.
+        let _ = git(mine, "pull -q --no-rebase --no-edit origin main")?
+        assert workbench.system.beside(mine) == .Same
+        let _ = git(mine, "checkout -q --detach")?
+        assert workbench.system.beside(mine) == .Unknown
+    }
+}
+
+test "auto-update leaves the work of a person alone" {
+    let keep = workbench.system.AutoUpdateSettings { enabled: true, interval_mins: 15 }
+    let throw = workbench.system.AutoUpdateSettings { ignore_local_changes: true, ..keep.clone() }
+    assert workbench.system.left_alone(.Behind, false, keep) is .None
+    assert workbench.system.left_alone(.Behind, true, keep) is .Some(_)
+    assert workbench.system.left_alone(.Behind, true, throw) is .None
+    for edited in [true, false] { assert workbench.system.left_alone(.Own, edited, throw) is .Some(_) }
+}

@@ -1,0 +1,8 @@
+/// `router_calls`: what this program asks hero_router: an answer of a model, and a secret by its name.
+/// `api.blood` is written by `make clients`.
+Package {
+    name: "router_calls"
+    deps: [
+        Dep { name: "rpcbin" },
+    ]
+}

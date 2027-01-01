@@ -89,9 +89,10 @@ let named_open = near.filter(d, !d.full && d.dir in open_doms).map(d, d.dir)
 let next_dom = full_open.filter(d, !(d in dloaded) && !(d in dfailed_dirs)).first().orValue("")
 let items = repo_rows.map(r, {id="r:" + r.repo, label=r.repo + " · " + string(r.n), parent="", folder=true}) + near.map(d, {id="d:" + d.dir, label=d.name + (d.bad ? " ✗ invalid" : " ✓") + " · " + string(d.n), parent="r:" + d.repo, folder=true}) + dfiles.filter(f, f.domain_dir in full_open).map(f, {id=f.path, label=f.name, parent="d:" + f.domain_dir, folder=false}) + named.filter(f, f.dir in named_open).map(f, {id=f.path, label=f.name, parent="d:" + f.dir, folder=false})
 let bad_domains = math.sum(summary.?value.?repos.orValue([]).map(r, r.invalid) + [0])
-let original = content.?value.?content.orValue("")
+let original = content.?fresh.?content.orValue("")
 let text = draft_of == file && file != "" ? draft : original
 let dirty = draft_of == file && file != "" && draft != original
+guard dirty (short(file) + " is not saved")
 let domain_of = file != "" ? parent(file) : ""
 let repo_of = rel(file, coderoot).split("/").first().orValue("")
 let all_tabs = (file != "" && !(file in tabs)) ? tabs + [file] : tabs
@@ -183,7 +184,7 @@ let symbols = scope.?value.?symbols.orValue([]) + scope.?value.?builtins.orValue
 let outline = scope.?value.?symbols.orValue([]).filter(s, s.path == file).sortBy(s, s.line)
 let hover = card == "" ? "" : symbols.filter(s, s.name == card).map(s, "`" + s.signature + "`" + (s.doc != "" ? "\n\n" + s.doc : "")).first().orValue("")
 
-CodeFrame "schemas" dirty=dirty
+CodeFrame "schemas"
     Modal (short(file) + " was changed by another program") open=clash width=860
         on close: set clash = false
         Column gap=3
@@ -249,7 +250,7 @@ CodeFrame "schemas" dirty=dirty
                                 set file = dirty ? file : all_tabs.filter(x, x != file).first().orValue("")
                 if file == ""
                     EmptyState "Pick a schema on the left. Every file in a domain directory shares one namespace." icon="doc"
-                elif content.loading && !content.?value.hasValue()
+                elif content.loading && !content.?fresh.hasValue()
                     Skeleton rows=12
                 elif content.?error.hasValue()
                     LoadError of=content method="blood_code.file.file_read" retry=true
@@ -296,7 +297,7 @@ CodeFrame "schemas" dirty=dirty
             Row gap=2
                 Button "Draft" disabled=(instruction.trim() == "" || generate.running)
                     on click: generate(apply=false)
-                Button "Apply…" tone=primary disabled=(!generate.?result.?ok.orValue(false) || generate.running)
+                Button "Apply…" tone=primary disabled=(!generate.?result.?ok.orValue(false) || generate.running || dirty)
                     on click: set applying = true
             if generate.running
                 Text "The model is writing; every attempt is checked…" tone=mut

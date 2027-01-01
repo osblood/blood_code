@@ -85,9 +85,22 @@ priv const OWN_TABLES: str = "
 CREATE TABLE IF NOT EXISTS own_repo (path TEXT PRIMARY KEY, hidden INTEGER NOT NULL DEFAULT 0, tags TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS own_pad (name TEXT PRIMARY KEY, display TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE IF NOT EXISTS own_mcp (name TEXT PRIMARY KEY, entry TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS own_setting (name TEXT PRIMARY KEY, value TEXT NOT NULL);
 "
 
 pub fn make_own_tables() needs { sql.Db } fails { sql.Error } { sql.exec_script(OWN_TABLES)? }
+
+@derive(sql.Row) priv struct KeptSetting { priv value: str }
+
+/// A setting of ours, as JSON.
+pub fn setting(name: str) -> Option<str> needs { sql.Db } fails { rpcbin.Fault } {
+    let found = sql"SELECT value FROM own_setting WHERE name = $name".query_as<KeptSetting>() catch { e => fail store.broken(e) }
+    if found.len() == 0 { .None } else { .Some(found[0].value.clone()) }
+}
+
+pub fn set_setting(name: str, value: str) needs { sql.Db } fails { rpcbin.Fault } {
+    let _ = sql"INSERT INTO own_setting (name, value) VALUES ($name, $value) ON CONFLICT (name) DO UPDATE SET value = excluded.value".exec() catch { e => fail store.broken(e) }
+}
 
 /// A list of words as it is kept in a table.
 pub fn words_of(json: str) -> Vec<str> { std.json.decode<Vec<str>>(json) ?? [] }

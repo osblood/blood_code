@@ -1,0 +1,64 @@
+/// A schema written by a model: each try is checked together with the other files of its domain.
+namespace workbench.oschema
+
+priv const RULES: str = "You write Hero OSchema (`.oschema`) files. Answer with ONLY the complete text of the file: no explanation, no markdown fences, no diff.
+
+The rules of the language:
+- A type is `Name = { field: type }`, one field on a LINE, with no commas between fields. A choice is `Name = \"a\" | \"b\"`.
+- Builtin types: bool, u8..u64, i8..i64, f32, f64, str, otime, ocur, olocation, oaddress, sid.
+- `any` is forbidden. Name a real type.
+- Prefer an empty value (\"\", 0, [], false) over an optional `field?`. Use `?` only when absent and empty differ.
+- `# <Name> [rootobject]` is the only mark of a stored type. It gets `sid`, `created_at` and `updated_at` by itself: never write those.
+- A method takes at most ONE argument. More values go in one request type: `go(input: GoRequest) -> GoResult`.
+- `@index` on a field makes it filterable. Never write `@auth(...)`. `include` does not exist: all files of one folder share one namespace.
+- Every type must be used by a stored type, or by the input or output of a method.
+- `#` begins a note. Lines above a `# ===SCHEMA===` line are text and are not read."
+
+/// Without the fences that a model puts around it all the same.
+pub fn bare(text: str) -> str {
+    let t = text.trim().clone()
+    if !t.starts_with("```") || !t.contains("\n") { return "$t\n" }
+    let lines = t.lines()
+    let to = lines.len()
+    if lines[to - 1].trim() == "```" { to -= 1 }
+    "${std.text.trim(std.text.join([lines[i].clone() for i in 1..to], "\n"))}\n"
+}
+
+priv fn text_of(path: str) -> str needs { std.sys.Fs } { std.text.from_utf8_lossy(std.sys.Fs.read(path) ?? []) }
+
+priv fn problems(path: str, content: str) -> Vec<SchemaDiagnostic> needs { workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } { [diagnostic(w) for w in outline(path, content, false)?.wrong] }
+
+pub fn written(input: SchemaGenerateRequest) -> SchemaGenerateResult needs { workbench.Outside, workbench.Home, git_work.Look, std.sys.Fs } fails { rpcbin.Fault } {
+    let full = code_tree.inside(workbench.Home.facts().code, input.path) catch { o => fail workbench.wrong(o.text) }
+    if !full.ends_with(".oschema") { fail workbench.wrong("'${input.path}' is not a schema") }
+    if input.instruction.trim() == "" { fail workbench.wrong("say what the model must do") }
+    let now = text_of(full)
+    let dir = std.path.parent(full) ?? ""
+    let ask = "Domain `${std.path.file_name(dir) ?? ""}`. File `${std.path.file_name(full) ?? ""}`.\n\nDo this:\n${input.instruction}\n"
+    for e in std.sys.Fs.list(dir) ?? [] {
+        if e.name.ends_with(".oschema") && "$dir/${e.name}" != full { ask = "$ask\n=== ${e.name}, of the same domain: do not write its types again ===\n${text_of("$dir/${e.name}")}\n" }
+    }
+    ask = if now.trim() == "" { "$ask\nThe file is empty or not there yet: write all of it.\n" } else { "$ask\n=== The file as it is now: change this ===\n$now\n" }
+    let said: Vec<(str, str)> = [("user", ask)]
+    let out = SchemaGenerateResult { path: full.clone() }
+    let tries = if input.max_attempts == 0 { 3 } else { std.num.min(input.max_attempts, 5) }
+    for n in 0..tries {
+        out.content = bare(workbench.Outside.model(if input.model.trim() == "" { "fast" } else { input.model.trim() }, RULES, said)?)
+        out.diagnostics = problems(full, out.content)?
+        out.ok = out.diagnostics.len() == 0
+        out.attempts.push(SchemaGenerateAttempt { attempt: n + 1, ok: out.ok, diagnostics: out.diagnostics.clone() })
+        if out.ok { break }
+        said.push(("assistant", out.content.clone()))
+        said.push(("user", "This is not right yet:\n${std.text.join(["- line ${d.line} of ${std.path.file_name(d.path) ?? ""}: ${d.message}" for d in out.diagnostics], "\n")}\nAnswer with the complete file again."))
+    }
+    if !out.ok || !input.apply { return out }
+    // Another program may have written it while the model was thinking.
+    if text_of(full) != now { fail workbench.wrong("the file was changed meanwhile: nothing was written") }
+    if now != "" {
+        out.backup_path = "$full.bak"
+        std.sys.write_text(out.backup_path, now) catch { _ => fail workbench.broken("${out.backup_path} cannot be written: the schema is as it was") }
+    }
+    std.sys.write_text(full, out.content) catch { _ => fail workbench.broken("$full cannot be written") }
+    out.applied = true
+    out
+}

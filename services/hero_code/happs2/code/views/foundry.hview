@@ -18,6 +18,7 @@ state n_error: string = ""
 state branching: bool = false
 state message: string = ""
 state committing: bool = false
+guard message.trim() != "" && !flush.running ("The commit message for " + name + " is not used yet")
 
 query repos = blood_foundry.server.server_list_repositories()
     remote
@@ -51,8 +52,8 @@ action new_branch = call blood_foundry.repo.repo_create_branch(req={repo_name=na
 action flush = call blood_foundry.repo.repo_flush(req={repo_name=name, branch="trunk", message=message.trim()})
     remote
     on ok
-        set committing = false
         set message = ""
+        set committing = false
         toast ok (result.commit == "" ? "Nothing was waiting" : "Committed " + string(result.files_changed) + " files")
         reload commits
     on err: set n_error = err.message

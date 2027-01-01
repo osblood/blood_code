@@ -17,6 +17,6 @@ Package {
         Dep { name: "code_tree" }
         Dep { name: "code_color" }
         Dep { name: "foundry", caps: [.Fs, .Net] }
-        Dep { name: "workbench", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Stdio] }
+        Dep { name: "workbench", caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
     ]
 }

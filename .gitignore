@@ -70,6 +70,7 @@ Thumbs.db
 !/lib/foundry/
 !/lib/git_work/
 !/lib/proc/
+!/lib/router_calls/
 !/lib/schema_read/
 !/lib/skill_book/
 

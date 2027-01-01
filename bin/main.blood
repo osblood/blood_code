@@ -2,7 +2,7 @@
 namespace workbench
 
 pub fn main() -> u8 {
-    provide { std.os.Libc, std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native, Inside, Allocator } {
+    provide { std.os.Libc, std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native, http.DnsLookup, tls.Unaudited, http.Client.Live, Inside, Allocator } {
         run_main()
     }
 }

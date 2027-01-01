@@ -1,6 +1,6 @@
 # Overview
 
-Blood Code is the native coding workbench for a Hero workstation, written in the Blood language. It brings together your local Git repositories, Foundry repositories, code editor, unified diff viewer, cross-repository search, OSchema browser, AI expert tooling (Skills, MCP servers, and Contexts), documentation collections, scratchpads, VFS network drives, and background job runner behind one fast binary-RPC service (`hcode`) and two desktop interfaces (`hcode_ui` and Hero Navigator `hnav`).
+Blood Code is the native coding workbench for a Hero workstation, written in the Blood language. It brings together your local Git repositories, Foundry repositories, code editor, unified diff viewer, cross-repository search, OSchema browser, AI expert tooling (Skills, MCP servers, and Contexts), documentation collections, scratchpads, VFS network drives, and background job runner behind one fast binary-RPC service (`hcode`) and its screens in Hero Navigator (`hnav`).
 
 > **Part of Hero OS.** [Hero OS](https://bloodos.twin.tf/hero-os/) is all our apps together: one place to work for people and agents, on a machine that is yours. `hcode` is one of them.
 
@@ -21,12 +21,12 @@ Blood Code replaces scattered terminal windows and browser tabs with a single wo
 | **Content, Schemas & Drives** | Discover `.collection_docs` books, manage Scratchpads, inspect parsed `.oschema` outlines across repositories, and mount `Repositories`, `Scratchpads`, and `Collections` over WebDAV via `vfs`. |
 | **Terminal, Jobs & Logs** | Run scripts in `bash`, `python3`, `node`, `git`, `lab`, or `blood` through `hero_proc`, monitor live job status, and filter structured service logs. |
 
-## Two Ways to Open Your Workspace
+## Where You Open Your Workspace
 
-Blood Code ships with two complementary desktop experiences backed by the exact same `blood_code` binary-RPC service:
+The screens are in Hero Navigator. The old window is still there, and goes when nobody needs it any more:
 
-1. **Dedicated Native Workbench (`hcode_ui`)** — A standalone GPU-rendered BloodHeroUI window tuned for fast keyboard-first engineering. It adds the **Today** dashboard, workspace-wide **Search**, `⌘K` command palette, pop-out single-file editor windows (`⌘⇧O`), and live CPU/memory sparklines.
-2. **Hero Navigator App (`hnav`)** — Blood Code embeds its declarative `.hview` application inside `services/hero_code/happs2/code/`, letting you open Repositories, Editor, Skills, Contexts, Books, Schemas, and Operations directly inside Hero Navigator alongside your other Hero apps.
+1. **Hero Navigator App (`hnav`)** — `hcode` carries its own screens (`services/hero_code/happs2/code/`): Repositories, Changes, Editor, Search, Skills, Contexts, Collections, Schemas, Scratchpads, Drives, Foundry, Jobs, Scripts and Logs. They open next to your other Hero apps, and ask before something that is not saved is left.
+2. **The old window (`hcode_ui`)** — A window of its own over the same service. The pictures in this manual that name `hcode_ui` are of it.
 
 <!-- mdbooklet:image width="100%" align="center" caption="Blood Code running inside Hero Navigator (hnav) via services/hero_code/happs2/code: browsing, filtering, validating, and syncing workspace Skills." -->
 ![Blood Code Skills view inside Hero Navigator](./img/09_hnav_skills.png)

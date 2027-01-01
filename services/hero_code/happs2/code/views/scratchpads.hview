@@ -1,18 +1,17 @@
 # Scratchpads (CODE-EDIT-S02): every scratchpad with its tags, size and last
-# change, and every live share link with Revoke. Find, tag and tab are in the
+# change. Find and tag are in the
 # address (UI-R02); a row opens the pad, its menu holds the rest
 # (CODE-PAD-R01..R07, R15..R19, R25).
 view scratchpads "Scratchpads"
 
 import "widgets/frame"
-import "widgets/pads"
-import "widgets/know"
+import "widgets/code"
 
 use blood_code.scratchpad
+use blood_code.file
 
 state q: string = "" route
 state tag: string = "" route
-state tab: string = "pads" route
 
 state adding: bool = false
 state title: string = ""
@@ -26,8 +25,6 @@ state agent: bool = false
 
 query pads = blood_code.scratchpad.list()
     remote
-query shares = blood_code.scratchpad.share_list()
-    remote
 
 # The canonical folder name, as hero_code derives it (scratchpad.mcp
 # namefix): lowercase, a-z 0-9 and _, runs of anything else one _.
@@ -38,7 +35,6 @@ let all = pads.?value.orValue([])
 let word = q.trim().lowerAscii()
 let rows = all.filter(p, (word == "" || p.canonical_name.lowerAscii().contains(word) || p.display_name.lowerAscii().contains(word) || p.description.lowerAscii().contains(word)) && (tag == "" || tag in p.tags))
 let tags = all.map(p, p.tags).flatten().distinct().sort()
-let share_n = shares.?value.orValue([]).size()
 let new_name = canon(title)
 let scanned = all.map(p, p.scanned).sort().last().orValue(0)
 
@@ -48,6 +44,12 @@ action agent_info = call blood_code.scratchpad.mcp()
     remote
     on ok: set agent = true
     on err: toast error err.message
+
+# All of a pad in one file, in the scratchpad "archives".
+action pack(name: string) = call blood_code.file.dir_archive(input={path="", root={kind="scratchpad", name=name}, format="tgz"})
+    remote
+    on ok: toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+    on err: toast error ("file.dir_archive: " + err.message)
 
 action rescan = call blood_code.scratchpad.scan()
     remote
@@ -100,9 +102,7 @@ CodeFrame "scratchpads" count=all.size()
             on click
                 set create_error = ""
                 set adding = true
-    KnowTabs tabs=[{label="Scratchpads " + string(all.size()), to="pads"}, {label="Shares " + string(share_n), to="shares"}] on=tab
-        on pick: set tab = to
-    if tab != "shares"
+    for p in [1] key p max 1
         Column gap=3
             Row gap=2 align=center wrap=true
                 TextInput value<=>q placeholder="Find a scratchpad" label="Find a scratchpad"
@@ -146,12 +146,10 @@ CodeFrame "scratchpads" count=all.size()
                             menu
                                 MenuItem "Open"
                                     on click: go scratchpad(name=p.canonical_name)
-                                MenuItem "Copy WebDAV address"
-                                    on click
-                                        copy ("/" + node + "/blood_code/webdav/scratch/" + p.canonical_name + "/")
-                                        toast ("Copied the WebDAV address of " + p.canonical_name)
-                                MenuItem "Download"
-                                    on click: browse ("/" + node + "/blood_code/scratchpads/" + p.canonical_name + "/download")
+                                MenuItem "Open in Drives"
+                                    on click: go drives(drive="scratchpads", path=p.canonical_name)
+                                MenuItem "Pack as one file"
+                                    on click: pack(name=p.canonical_name)
                                 MenuItem "Edit…"
                                     on click
                                         set e_title = p.display_name
@@ -166,10 +164,6 @@ CodeFrame "scratchpads" count=all.size()
                             EmptyState "No scratchpad matches"
                         else
                             EmptyState "No scratchpad yet. Agents and people write notes, drafts and small sites here."
-    else
-        PadShares shares=shares.?value.orValue([]) of=shares
-            on changed: reload shares
-            on retry: reload shares
     Modal "New scratchpad" open=adding
         on close: set adding = false
         Column gap=3
@@ -186,6 +180,7 @@ CodeFrame "scratchpads" count=all.size()
                 on click: create()
     Modal ("Edit " + editing) open=(editing != "")
         on close: set editing = ""
+        Unsaved ("What you typed for " + editing + " is not saved") on=all.exists(p, p.canonical_name == editing && (p.display_name != e_title || p.description != e_description || p.tags != e_tags))
         Column gap=3
             Field "Display name" hint=("The folder stays " + editing)
                 TextInput value<=>e_title
@@ -203,4 +198,4 @@ CodeFrame "scratchpads" count=all.size()
     Modal "Agent information" open=agent width=640
         on close: set agent = false
         Column gap=2
-            KeyValue [["Root", root], ["Naming", agent_info.?result.?namefix.orValue("")], ["Raw file", "/" + node + "/blood_code" + agent_info.?result.?raw_url_pattern.orValue("")], ["Site", "/" + node + "/blood_code" + agent_info.?result.?site_url_pattern.orValue("")], ["Download", "/" + node + "/blood_code" + agent_info.?result.?download_url_pattern.orValue("")], ["List call", agent_info.?result.?list_rpc.orValue("")], ["Resolve call", agent_info.?result.?resolve_rpc.orValue("")]]
+            KeyValue [["Root", root], ["Naming", agent_info.?result.?namefix.orValue("")], ["List call", agent_info.?result.?list_rpc.orValue("")], ["Resolve call", agent_info.?result.?resolve_rpc.orValue("")]]

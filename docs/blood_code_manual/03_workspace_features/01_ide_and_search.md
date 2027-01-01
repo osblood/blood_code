@@ -17,7 +17,7 @@ Blood Code renders its own line-by-line code editor on top of BloodHeroUI and th
   - Press `⌘B` to collapse the left navigation rail to icon-only mode.
   - Press `⌘⇧B` to hide or restore the repository file tree.
   - Press `⌘⇧F` to expand the active file across the entire window (`Esc` restores the workspace chrome).
-  - Press `⌘⇧O` to open the active file in its own dedicated window (`hcode_ui --file ...`).
+  - Press `⌘⇧O` to open the active file in a window of its own (in Hero Navigator: the right button on a file, **Open in new window**).
 - **Safe file writes:** Every save checks the file's modification state on disk so concurrent edits from a terminal or AI agent are never silently overwritten.
 - **Editing helpers:** Supports line wrapping, undo/redo (`⌘Z` / `⌘⇧Z`), line commenting (`⌘/`), and block indentation (`Tab` / `⇧Tab`).
 

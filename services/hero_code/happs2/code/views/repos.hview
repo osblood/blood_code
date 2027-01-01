@@ -78,6 +78,17 @@ action refresh_forge = call blood_code.code.remote_list(input={force=true})
     on ok: reload forge
     on err: toast error ("The forge could not be read again (code.remote_list): " + err.message)
 
+# Asks every remote what is new; no file of a clone changes.
+action fetch_all = call blood_code.code.fetch_all(input={})
+    remote
+    on ok
+        if result.failed == 0: toast ok (string(result.fetched) + " repositories fetched")
+        if result.failed > 0: toast error (string(result.fetched) + " fetched, " + string(result.failed) + " failed: " + result.errors.join("; "))
+        rescan()
+    on err: toast error ("code.fetch_all: " + err.message)
+command fetch_every "Fetch all repositories"
+    if !fetch_all.running: fetch_all()
+
 action rescan = call blood_code.code.list(input={force=true})
     remote
     on ok
@@ -211,6 +222,8 @@ CodeFrame "repos" count=all.size()
             Button (refresh_forge.running ? "Reading the forge…" : "Refresh") icon="refresh" disabled=refresh_forge.running
                 on click: refresh_forge()
         else
+            Button (fetch_all.running ? "Fetching…" : "Fetch all") disabled=fetch_all.running
+                on click: fetch_all()
             Button (rescan.running ? "Scanning…" : "Rescan") icon="refresh" disabled=rescan.running
                 on click: rescan()
         Button "Add a repository" tone=primary

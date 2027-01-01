@@ -17,6 +17,7 @@ state job: string = "" route
 state engine: string = ""
 state script: string = ""
 state touched: bool = false
+state ran: string = ""
 state minutes: string = "10"
 
 query repos = blood_code.code.list(input={force=false})
@@ -35,9 +36,11 @@ let what = engine != "" ? engine : old.?value.?engine.orValue("bash")
 # Those of a person: a pull or a build of a repository has a name of its own.
 let mine = recent.?value.orValue([]).filter(j, j.?script.orValue("") != "")
 
+guard touched && script.trim() != "" && script != ran "The script is not kept: it was not run"
 action start = call blood_code.job.submit(input={engine=what, inline_source=text, working_dir=dir, timeout_ms=int(minutes) * 60000, env_vars={}, notify=false})
     remote
     on ok
+        set ran = text
         set job = result
         reload recent
     on err: toast error ("job.submit: " + err.message)
@@ -45,7 +48,7 @@ action start = call blood_code.job.submit(input={engine=what, inline_source=text
 command run_script "Run the script" keys="Mod+Enter"
     if text.trim() != "" && !start.running && (repo == "" || dir != ""): start()
 
-CodeFrame "run" dirty=(touched && script.trim() != "" && job == "")
+CodeFrame "run"
     PageHead "Scripts" sub="hero_proc runs it on this Hero, as you"
         Button "Run" tone=primary icon="play" disabled=(text.trim() == "" || start.running || (repo != "" && dir == ""))
             on click: start()

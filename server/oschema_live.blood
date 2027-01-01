@@ -16,6 +16,8 @@ priv fn symbol(s: schema_read.Symbol) -> SchemaSymbol {
     }
 }
 
+priv fn diagnostic(w: schema_read.Wrong) -> SchemaDiagnostic { SchemaDiagnostic { severity: .Error, line: w.line.to_u32(), column: w.column.to_u32(), message: w.what.clone(), phase: if w.what.starts_with("expected") { .Parse } else { .References }, path: w.file.clone() } }
+
 priv const MOST: u64 = 20_000
 
 priv struct Found { priv files: Vec<str>, priv dirs: u32 }
@@ -50,7 +52,7 @@ priv fn scanned(input: SchemaScanRequest) -> SchemaScanResult needs { workbench.
     out
 }
 
-pub layer OschemaApi.Live: OschemaApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+pub layer OschemaApi.Live: OschemaApi needs { workbench.Outside, workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
     fn scan(input: SchemaScanRequest) -> SchemaScanResult fails { rpcbin.Fault } { scanned(input)? }
     fn scan_summary(input: SchemaScanRequest) -> SchemaScanSummary fails { rpcbin.Fault } {
         let s = scanned(input)?
@@ -76,7 +78,7 @@ pub layer OschemaApi.Live: OschemaApi needs { workbench.Home, git_work.Look, std
         let o = outline(input.path, input.content, !input.r#scope)?
         SchemaCheckResult {
             ok: o.wrong.len() == 0, types: o.types.to_u32(), services: o.services.to_u32(), methods: o.methods.to_u32(),
-            diagnostics: [SchemaDiagnostic { severity: .Error, line: w.line.to_u32(), column: w.column.to_u32(), message: w.what.clone(), phase: if w.what.starts_with("expected") { .Parse } else { .References }, path: w.file.clone() } for w in o.wrong],
+            diagnostics: [diagnostic(w) for w in o.wrong],
         }
     }
     fn r#scope(input: SchemaScopeRequest) -> SchemaScopeResult fails { rpcbin.Fault } {
@@ -87,5 +89,5 @@ pub layer OschemaApi.Live: OschemaApi needs { workbench.Home, git_work.Look, std
         for s in outline(input.path, input.content, false)?.symbols { if s.name == input.name { return SchemaLocation { path: s.file.clone(), line: s.line.to_u32(), column: 1, found: true } } }
         SchemaLocation { path: "", found: false }
     }
-    fn generate(input: SchemaGenerateRequest) -> SchemaGenerateResult fails { rpcbin.Fault } { rpcbin.not_made("generate")? }
+    fn generate(input: SchemaGenerateRequest) -> SchemaGenerateResult fails { rpcbin.Fault } { written(input)? }
 }

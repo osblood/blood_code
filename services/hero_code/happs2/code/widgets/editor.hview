@@ -120,8 +120,8 @@ component SourceControl(repo: string, path: string, closable: bool = false)
     action push = call blood_code.git_flow.push(input={repo_name=repo, opts={message=message.trim()}})
         remote
         on ok
-            set asking = false
             set message = ""
+            set asking = false
             toast ok (result.?pull_request.orValue("") != "" ? "Pull request opened: " + result.?pull_request.orValue("") : result.?pushed_to.orValue("") != "" ? "Pushed " + repo + " to " + result.?pushed_to.orValue("") : result.?outcome.orValue("") == "synced" ? "Pushed " + repo + (result.?committed.orValue(false) ? ", with a new commit" : "") : "Push of " + repo + ": " + result.?outcome.orValue("done"))
             reload st
             reload head
@@ -135,6 +135,7 @@ component SourceControl(repo: string, path: string, closable: bool = false)
         when repo != ""
         remote
     state dropping: string = ""
+    guard message.trim() != "" && !push.running "The commit message is not used yet"
     # Here only: nothing goes to the forge.
     action commit = call blood_code.git.commit(input={repo=repo, message=message.trim(), files=[]})
         remote

@@ -21,7 +21,7 @@ priv fn engine(name: str, says: str) -> EngineStatus needs { workbench.Home, git
     EngineStatus { name: name.clone(), available: false, description: .Some(says.clone()) }
 }
 
-pub layer SystemApi.Live: SystemApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
+pub layer SystemApi.Live: SystemApi needs { sql.Db, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
     fn ping() -> str fails { rpcbin.Fault } { workbench.VERSION.clone() }
     fn whoami() -> str fails { rpcbin.Fault } { workbench.Home.facts().user.clone() }
     fn shutdown(force: Option<bool>) -> bool fails { rpcbin.Fault } {
@@ -44,8 +44,8 @@ pub layer SystemApi.Live: SystemApi needs { workbench.Home, git_work.Look, std.s
         let wanted: Vec<(str, str)> = [("bash", "Shell scripts"), ("python3", "Python"), ("node", "JavaScript"), ("bun", "TypeScript"), ("nu", "Nushell"), ("git", "Commits, branches and remotes"), ("lab", "Pull, push and build of Hero repositories"), ("blood", "The Blood compiler")]
         EngineInfoResponse { version: workbench.VERSION.clone(), coderoot: f.code.clone(), socket_path: f.socket.clone(), uptime_secs: up(), engines: [engine(w.0, w.1) for w in wanted] }
     }
-    fn autoupdate_get() -> AutoUpdateStatus fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_get")? }
-    fn autoupdate_set(input: AutoUpdateSettings) -> AutoUpdateStatus fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_set")? }
-    fn autoupdate_run() -> AutoUpdateStatus fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_run")? }
-    fn autoupdate_tick() -> AutoUpdateTickResult fails { rpcbin.Fault } { rpcbin.not_made("autoupdate_tick")? }
+    fn autoupdate_get() -> AutoUpdateStatus fails { rpcbin.Fault } { now_of()? }
+    fn autoupdate_set(input: AutoUpdateSettings) -> AutoUpdateStatus fails { rpcbin.Fault } { keep_settings(input)?; now_of()? }
+    fn autoupdate_run() -> AutoUpdateStatus fails { rpcbin.Fault } { start_now()?; now_of()? }
+    fn autoupdate_tick() -> AutoUpdateTickResult fails { rpcbin.Fault } { tick()? }
 }

@@ -80,7 +80,6 @@ query jobs = blood_code.job.list(input={limit=100, status=""})
     remote
     refresh every 15s
     when path != ""
-query listeners = hero_router.router.router_status()
 
 let branch = st.?value.?branch.orValue(row_branch)
 let entries = st.?value.?entries.orValue([])
@@ -88,8 +87,6 @@ let dirty = entries.size()
 let ahead = st.?value.?ahead.orValue(0)
 let behind = st.?value.?behind.orValue(0)
 let node = ui.node == "" ? "local" : ui.node
-let port = listeners.?value.?tcp_listeners.orValue([]).map(l, l.split(":").last().orValue("9988")).first().orValue("9988")
-let dav_path = "/" + node + "/blood_code/webdav" + dav.?value.?mount_prefix.orValue("/dav/repos/" + name).substring(4) + "/"
 let origin = remotes.?value.orValue([]).filter(r, r.name == "origin").map(r, r.url).first().orValue("")
 let forge_url = full_name == "" ? "" : origin.startsWith("http") ? (origin.endsWith(".git") ? origin.substring(0, size(origin) - 4) : origin) : "https://forge.ourworld.tf/" + full_name
 let my_jobs = jobs.?value.orValue([]).filter(j, j.?name.orValue("").contains(name) || j.?script.orValue("").contains("'" + name + "'") || j.?script.orValue("").contains(path))
@@ -201,7 +198,7 @@ action clone = call blood_code.code.add(input={url_or_name=name, branch=""})
 # Branches (CODE-FORGE-R39…R43, CODE-REPO-R01).
 action switch_to(b: string) = call blood_code.git_flow.switch_branch(input={repo_name=name, branch=b, force=false, online=true, opts={ai="off", message="", no_commit=false, paths=[]}})
     remote
-    confirm {title="Switch " + name + " to " + b + "?", effect="Commits your local work and pushes " + branch + " (the branch you leave) to the forge, then checks out " + b + ".", object=[["Repository", name], ["From", branch], ["To", b]], verb="Switch", tone="primary"}
+    confirm {title="Switch " + name + " to " + b + "?", effect="The files of this clone become those of " + b + ". Nothing is committed or pushed. Work that is not committed goes along, and git refuses when it would be overwritten.", object=[["Repository", name], ["From", branch], ["To", b]], verb="Switch", tone="primary"}
     on ok
         set notice = "On " + result.?branch.orValue(b) + (result.?pushed.orValue(false) ? "; pushed " + result.?pushed_to.orValue("") : "") + (result.?push_error.orValue("") != "" ? "; the push failed: " + result.?push_error.orValue("") : "") + " (" + result.?outcome.orValue("") + ")"
         reload st
@@ -211,7 +208,7 @@ action switch_to(b: string) = call blood_code.git_flow.switch_branch(input={repo
 
 action create_branch(b: string) = call blood_code.git_flow.switch_branch(input={repo_name=name, branch=b, force=true, online=true, opts={ai="off", message="", no_commit=false, paths=[]}})
     remote
-    confirm {title="Create " + b + " in " + name + " and switch to it?", effect="Commits your local work and pushes " + branch + " (the branch you leave), then creates " + b + " here. The new branch is not pushed.", object=[["Repository", name], ["From", branch], ["New branch", b]], verb="Create and switch", tone="primary"}
+    confirm {title="Create " + b + " in " + name + " and switch to it?", effect="A new branch from where " + branch + " is now. Nothing is committed or pushed, and work that is not committed goes along.", object=[["Repository", name], ["From", branch], ["New branch", b]], verb="Create and switch", tone="primary"}
     on ok
         set new_branch = ""
         set notice = "On " + result.?branch.orValue(b) + (result.?pushed.orValue(false) ? "; pushed " + result.?pushed_to.orValue("") : "") + " (" + result.?outcome.orValue("") + ")"
@@ -358,9 +355,11 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                     else
                         KeyValue [["Description", forge.?value.?description.orValue("")], ["Default branch", forge_branches.?value.?default.orValue("")], ["Stars · issues", string(forge.?value.?stars.orValue(0)) + " · " + string(forge.?value.?open_issues.orValue(0)) + " open"], ["Size", string(forge.?value.?size.orValue(0)) + " KB"], ["Hidden", hidden ? "yes" : "no"]]
                 Card "Addresses"
-                    KeyValue [["Forge", forge_url == "" ? "not on the forge" : forge_url], ["WebDAV", dav_path], ["In this app", "repo?name=" + name]]
+                    KeyValue [["Forge", forge_url == "" ? "not on the forge" : forge_url], ["On disk", path], ["In this app", "repo?name=" + name]]
                     Row gap=2 wrap=true
-                        CopyButton ("http://127.0.0.1:" + port + dav_path) label="Copy WebDAV address" what=("the WebDAV address of " + name) size=sm
+                        CopyButton path label="Copy the path" what=("the folder of " + name) size=sm
+                        Button "Open in Drives" size=sm
+                            on click: go drives(drive="repos", path=name)
                         if forge_url != ""
                             CopyButton forge_url label="Copy forge address" what=("the forge address of " + name) size=sm
                         Button "Open in editor" size=sm

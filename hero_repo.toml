@@ -28,7 +28,7 @@ dependencies = []
 [[services.binaries]]
 name = "hcode"
 server_args = ["--server"]
-description = "The server (--server), the commands for people and the standard commands. The window is hcode_ui, in ui/."
+description = "The server (--server), the commands for people and the standard commands. The screens are a happ, shown by hnav."
 
 [[content]]
 name         = "blood_code_docs"

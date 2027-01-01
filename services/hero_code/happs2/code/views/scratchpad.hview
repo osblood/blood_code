@@ -7,18 +7,16 @@
 view scratchpad "Scratchpad"
 
 import "widgets/frame"
-import "widgets/pads"
-import "widgets/know"
+import "widgets/code"
 
 use blood_code.scratchpad
 use blood_code.file
+use blood_code.dav
 
 state name: string = "" route
 state dir: string = "" route
 state file: string = "" route
-state tab: string = "files" route
 
-state sharing: bool = false
 state editing: bool = false
 state e_title: string = ""
 state e_description: string = ""
@@ -35,11 +33,12 @@ query meta = blood_code.scratchpad.meta(input={name=name, path=file})
 query body = blood_code.file.file_read(input={path=file, root={kind="scratchpad", name=name}})
     remote
     when name != "" && file != "" && (meta.?value.?mime.orValue("").startsWith("text/") || file.endsWith(".md") || file.endsWith(".txt") || file.endsWith(".json") || file.endsWith(".toml") || file.endsWith(".html"))
-query shares = blood_code.scratchpad.share_list()
-    remote
 
-let node = ui.node == "" ? "local" : ui.node
-let base = "/" + node + "/blood_code"
+# Where the pad is on the disk.
+query place = blood_code.dav.resolve(input={category="scratch", names=[name]})
+    remote
+    when name != ""
+let on_disk = place.?fresh.?path.orValue("")
 let pad = pads.?value.orValue([]).filter(p, p.canonical_name == name)
 let title = pad.map(p, p.display_name).first().orValue(name)
 let files_n = pad.map(p, p.file_count).first().orValue(0)
@@ -47,10 +46,9 @@ let entries = tree.?value.?entries.orValue([])
 let sorted = entries.filter(e, string(e.kind) == "dir").sortBy(e, e.name) + entries.filter(e, string(e.kind) == "file").sortBy(e, e.name)
 let mime = meta.?value.?mime.orValue("")
 let is_md = file.endsWith(".md") || file.endsWith(".markdown") || mime == "text/markdown"
-let is_text = body.?value.hasValue()
+let is_text = body.?fresh.hasValue()
 let is_image = mime.startsWith("image/")
 let up = dir.lastIndexOf("/") > 0 ? dir.substring(0, dir.lastIndexOf("/")) : ""
-let my_shares = shares.?value.orValue([]).filter(s, s.canonical_name == name).size()
 let has_site = pad.map(p, p.has_index_html).first().orValue(false)
 let fname = file.split("/").last().orValue(file)
 
@@ -76,11 +74,17 @@ action put(file_name: string, text: string) = call blood_code.file.file_write(in
         toast error ("file.file_write: " + err.message)
         reload tree
 
-# Download one file: read it, then hand it to the host's save dialog.
+# Saves a text on this computer.
 action fetch(p: string, file_name: string) = call blood_code.file.file_read(input={path=p, root={kind="scratchpad", name=name}})
     remote
     on ok: save {name=file_name, text=result.content}
-    on err: toast error err.message
+    on err: toast error ("Only a text can be saved from here: " + err.message)
+
+# All of the pad in one file, in the scratchpad "archives".
+action pack = call blood_code.file.dir_archive(input={path="", root={kind="scratchpad", name=name}, format="tgz"})
+    remote
+    on ok: toast ok ("Packed as " + result.filename + " in the scratchpad " + result.scratchpad) action "Copy its path": copy result.archive_path
+    on err: toast error ("file.dir_archive: " + err.message)
 
 action drop(p: string, kind: string) = call blood_code.scratchpad.path_delete(input={name=name, path=p})
     remote
@@ -133,32 +137,21 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                 set e_description = pad.map(p, p.description).first().orValue("")
                 set e_tags = pad.map(p, p.tags).first().orValue([])
                 set editing = true
-        MenuButton "Download" title="Download"
+        MenuButton "More" title="More"
             menu
-                MenuItem "Download all (archive)"
-                    on click: browse (base + "/scratchpads/" + name + "/download")
-                MenuItem "Copy WebDAV address"
-                    on click
-                        copy (base + "/webdav/scratch/" + name + "/")
-                        toast ("Copied the WebDAV address of " + name)
-                if has_site
-                    MenuItem "Open as a site"
-                        on click: browse (base + "/scratchpads/" + name + "/site/index.html")
+                MenuItem "Pack as one file"
+                    on click: pack()
+                MenuItem "Open in Drives"
+                    on click: go drives(drive="scratchpads", path=name)
                 MenuSeparator
                 MenuItem "Delete the scratchpad…" tone=danger
                     on click: remove()
-        Button "Share…" tone=primary disabled=(!tree.?value.hasValue())
-            on click: set sharing = true
     if tree.?error.hasValue() && !tree.?value.hasValue()
         LoadError of=tree method="blood_code.scratchpad.tree" title=("No scratchpad " + name) hint="It may have been deleted or renamed. Go back to Scratchpads." retry=true
             on retry: reload tree
         Link "Back to Scratchpads"
             on click: go scratchpads
     else
-        KnowTabs tabs=[{label="Files", to="files"}, {label="Shares " + string(my_shares), to="shares"}] on=tab
-            on pick: set tab = to
-        # The Files tab is always drawn (taking a Split out of the page is not safe);
-        # the Shares tab adds the live links of this pad under it.
         Column gap=3
             Split height="620px"
                 Panel (name + " / " + dir) width=380
@@ -195,10 +188,8 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                                             if string(f.kind) == "file"
                                                 MenuItem "Download"
                                                     on click: fetch(p=f.path, file_name=f.name)
-                                                MenuItem "Copy raw address"
-                                                    on click
-                                                        copy (base + "/scratchpads/" + name + "/raw/" + f.path)
-                                                        toast ("Copied the address of " + f.name)
+                                                MenuItem "Copy the path"
+                                                    on click: copy (on_disk + "/" + f.path)
                                             MenuSeparator
                                             MenuItem "Delete…" tone=danger
                                                 on click: drop(p=f.path, kind=string(f.kind))
@@ -210,12 +201,11 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                             Row gap=2 align=center wrap=true
                                 Text file mono=true
                                 Spacer
-                                Link "Open raw ↗"
-                                    on click: browse (base + "/scratchpads/" + name + "/raw/" + file)
-                                Link "Copy address"
-                                    on click
-                                        copy (base + "/scratchpads/" + name + "/raw/" + file)
-                                        toast ("Copied the address of " + fname)
+                                if is_text
+                                    Link "Save a copy"
+                                        on click: fetch(p=file, file_name=fname)
+                                Link "Copy the path"
+                                    on click: copy (on_disk + "/" + file)
                                 Link "Delete…"
                                     on click: drop(p=file, kind="file")
                             LoadError of=meta method="blood_code.scratchpad.meta" retry=true
@@ -225,26 +215,15 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
                             if body.loading || meta.loading
                                 Skeleton rows=6
                             elif is_md && is_text
-                                Markdown body.?value.?content.orValue("")
+                                Markdown body.?fresh.?content.orValue("")
                             elif is_text
-                                FileText file text=body.?value.?content.orValue("")
+                                FileText file text=body.?fresh.?content.orValue("")
                             else
                                 Column gap=2
-                                    Text ((is_image ? "An image" : "A binary file") + " (" + mime + "): open it raw, or download it.") tone=mut
-                                    Row gap=2
-                                        Button "Open raw"
-                                            on click: browse (base + "/scratchpads/" + name + "/raw/" + file)
-                                        Button "Download"
-                                            on click: browse (base + "/scratchpads/" + name + "/raw/" + file)
-        if tab == "shares"
-            PadShares shares=shares.?value.orValue([]) of=shares pad=name
-                on changed: reload shares
-                on retry: reload shares
-    PadShareDialog pad=name title=title has_site=has_site file=file open=sharing
-        on close: set sharing = false
-        on made: reload shares
+                                    Text ((is_image ? "A picture (" : "A binary file (") + mime + "): open it from its folder in another program.") tone=mut
     Modal ("Edit " + name) open=editing
         on close: set editing = false
+        Unsaved ("What you typed for " + name + " is not saved") on=pad.exists(p, p.display_name != e_title || p.description != e_description || p.tags != e_tags)
         Column gap=3
             Field "Display name" hint=("The folder stays " + name)
                 TextInput value<=>e_title

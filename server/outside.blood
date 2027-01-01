@@ -1,0 +1,58 @@
+/// What is not on this machine: the Forge, and a model behind hero_router.
+namespace workbench
+
+pub struct Said { pub status: u16, pub body: str }
+
+pub shareable service Outside {
+    /// A question to the API of the Forge, as the person of this Hero. `path` begins after `/api/v1`.
+    fn forge(method: str, path: str, body: str) -> Said fails { rpcbin.Fault }
+    /// The answer of a model. `name` is an alias of hero_router, such as `fast`.
+    fn model(name: str, system: str, said: Vec<(str, str)>) -> str fails { rpcbin.Fault }
+}
+
+pub fn router_peer() -> rpcbin.Peer needs { Home, std.sys.Net } fails { rpcbin.Fault } {
+    let at = Home.proc_place().router
+    let s = provide { rpcbin.Sessions.Remote(at) } { rpcbin.Sessions.session_open_local(rpcbin.LocalSession { service: "hero_router" })? }
+    rpcbin.Peer { service: "hero_router", path: at.path.clone(), session: s.rpc_session.bytes }
+}
+
+priv fn secret(at: rpcbin.Peer, name: str) -> str needs { std.sys.Net } fails { rpcbin.Fault } {
+    provide { router_calls.SecretsCalls.Remote(at.clone()) } { router_calls.SecretsCalls.secret_get_by_key(name)?.value.trim().clone() }
+}
+
+/// The key is asked from hero_router for each question and kept nowhere: not in a file, a log or the words of a program.
+pub layer Outside.Live: Outside needs { Home, http.Client, std.sys.Net } {
+    fn forge(method: str, path: str, body: str) -> Said fails { rpcbin.Fault } {
+        let at = router_peer()?
+        let key = secret(at, "FORGE_TOKEN") catch { _ => fail missing("this Hero has no key for the Forge: set FORGE_TOKEN in the secrets of hero_router") }
+        let host = secret(at, "FORGE_URL") ?? ""
+        if !host.starts_with("https://") { host = "https://forge.ourworld.tf" }
+        if host.ends_with("/") { host = host[0..host.len() - 1].clone() }
+        let url = "$host/api/v1$path"
+        let ask = if method == "PATCH" { http.ClientRequest.patch(url) } else { http.ClientRequest.get(url) }
+        ask = ask.with_header("Accept", "application/json") catch { _ => fail broken("the question to the Forge cannot be made") }
+        ask = ask.with_header("Authorization", "token $key") catch { _ => fail broken("FORGE_TOKEN is not a key") }
+        if body != "" {
+            ask = ask.with_header("Content-Type", "application/json") catch { _ => fail broken("the question to the Forge cannot be made") }
+            ask = ask.with_bytes_body(std.bytes.of_str(body))
+        }
+        // The words of the fault are not passed on: they could hold the question.
+        let r = http.Client.execute(ask) catch { _ => fail broken("the Forge does not answer") }
+        Said { status: r.status, body: std.text.from_utf8_lossy(r.body) }
+    }
+    fn model(name: str, system: str, said: Vec<(str, str)>) -> str fails { rpcbin.Fault } {
+        let words: Vec<router_calls.AiChatMessage> = [router_calls.AiChatMessage { tool_call_id: "", role: "system", content: system.clone() }]
+        for (role, text) in said { words.push(router_calls.AiChatMessage { tool_call_id: "", role: role.clone(), content: text.clone() }) }
+        let r = provide { router_calls.AimodelsCalls.Remote(router_peer()?) } { router_calls.AimodelsCalls.ai_chat(router_calls.AiChatArgs { name: name.clone(), messages: words, context_name: .Some("blood_code"), timeout_s: 180 })? }
+        if r.text.trim() == "" { fail broken("the model '$name' gave no answer") }
+        r.text.clone()
+    }
+}
+
+/// An answer of the Forge that is as it should be, or why not.
+pub fn good_answer(s: Said, what: str) -> str fails { rpcbin.Fault } {
+    if s.status < 300 { return s.body.clone() }
+    if s.status == 404 { fail missing("$what is not on the Forge, or you may not see it") }
+    if s.status == 401 || s.status == 403 { fail wrong("the Forge does not let you do this with $what") }
+    fail broken("the Forge answers ${s.status} for $what: ${cut(s.body, 300)}")
+}

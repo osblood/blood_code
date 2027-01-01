@@ -8,12 +8,12 @@ Before starting Blood Code, make sure your Hero workstation has:
 
 - **Blood toolchain** (0.0.29) installed in `~/.local/blood/`.
 - **`hero_router` and `hero_proc`** running locally so sessions, background jobs, and VFS network drives work seamlessly.
-- **Installed binaries** (`hcode`, `hcode_ui`, and optionally `hnav`) in `~/hero/bin/`.
+- **Installed binaries** (`hcode` and `hnav`) in `~/hero/bin/`.
 
 If you are building from source inside `~/hero/code/blood_code`:
 
 ```bash
-make install   # builds and installs both hcode and hcode_ui into ~/hero/bin
+make install   # builds hcode and installs it into ~/hero/bin
 make run       # starts (or restarts) the hcode service under hero_proc
 ```
 
@@ -28,17 +28,13 @@ hcode --health
 
 ## Opening the Workbench
 
-You can open Blood Code either as its standalone native window or inside Hero Navigator:
+Blood Code opens inside Hero Navigator:
 
 ```bash
-# 1. Dedicated BloodHeroUI workbench window (recommended for daily coding)
-hcode_ui
-
-# 2. Embedded Hero Navigator app (happs2/code)
 hnav --app ~/hero/code/blood_code/services/hero_code/happs2/code
 ```
 
-Use the theme toggle button in the top-right corner of `hcode_ui` to switch between dark and light themes at any time (or pass `--light` to `hnav`).
+Choose the dark or the light theme at the top right. The old window is `hcode_ui`; the walkthrough below shows its pages, and the same pages are in Hero Navigator.
 
 ## Five-Minute Walkthrough
 
@@ -46,7 +42,7 @@ Follow these five steps to get comfortable with the core daily workflow.
 
 ### Step 1: Review Your Workspace on Today
 
-When `hcode_ui` opens, the **Today** page summarizes your entire `$PATH_CODE` workspace at a glance:
+The first page (**Overview** in Hero Navigator, **Today** in the old window) summarizes your entire `$PATH_CODE` workspace at a glance:
 
 - The top metric cards show how many repositories have uncommitted changes, how many are behind upstream, and how many `hero_proc` jobs are currently running or failed.
 - **Your open work** lists every dirty repository with its active branch and change count — click any row to jump straight into its files.

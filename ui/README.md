@@ -1,5 +1,13 @@
 # The window
 
+The happ `services/hero_code/happs2/code`, shown by hnav, takes the place of this window. On the day that this folder goes:
+
+1. delete `ui/`; `repo.mk` then no longer makes or installs `hcode_ui`
+2. take the members that are named above `Workspace` out of `workspace.blood`, and `code_color` out of `lib.own`, `.gitignore`, `README.md` and `lib/`
+3. `~/.local/blood/blood pkg lock`, `make build test lint`
+4. take the chapter parts marked "old window" out of `docs/blood_code_manual`
+5. remove `~/hero/bin/hcode_ui` on each Hero that has it
+
 `hcode_ui` shows the service `blood_code` of this Hero. `make run` starts that service, `make ui-run` opens the window.
 
 It has the pages of hero_code, without Slides: Repositories, IDE, Diffs, Skills, MCPs, Contexts, Books, Scratchpads, WebDAV,

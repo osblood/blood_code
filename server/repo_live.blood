@@ -37,21 +37,46 @@ pub fn heads_of(said: str) -> ForgeBranchesResult {
     r
 }
 
-/// `git` asks the forge with the keys of this machine. What needs the forge's own API is not here.
-pub layer RepoApi.Live: RepoApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } {
+@derive(std.Json) priv struct ForgeSaysUser { priv login: str = "", priv email: str = "", priv html_url: str = "" }
+
+@derive(std.Json) priv struct ForgeSaysRepo { priv full_name: str = "", priv description: str = "", priv default_branch: str = "", priv stars_count: u32 = 0, priv forks_count: u32 = 0, priv open_issues_count: u32 = 0, priv size: u32 = 0, priv created_at: str = "", priv updated_at: str = "" }
+
+priv fn is_full(name: str) -> bool {
+    let p = name.split("/")
+    p.len() == 2 && in_address(name) == name && !p.any({ w => w == "" || w.starts_with(".") })
+}
+
+priv fn when(text: str) -> Option<rpcbin.Time> { let t = std.time.parse_rfc3339(text) ?? return .None; .Some(rpcbin.Time { secs: t.ns / 1_000_000_000 }) }
+
+/// `git` asks the forge with the keys of this machine. The rest goes to its API, with the key that hero_router keeps.
+pub layer RepoApi.Live: RepoApi needs { workbench.Outside, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } {
     fn list(input: ForgeListRequest) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } { rpcbin.not_made("list")? }
-    fn info(full_name: str) -> ForgeRepoDetail fails { rpcbin.Fault } { rpcbin.not_made("info")? }
+    fn info(full_name: str) -> ForgeRepoDetail fails { rpcbin.Fault } {
+        if !is_full(full_name) { fail workbench.wrong("'$full_name' is not <org>/<name>") }
+        let said = workbench.good_answer(workbench.Outside.forge("GET", "/repos/$full_name", "")?, full_name)?
+        let r = std.json.decode<ForgeSaysRepo>(said) catch { _ => fail workbench.broken("the answer of the Forge cannot be read") }
+        ForgeRepoDetail { full_name: r.full_name.clone(), description: .Some(r.description.clone()), branch: .Some(r.default_branch.clone()), local_path: (try workbench.repo_path(full_name)).ok(), stars: .Some(r.stars_count), forks: .Some(r.forks_count), open_issues: .Some(r.open_issues_count), size: .Some(r.size), created: when(r.created_at), updated: when(r.updated_at) }
+    }
     fn create(input: ForgeCreateRequest) -> ForgeCreateResult fails { rpcbin.Fault } { rpcbin.not_made("create")? }
     fn delete(full_name: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("delete")? }
     fn rename(input: ForgeRenameRequest) -> bool fails { rpcbin.Fault } { rpcbin.not_made("rename")? }
     fn search(input: ForgeSearchRequest) -> std.Vec<ForgeRepo> fails { rpcbin.Fault } { rpcbin.not_made("search")? }
     fn clone(input: ForgeCloneRequest) -> ForgeCloneResult fails { rpcbin.Fault } { rpcbin.not_made("clone")? }
-    fn user() -> ForgeUserResult fails { rpcbin.Fault } { rpcbin.not_made("user")? }
+    fn user() -> ForgeUserResult fails { rpcbin.Fault } {
+        let said = workbench.good_answer(workbench.Outside.forge("GET", "/user", "")?, "your account")?
+        let u = std.json.decode<ForgeSaysUser>(said) catch { _ => fail workbench.broken("the answer of the Forge cannot be read") }
+        ForgeUserResult { login: u.login.clone(), email: u.email.clone(), html_url: u.html_url.clone() }
+    }
     fn branches(full_name: str) -> ForgeBranchesResult fails { rpcbin.Fault } {
         let path = workbench.repo_path(full_name)?
         heads_of(git_work.run(path, ["ls-remote", "--symref", "origin", "HEAD", "refs/heads/*"], 1) catch { t => fail workbench.broken(t.text) })
     }
-    fn default_branch_set(input: ForgeSetDefaultBranchRequest) -> bool fails { rpcbin.Fault } { rpcbin.not_made("default_branch_set")? }
+    fn default_branch_set(input: ForgeSetDefaultBranchRequest) -> bool fails { rpcbin.Fault } {
+        if !is_full(input.full_name) { fail workbench.wrong("'${input.full_name}' is not <org>/<name>") }
+        if input.branch.trim() == "" { fail workbench.wrong("say which branch") }
+        let _ = workbench.good_answer(workbench.Outside.forge("PATCH", "/repos/${input.full_name}", "{\"default_branch\":${std.json.encode(input.branch)}}")?, input.full_name)?
+        true
+    }
     fn branch_push(input: ForgePushBranchRequest) -> ForgePushBranchResult fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.full_name)?
         let b = input.branch

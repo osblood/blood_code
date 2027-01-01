@@ -1,6 +1,7 @@
 # Contexts (CODE-EDIT-S04): saved file selections that become one text for
 # a model. The list on the left; the open context on the right: name,
-# description, extensions and collection filters, the code root as a lazy
+# description, extensions (also by kind) and collection filters, a search over
+# all folders, the code root as a lazy
 # tree with tri-state checks (NEW-TreeLazyChecks) whose checked folders are
 # stored as the folder, relative to the code root, the estimate within 1 s of
 # a change, Save, Delete and Render and copy. The open context's sid is in the
@@ -50,6 +51,7 @@ query ctxs = blood_code.context.context_list_full()
 let rows = ctxs.?value.orValue([]).filter(c, find.trim() == "" || c.name.lowerAscii().contains(find.trim().lowerAscii()) || c.?description.orValue("").lowerAscii().contains(find.trim().lowerAscii()))
 let current = ctxs.?value.orValue([]).filter(c, string(c.?sid.orValue("0000")) == sel)
 let editing = sel != ""
+guard touched ((f_name.trim() == "" ? "The new context" : "The context " + f_name.trim()) + " is not saved")
 let next_dir = ([""] + open_dirs).filter(d, !(d in loaded) && !(d in failed) && !(d in failed_dirs)).first().orValue("~")
 # The estimate and the rendered text are reads (x-readonly): the estimate
 # follows the selection once it rests 200 ms, the render the context opened
@@ -60,6 +62,36 @@ query est = blood_code.context.context_estimate(input={selected_paths=e_paths, a
 query rendered = blood_code.context.context_render(sid=render_of)
     when render_of != ""
     remote
+# Extensions that go together, as one button each.
+let kinds = [{label="Rust", of=["rs", "toml"]}, {label="Blood", of=["blood"]}, {label="Docs", of=["md", "txt"]}, {label="Contracts", of=["oschema", "otoml"]}, {label="Flows and views", of=["hflow", "hview"]}, {label="Web", of=["html", "css", "ts", "js"]}, {label="Python", of=["py"]}, {label="Settings", of=["toml", "yaml", "json"]}]
+fn bare(e: string) -> string = e.startsWith(".") ? e.substring(1) : e
+let bare_exts = f_exts.map(e, bare(e.trim().lowerAscii()))
+# A file that the extensions leave out can be ticked, and does not go along.
+fn goes(name: string, exts: [string]) -> bool = size(exts) == 0 || name.lowerAscii().split(".").last().orValue("") in exts
+let shown_kids = kids.map(k, {id=k.id, label=k.label + (k.folder || goes(k.label, bare_exts) ? "" : " (left out)"), parent=k.parent, folder=k.folder})
+# Files of all folders whose name has the word, once the typing rests.
+state wanted: string = ""
+query hits = blood_code.file.file_find(input={path="", patterns=[wanted.contains("*") ? wanted : "*" + wanted + "*"], ignore=[], recursive=true, max_depth=0, skip_default_ignore=false})
+    when editing && wanted != ""
+    remote
+let hit_rows = hits.?fresh.?entries.orValue([]).slice(0, math.least([300, size(hits.?fresh.?entries.orValue([]))]))
+fn ticked(p: string, all: [string]) -> bool = all.exists(x, x == p || p.startsWith(x + "/"))
+action tick(p: string) = local
+    do
+        if !(p in f_paths): set f_paths = f_paths.filter(x, !x.startsWith(p + "/")) + [p]
+        set touched = true
+action untick(p: string) = local
+    do
+        set f_paths = f_paths.filter(x, x != p)
+        set touched = true
+# Render shows what is saved: what was changed is saved first.
+state render_next: bool = false
+action show_render() = local
+    do
+        set render_next = false
+        set rendering = true
+        set render_of = sel
+        reload rendered
 let tokens = est.?value.?token_count.orValue(0)
 let est_key = f_paths.join("|") + "#" + f_exts.join(",") + "#" + f_cols.join(",")
 fn kb(n: int) -> string = n >= 1048576 ? string(n / 1048576) + "." + string((n % 1048576) * 10 / 1048576) + " MB" : n >= 1024 ? string(n / 1024) + " KB" : string(n) + " B"
@@ -103,7 +135,10 @@ action create = call blood_code.context.context_set(data={name=f_name.trim(), de
         set sel = result
         set form_of = result
         reload ctxs
-    on err: toast error ("context.context_set: " + err.message)
+        if render_next: show_render()
+    on err
+        set render_next = false
+        toast error ("context.context_set: " + err.message)
 
 action save = call blood_code.context.context_set(data={sid=current.map(c, c.?sid.orValue("0000")).first().orValue("0000"), name=f_name.trim(), description=f_desc.trim(), allowed_extensions=f_exts, collection_filters=f_cols, selected_paths=f_paths})
     remote
@@ -113,7 +148,10 @@ action save = call blood_code.context.context_set(data={sid=current.map(c, c.?si
         set sel = result
         set form_of = result
         reload ctxs
-    on err: toast error ("context.context_set: " + err.message)
+        if render_next: show_render()
+    on err
+        set render_next = false
+        toast error ("context.context_set: " + err.message)
 
 action remove = call blood_code.context.context_delete(sid=sel)
     remote
@@ -139,7 +177,7 @@ action go_to(to: string) = local
         if !touched: set rendering = false
         if !touched: set sel = to
 
-CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
+CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
     # The work that waits: a folder to read, the form to fill, an estimate.
     for d in [next_dir].filter(x, x != "~" && editing) key d max 1
         Debounce d
@@ -154,6 +192,9 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
                 set e_paths = f_paths
                 set e_exts = f_exts
                 set e_cols = f_cols
+    for w in [tree_q.trim()].filter(x, x != wanted) key w max 1
+        Debounce w
+            on settle: set wanted = size(w) > 1 ? w : ""
     PageHead "Contexts" sub=("Saved file selections for prompts · " + string(ctxs.?value.orValue([]).size()) + (ctxs.?value.orValue([]).size() == 1 ? " context" : " contexts"))
         Button "New context" tone=(editing ? "neutral" : "primary")
             on click: go_to(to="new")
@@ -163,8 +204,8 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
                 on click
                     if sel == "new": create()
                     if sel != "new": save()
-    Grid columns=3 gap=4
-        Column gap=2
+    Row gap=4 align=start
+        Column gap=2 width="280px"
             TextInput value<=>find placeholder="Find a context"
             match ctxs
                 loading
@@ -186,10 +227,10 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
                         if rows.size() == 0
                             Text ("No context matches " + find) tone=mut
         if !editing
-            El style="grid-column:span 2"
+            Column grow=1
                 EmptyState "Pick a context on the left, or make a new one." icon="doc"
         else
-            El style="grid-column:span 2;display:flex;flex-direction:column;gap:10px"
+            Column grow=1 gap=3
                 Grid columns=2 gap=3
                     Field "Name" error=(touched && f_name.trim() == "" ? "A name is required" : "")
                         TextInput value<=>f_name placeholder="navigator_specs"
@@ -205,14 +246,42 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
                             on change
                                 set f_cols = value == "all" ? [] : [value]
                                 set touched = true
+                Row gap=1 align=center wrap=true
+                    Button "Every text file" size=sm tone=(size(f_exts) == 0 ? "primary" : "neutral")
+                        on click
+                            set f_exts = []
+                            set touched = true
+                    for k in kinds key k.label max 12
+                        Button k.label size=sm tone=(k.of.all(e, e in bare_exts) ? "primary" : "neutral")
+                            on click
+                                set f_exts = k.of.all(e, e in bare_exts) ? f_exts.filter(e, !(bare(e.trim().lowerAscii()) in k.of)) : f_exts + k.of.filter(e, !(e in bare_exts))
+                                set touched = true
                 # Raised over the list scrolled under it, so it keeps its taps (#29).
                 El style="display:flex;flex-direction:column;position:relative;z-index:2"
                     Row gap=2 align=center
                         Text "Files in the code folder" tone=mut size=12
                         Spacer
-                        TextInput value<=>tree_q placeholder="Filter the repositories"
+                        if size(open_dirs) > 0 && wanted == ""
+                            Button "Close all folders" size=sm
+                                on click: set open_dirs = []
+                        TextInput value<=>tree_q placeholder="Find files in all folders" width="260px"
                 El style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"
-                    if "" in failed
+                    if wanted != ""
+                        LoadError of=hits method="blood_code.file.file_find" title="The search did not work" retry=true
+                            on retry: reload hits
+                        if hits.loading
+                            Skeleton rows=4
+                        elif hits.?fresh.hasValue()
+                            for h in hit_rows key h.path max 300
+                                Checkbox (h.path + (string(h.kind) == "dir" ? "/" : goes(h.name, bare_exts) ? "" : " (left out)")) value=ticked(h.path, f_paths) disabled=(ticked(h.path, f_paths) && !(h.path in f_paths))
+                                    on change
+                                        if h.path in f_paths: untick(p=h.path)
+                                        if !(h.path in f_paths): tick(p=h.path)
+                            if size(hit_rows) == 0
+                                Text ("No file or folder has " + wanted + " in its name") tone=mut
+                            elif size(hits.?fresh.?entries.orValue([])) > 300 || hits.?fresh.?truncated.orValue(false)
+                                Text "These are the first 300: type more of the name." tone=mut size=12
+                    elif "" in failed
                         # The code folder is not there: the Hero did answer.
                         if failed[?""].orValue("").contains("cannot resolve root")
                             EmptyState "There is no code folder on this Hero yet" sub=(root_path != "" ? "Files are picked from " + root_path + ". It is made when the first repository is cloned." : "It is made when the first repository is cloned.") icon="files" action="Open Repositories"
@@ -224,8 +293,8 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
                                     set failed_dirs = failed_dirs.filter(d, d != "")
                     elif !("" in loaded)
                         Skeleton rows=8
-                    if !("" in failed)
-                        Tree kids.filter(k, tree_q.trim() == "" || k.parent != "" || k.label.lowerAscii().contains(tree_q.trim().lowerAscii()) || f_paths.exists(p, p == k.id || p.startsWith(k.id + "/"))) lazy=true checks=true checked<=>f_paths expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed key="ctx-tree"
+                    if !("" in failed) && wanted == ""
+                        Tree shown_kids lazy=true checks=true checked<=>f_paths expanded<=>open_dirs loading=(reading == "" ? [] : [reading]) failed=failed key="ctx-tree"
                             on check: set touched = true
                 Row gap=3 align=center wrap=true
                     if size(f_paths) == 0
@@ -235,17 +304,31 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size() dirty=touched
                         Pill (tokens > 200000 ? "over 200k tokens" : tokens > 100000 ? "over 100k tokens" : "within budget") tone=(tokens > 200000 ? "danger" : tokens > 100000 ? "warning" : "success")
                         ProgressBar (tokens > 200000 ? 100 : tokens / 2000)
                         Text "of 200k" tone=faint size=12
+                if size(f_paths) > 0
+                    Row gap=2 align=center
+                        Text (string(size(f_paths)) + (size(f_paths) == 1 ? " path ticked" : " paths ticked")) tone=mut size=12
+                        Spacer
+                        Button "Take all out" size=sm
+                            on click
+                                set f_paths = []
+                                set touched = true
+                    El style="max-height:160px;overflow:auto"
+                        for p in f_paths key p max 500
+                            Row gap=1 align=center
+                                Text p mono=true size=12
+                                IconButton "x" label=("Take out " + p)
+                                    on click: untick(p=p)
                 Row gap=2 align=center
-                    Text (f_paths.size() > 0 ? "Stored: " + f_paths.join(", ") : "") tone=faint size=12
                     Spacer
                     if sel != "new"
                         Button "Delete…" tone=danger
                             on click: set deleting = true
-                        Button "Render and copy"
-                            on click
-                                set rendering = true
-                                set render_of = sel
-                                reload rendered
+                    Button (touched ? "Save, render and copy" : "Render and copy") disabled=(f_name.trim() == "" || size(f_paths) == 0 || save.running || create.running)
+                        on click
+                            set render_next = touched
+                            if touched && sel == "new": create()
+                            if touched && sel != "new": save()
+                            if !touched: show_render()
     Confirm open=deleting title=("Delete the context " + f_name + "?") effect="The saved selection is removed; the files themselves stay. This cannot be undone." object=[["Context", f_name], ["Paths", string(f_paths.size())]] verb="Delete"
         on confirm: remove()
         on cancel: set deleting = false

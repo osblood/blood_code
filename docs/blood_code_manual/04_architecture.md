@@ -1,14 +1,14 @@
 # Architecture
 
-Blood Code is organized as a single-service binary (`hcode`) plus a native GPU desktop client (`hcode_ui`) and an embedded Hero Navigator app (`happs2/code`), all communicating exclusively over Hero's binary RPC socket (`rpc_bin.sock`).
+Blood Code is organized as a single-service binary (`hcode`) with its screens as a Hero Navigator app (`happs2/code`) inside it, all communicating exclusively over Hero's binary RPC socket (`rpc_bin.sock`).
 
 ## System Topology
 
 ```mindmap
 # Blood Code
 - Client Surfaces
-  - hcode_ui (BloodHeroUI desktop app)
   - hnav (embedded happs2/code .hview app)
+  - hcode_ui (the old window)
   - hcode CLI (--server, --start, --status, --health, --meta)
 - Service Layer (hcode --server)
   - Binary RPC over rpc_bin.sock

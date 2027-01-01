@@ -13,6 +13,7 @@
 view mcps "MCP servers"
 
 import "widgets/frame"
+import "widgets/code"
 import "widgets/agents"
 
 use blood_code.mcp
@@ -87,6 +88,7 @@ let kv_empty = kv.filter(r, r.v == "" && r.had != "" && r.had != r.k).map(r, r.k
 let kv_map = kv.transformMapEntry(i, r, {r.k: r.v})
 let no_map = kv.filter(r, false).transformMapEntry(i, r, {r.k: r.v})
 let draft = {name=f_name.trim(), transport=f_transport, command=(stdio ? f_command.trim() : ""), args=f_args.split("\n").filter(a, stdio && a.trim() != ""), env=(stdio ? kv_map : no_map), url=(stdio ? "" : f_url.trim()), headers=(stdio ? no_map : kv_map), description=f_description.trim(), tags=f_tags, enabled=f_enabled}
+let form_now = json.encode(draft)
 let name_taken = editing == "" && regs.exists(e, e.?name.orValue("") == f_name.trim())
 let form_problem = f_name.trim() == "" ? "Name is required" : name_taken ? "A server named " + f_name.trim() + " is registered: edit it instead" : stdio && f_command.trim() == "" ? "A stdio server needs a command" : !stdio && !f_url.trim().startsWith("http") ? "An http or sse server needs a URL starting with http" : size(kv_double) > 0 ? kv_double[0] + " is there twice" : size(kv_empty) > 0 ? "Type the value of " + kv_empty[0] + ": it was stored under another name" : ""
 let ep_by_url = eps.filter(e, e.url in sel)
@@ -348,6 +350,7 @@ CodeFrame "mcps" count=(servers.?value.hasValue() ? regs.size() : -1)
                     Text "None yet: check endpoints above and press Save as selection… to keep a named set." tone=mut size=12
     Modal (editing == "" ? "Register an MCP server" : "Edit " + editing) open=form_open width=620
         on close: set form_open = false
+        UnsavedForm "What you typed for this MCP server is not saved" now=form_now
         Form gap=3
             Text "Agents on this Hero may use it." tone=mut size=12
             Row gap=3 align=end wrap=true

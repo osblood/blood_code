@@ -85,10 +85,10 @@ component AutoSettings(enabled: bool, interval: int, ignore: bool, busy: bool = 
                 set asking = False
             on cancel: set asking = False
 
-# The file roots hero_code serves over WebDAV (CODE-DAV-R01…R05), the old
-# WebDAV home: each root with how many items it holds, its mount address and a
-# copy button; a root opened is in the address (`root`) and lists its items.
-component FileRoots(root: string = "", origin: string = "")
+# The folders of hcode that are drives too (CODE-DAV-R01…R05): each with how
+# many items it holds and its drive; a root opened is in the address (`root`)
+# and lists its items with their paths.
+component FileRoots(root: string = "")
     event open(root: string)
     query repos = blood_code.dav.list(input={category="repos", force=false})
         remote
@@ -97,8 +97,7 @@ component FileRoots(root: string = "", origin: string = "")
     query cols = blood_code.collections.registered()
         remote
     let node = ui.node == "" ? "local" : ui.node
-    let base = origin + "/" + node + "/blood_code/webdav/"
-    let rows = [{id="repos", label="Repositories", n=size(repos.?value.?resources.orValue([])), ready=repos.?value.hasValue(), path="repos/"}, {id="scratch", label="Scratchpads", n=size(pads.?value.?resources.orValue([])), ready=pads.?value.hasValue(), path="scratch/"}, {id="collections", label="Collections", n=size(cols.?value.orValue([])), ready=cols.?value.hasValue(), path="sid/"}]
+    let rows = [{id="repos", label="Repositories", n=size(repos.?value.?resources.orValue([])), ready=repos.?value.hasValue(), path="repos"}, {id="scratch", label="Scratchpads", n=size(pads.?value.?resources.orValue([])), ready=pads.?value.hasValue(), path="scratchpads"}, {id="collections", label="Collections", n=size(cols.?value.orValue([])), ready=cols.?value.hasValue(), path="collections"}]
     let picked = root == "repos" ? repos.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "scratch" ? pads.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "collections" ? cols.?value.orValue([]).map(c, {name=c.?name.orValue(""), path=string(c.?sid.orValue("c000")) + " · " + c.?path.orValue("")}) : [{name="", path=""}].filter(x, x.name != "")
     let label = rows.filter(r, r.id == root).map(r, r.label).first().orValue("")
     let dir = rows.filter(r, r.id == root).map(r, r.path).first().orValue("")
@@ -114,15 +113,14 @@ component FileRoots(root: string = "", origin: string = "")
                     Text string(r.n)
                 else
                     Text "…" tone=faint
-            Col "Mount address"
-                Text ("/" + node + "/blood_code/webdav/" + r.path) mono=true size=12
-            Col "" width="90px"
-                CopyButton (base + r.path) label="Copy" what=("the WebDAV address of " + r.label) size=sm
+            Col ""
+                Link "Open in Drives"
+                    on click: go drives(drive=r.path)
         if root != ""
             Card (label + " · " + string(size(picked)) + " items")
                 Row gap=2 align=center wrap=true
-                    Text (base + dir) mono=true size=12
-                    CopyButton (base + dir) label="Copy the address" what=("the WebDAV address of " + label) size=sm
+                    Link "Open in Drives"
+                        on click: go drives(drive=dir)
                     Spacer
                     Button "Close" size=sm
                         on click: emit open(root="")

@@ -7,6 +7,7 @@
 view skill "Skill"
 
 import "widgets/frame"
+import "widgets/code"
 import "widgets/agents"
 
 use blood_code.skills
@@ -22,9 +23,10 @@ query body = blood_code.skills.get(name=name)
     remote
 
 let meta = sk.?value.?skills.orValue([]).filter(s, s.name == name)
-let text = body.?value.?markdown.orValue("")
-let path = body.?value.?path.orValue("")
+let text = body.?fresh.?markdown.orValue("")
+let path = body.?fresh.?path.orValue("")
 let dirty = editing && draft != was
+guard dirty ("The skill " + name + " is not saved")
 
 # The skill is read again before it is written: another program may have changed it.
 state was: string = ""
@@ -62,7 +64,7 @@ action set_tags = call blood_code.skills.tag_set(input={name=name, tags=tags})
 command save_key "Save" keys="Mod+S"
     if dirty: check()
 
-CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}] dirty=dirty
+CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
     Modal (name + " was changed by another program") open=clash width=860
         on close: set clash = false
         Column gap=3
@@ -80,6 +82,7 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}] di
                 on click: save()
     Modal ("Tags of " + name) open=tagging width=520
         on close: set tagging = false
+        Unsaved ("The tags of " + name + " are not saved") on=meta.exists(m, m.?tags.orValue([]) != tags)
         Column gap=3
             TagInput value<=>tags placeholder="Add a tag"
             Text ("In use: " + sk.?value.?skills.orValue([]).map(s, s.?tags.orValue([])).flatten().distinct().sort().join(", ")) tone=mut size=12
@@ -99,7 +102,7 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}] di
             Button "Save" tone=primary disabled=(save.running || check.running || !dirty)
                 on click: check()
         else
-            Button "Edit" tone=primary disabled=!body.?value.hasValue()
+            Button "Edit" tone=primary disabled=!body.?fresh.hasValue()
                 on click
                     set draft = text
                     set was = text

@@ -1,10 +1,10 @@
 # CLI, Service Operations, and Shortcuts
 
-This chapter is your quick reference for operating the `hcode` service, configuring `hcode_ui`, launching Blood Code inside Hero Navigator, and mastering keyboard shortcuts.
+This chapter is your quick reference for operating the `hcode` service, launching Blood Code inside Hero Navigator, and mastering keyboard shortcuts.
 
 ## System Health and Job Engines
 
-Open the **System** page in `hcode_ui` to inspect the running `blood_code` server, verify its socket path and uptime, monitor live processor and memory graphs, and see which scripting engines are available on your machine for Terminal and `hero_proc` jobs.
+Open the **Service** page (**System** in the old window) to inspect the running `blood_code` server, verify its socket path and uptime, monitor live processor and memory graphs, and see which scripting engines are available on your machine for Terminal and `hero_proc` jobs.
 
 <!-- mdbooklet:image width="100%" align="center" caption="System page showing server version, code folder, rpc_bin.sock path, CPU/memory sparklines, and detected job execution engines." -->
 ![Blood Code System page](./img/10_system.png)
@@ -30,7 +30,7 @@ Open the **System** page in `hcode_ui` to inspect the running `blood_code` serve
 | `hcode --version` / `--info` | Print service version, commit hash, and identity (`--json` supported). |
 | `hcode --meta` | Dump embedded schemas, `happs`, `happs2`, and flows as JSON. |
 
-## `hcode_ui` Window CLI and Environment Variables
+## The old window `hcode_ui`: CLI and Environment Variables
 
 | Option / Variable | Default | Purpose |
 |---|---|---|
@@ -49,15 +49,19 @@ Inside `~/hero/code/blood_code`, standard Blood Makefile targets handle building
 | Target | What it runs |
 |---|---|
 | `make build` / `make release` | Compile `target/hcode` in debug or optimized mode. |
-| `make ui` | Compile the native window `target/hcode_ui`. |
-| `make install` | Build and install both `hcode` and `hcode_ui` into `~/hero/bin/`. |
+| `make happ` | Open the screens of this checkout in `hnav`. |
+| `make happ-test` | Run the main work in the screens (`integration_test/happ_test.py`) against the live service. |
+| `make ui` | Compile the old window `target/hcode_ui`. |
+| `make install` | Build `hcode`, and the old window as long as `ui/` is there, and install them into `~/hero/bin/`. |
 | `make run` | Install and restart `hcode` under `hero_proc`. |
 | `make ui-run` | Build and launch `target/hcode_ui` against the running server. |
 | `make check` | Run `gen`, `gen-check`, `blood lint`, `blood test`, and `blood check`. |
 | `make ui-test` | Run the headless UI integration suite (`ui/test/window_test.py`) against the live service. |
 | `make docs-check` / `make docs-build` | Validate and build this manual with `hdocs`. |
 
-## Keyboard Shortcuts (`hcode_ui`)
+## Keyboard Shortcuts (old window `hcode_ui`)
+
+In Hero Navigator: `⌘K`, `⌘S`, `⌘[` / `⌘]` and, on the Scripts page, `⌘Enter`.
 
 All shortcuts below use `⌘` on macOS and `Ctrl` on Linux:
 

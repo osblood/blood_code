@@ -33,18 +33,15 @@ component CodeNav(label: string, on: bool = false, count: int = -1, badge: strin
 # `crumbs` is the breadcrumb of a detail screen: each earlier level a link
 # (`{label, to}`, `to` a view of the app with its values), the last one the
 # screen itself. `count` is the number the screen's own call gave for its
-# navigation entry. With `dirty` (an edit not saved), the navigation asks
-# before it leaves (CODE-IDE-R10). With `fill` the screen has the whole
+# navigation entry. What is not saved is asked about by hnav: each screen
+# has a `guard` (CODE-IDE-R10). With `fill` the screen has the whole
 # height below the shell and does not scroll: its last part takes what is
 # left (the Editor's panels).
-component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], count: int = -1, dirty: bool = false, fill: bool = false, external_side_toggle: bool = false)
+component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], count: int = -1, fill: bool = false, external_side_toggle: bool = false)
     bind side_off: bool = false
-    # The address that waits for a yes, because something is not saved. A screen can ask too.
-    bind leaving: string = ""
     action nav(to: string) = local
         do
-            if dirty: set leaving = to
-            if !dirty: browse to
+            browse to
     fn quoted(v: string) -> string = v.replace("%", "%25").replace("&", "%26").replace("=", "%3D").replace("+", "%2B").replace("#", "%23")
     let node = ui.node == "" ? "local" : ui.node
     query remotes = hero_router.remoting.remote_view_list()
@@ -55,8 +52,6 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
     query alive = blood_code.system.stats()
         refresh every 30s
         remote
-    # The same screen in hero_code's own web UI (Dioxus), else its first page.
-    let web_page = active in ["schemas", "skills", "contexts", "collections", "scratchpads", "jobs", "logs"] ? active : active == "editor" ? "ide" : active == "changes" ? "diffs" : active == "mcps" ? "mcp" : ""
     let running = alive.?value.?jobs.?running.orValue(0)
     # The Navigator's own "too many calls at once" (-33003) says nothing
     # of the service (UX 17 Dec re-test 2, as Proc).
@@ -124,9 +119,6 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
                             Icon "sidebar"
                     CodeNav "Overview" on=(active == "main")
                         on click: nav(to="main")
-                    if ui.can.browse
-                        CodeNav "Web version ↗"
-                            on click: browse ("/" + node + "/blood_code/ui/" + web_page)
                     Section "Repositories"
                     CodeNav "Repositories" on=(active in ["repos", "repo"]) count=(active in ["repos", "repo"] ? count : -1)
                         on click: nav(to="repos")
@@ -185,11 +177,6 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
             if fill
                 Pane padding=3
                     Column gap=3 grow=1
-                        Confirm open=(leaving != "") title="Leave without saving?" effect="The changes in the editor are not saved and are lost." verb="Leave" tone=danger
-                            on confirm
-                                browse leaving
-                                set leaving = ""
-                            on cancel: set leaving = ""
                         if side_off && !external_side_toggle
                             Row gap=2 align=center
                                 El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation"
@@ -212,11 +199,6 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
             else
                 Pane padding=5
                     Column gap=4 scroll=true
-                        Confirm open=(leaving != "") title="Leave without saving?" effect="The changes in the editor are not saved and are lost." verb="Leave" tone=danger
-                            on confirm
-                                browse leaving
-                                set leaving = ""
-                            on cancel: set leaving = ""
                         if side_off && !external_side_toggle
                             Row gap=2 align=center
                                 El tag="button" class="ib hbtn" label="Show navigation" title="Show navigation"

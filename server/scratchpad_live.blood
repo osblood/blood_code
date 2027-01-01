@@ -162,7 +162,14 @@ pub layer ScratchpadApi.Live: ScratchpadApi needs { workbench.Home, git_work.Loo
         ScratchpadMetaResult { name: input.name.clone(), path: input.path.clone(), kind: if s.kind is .Dir { .Dir } else { .File }, size: s.len, modified: workbench.time_of(s), mime: mime_of(input.path) }
     }
     fn explorer_url(input: ScratchpadExplorerUrlRequest) -> str fails { rpcbin.Fault } { rpcbin.not_made("explorer_url")? }
-    fn mcp() -> ScratchpadMcpResult fails { rpcbin.Fault } { rpcbin.not_made("mcp")? }
+    fn mcp() -> ScratchpadMcpResult fails { rpcbin.Fault } {
+        let root = workbench.Home.facts().pads
+        // No address of a file: this service has no pages of its own. An agent on this Hero uses the path, another one a drive.
+        ScratchpadMcpResult {
+            scratchpads_root: root.clone(), namefix: "small letters, digits and _ ; every other run of characters is one _", example_display_name: "Generated Website", example_canonical_name: "generated_website", example_path: "$root/generated_website",
+            explorer_url_pattern: "scratchpad?name={canonical_name}", site_url_pattern: "", raw_url_pattern: "", download_url_pattern: "", preview_url_pattern: "", resolve_rpc: "scratchpad.resolve", list_rpc: "scratchpad.list",
+        }
+    }
     fn share_create(input: ScratchpadShareCreateRequest) -> ScratchpadShare fails { rpcbin.Fault } { rpcbin.not_made("share_create")? }
     fn share_revoke(token: str) -> bool fails { rpcbin.Fault } { rpcbin.not_made("share_revoke")? }
     fn share_list() -> Vec<ScratchpadShare> fails { rpcbin.Fault } { rpcbin.not_made("share_list")? }

@@ -27,7 +27,6 @@ query me = blood_code.system.whoami()
 query auto = blood_code.system.autoupdate_get()
     remote
     refresh every 10s
-query listeners = hero_router.router.router_status()
     when tab == "roots"
 
 # The forge account (`repo.user`, a read).
@@ -68,7 +67,6 @@ fn fmt_up(secs: int) -> string = (secs >= 86400 ? string(secs / 86400) + " d " :
 let active = auto.?value.?active_jobs.orValue(0)
 let enabled = auto.?value.?settings.?enabled.orValue(false)
 let engines = info.?value.?engines.orValue([])
-let port = listeners.?value.?tcp_listeners.orValue([]).map(l, l.split(":").last().orValue("9988")).first().orValue("9988")
 let tabs = [{label="Health", id="health"}, {label="Auto-update", id="auto"}, {label="File roots", id="roots"}, {label="Engines", id="engines"}]
 
 CodeFrame "service"
@@ -124,9 +122,9 @@ CodeFrame "service"
                         Link "Schedule in hero_proc ↗"
                             on click: browse ("/" + node + "/hero_proc/ui/schedules")
                         Link "Last run's logs"
-                            on click: go logs(source="core.code_autoupdate_tick")
+                            on click: go logs(source="blood_code_autoupdate")
     elif tab == "roots"
-        FileRoots root=root origin=("http://127.0.0.1:" + port)
+        FileRoots root=root
             on open: set root = root
     else
         LoadError of=info method="blood_code.system.engine_info" node=node title="The engines could not be read" retry=true

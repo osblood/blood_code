@@ -1,0 +1,128 @@
+/// Keeps the clones up to date by itself: hero_proc asks at each interval, and a clone that is behind is pulled by a job.
+/// A clone with work of a person in it is left alone.
+namespace workbench.system
+
+pub const SCHEDULE: str = "blood_code_autoupdate"
+priv const LONGEST_S: i64 = 3000
+
+@derive(std.Copy, std.Json) priv struct LastTime { priv repos: u32 = 0, priv at: i64 = 0 }
+
+priv fn settings() -> AutoUpdateSettings needs { sql.Db } fails { rpcbin.Fault } {
+    let none = AutoUpdateSettings { interval_mins: 15 }
+    match workbench.setting("autoupdate")? { .Some(t) => std.json.decode<AutoUpdateSettings>(t) ?? none, .None => none }
+}
+
+/// What hero_proc runs: one call to this service, through the router.
+pub fn script_of(router: str, service: str) -> str {
+    "out=$$(curl -sS -m 3500 --unix-socket ${proc.quoted(router)} -H 'content-type: application/json' -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"autoupdate_tick\",\"params\":{}}' http://router/local/$service/api/system/rpc) || exit 1
+echo \"$$out\"
+case \"$$out\" in *'\"error\":{'*) exit 1;; *'\"result\"'*) exit 0;; *) exit 1;; esac
+"
+}
+
+priv fn rows(at: rpcbin.Peer, s: Option<proc.jobs.Schedule>) needs { std.sys.Net } fails { rpcbin.Fault } {
+    provide { proc.jobs.JobsRows.Remote(at.clone()) } {
+        match s {
+            .Some(x) => { let _ = proc.jobs.JobsRows.schedule_set(x)? },
+            .None => { if proc.jobs.JobsRows.schedule_exists(SCHEDULE)? { let _ = proc.jobs.JobsRows.schedule_delete(SCHEDULE)? } },
+        }
+    }
+}
+
+pub fn keep_settings(s: AutoUpdateSettings) needs { sql.Db, workbench.Home, std.sys.Net } fails { rpcbin.Fault } {
+    if s.interval_mins == 0 { fail workbench.wrong("the interval is at least one minute") }
+    let place = workbench.Home.proc_place()
+    let script = script_of(std.text.replace(place.router.path, "rpc_bin.sock", "rpc.sock"), workbench.NAME)
+    rows(proc.open(place)?, if !s.enabled { .None } else {
+        .Some(proc.jobs.Schedule {
+            name: SCHEDULE, enabled: true, tags: [workbench.TAG, SCHEDULE],
+            job: proc.jobs.ExecSpec { name: SCHEDULE, description: "blood_code: pull the repositories that changed on the forge", script, interpreter: .Bash, timeout_ms: 3_600_000, singleton: true, tags: [workbench.TAG, SCHEDULE] },
+            policy: proc.jobs.SchedulePolicy { nr_of_instances: .Some(1), interval_ms: std.num.min(s.interval_mins, 60_000) * 60_000 },
+        })
+    })?
+    workbench.set_setting("autoupdate", std.json.encode(s))?
+}
+
+pub fn now_of() -> AutoUpdateStatus needs { sql.Db, workbench.Home, std.sys.Fs, std.sys.Net } fails { rpcbin.Fault } {
+    let out = AutoUpdateStatus { settings: settings()?, schedule: SCHEDULE, run: SCHEDULE, repos_tracked: code_tree.repos(workbench.Home.facts().code).len().to_u32() }
+    if workbench.setting("autoupdate_last")? is .Some(t) {
+        let l = std.json.decode<LastTime>(t) ?? LastTime {}
+        out.last_repos = .Some(l.repos)
+        out.last_books = .Some(0)
+        out.last_done_at = .Some(rpcbin.Time { secs: l.at })
+    }
+    // Without hero_proc the settings can still be seen.
+    let found: Result<proc.jobs.Schedule, rpcbin.Fault> = try { let at = proc.open(workbench.Home.proc_place())?; provide { proc.jobs.JobsRows.Remote(at) } { proc.jobs.JobsRows.schedule_get(SCHEDULE)? } }
+    if found is .Ok(s) { out.scheduled = s.enabled; out.active_jobs = s.active_jobs; out.last_run = s.last_run }
+    out
+}
+
+pub fn start_now() needs { sql.Db, workbench.Home, std.sys.Net } fails { rpcbin.Fault } {
+    if !settings()?.enabled { fail workbench.wrong("auto-update is off: switch it on first") }
+    let at = proc.open(workbench.Home.proc_place())?
+    let _ = provide { proc.jobs.JobsApi.Remote(at) } { proc.jobs.JobsApi.schedule_trigger(SCHEDULE)? }
+}
+
+/// How a clone is beside its branch on the forge. `Own`: it also has commits that the forge does not have.
+@derive(std.Copy, std.Eq, std.Show) pub enum Beside { Same, Behind, Own, Unknown }
+
+priv fn said(path: str, words: Vec<str>) -> str needs { std.sys.Process } { (git_work.run(path, words, 1) ?? "").trim().clone() }
+
+priv fn holds(path: str, old: str, new: str) -> bool needs { std.sys.Process } { (try git_work.run(path, ["merge-base", "--is-ancestor", old.clone(), new.clone()], 1)).is_ok() }
+
+/// Asks the forge for one commit; nothing is fetched.
+pub fn beside(path: str) -> Beside needs { std.sys.Process } {
+    let branch = said(path, ["symbolic-ref", "--quiet", "--short", "HEAD"])
+    let here = said(path, ["rev-parse", "HEAD"])
+    if branch == "" || here == "" { return .Unknown }
+    let there = said(path, ["ls-remote", "origin", "refs/heads/$branch"]).split("\t")[0].trim().clone()
+    if there == "" { return .Unknown }
+    if there == here || holds(path, there, here) { return .Same }
+    // The new commit is usually not here yet, so our own are measured against what was fetched last.
+    if holds(path, here, there) || holds(path, here, "refs/remotes/origin/$branch") { .Behind } else { .Own }
+}
+
+/// May this clone be pulled? Otherwise why not. `edited`: it has changes that are not committed.
+pub fn left_alone(b: Beside, edited: bool, s: AutoUpdateSettings) -> Option<str> {
+    if s.ignore_local_changes { if b == .Own { .Some("has commits that are not on the forge") } else { .None } } else if edited { .Some("has changes that are not committed") } else { .None }
+}
+
+priv fn downloads_run() -> bool needs { workbench.Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
+    for state in ["running", "pending"] { for j in workbench.our_jobs(state, 500, 0)? { if j.job.tags.contains("pull") || j.job.tags.contains("clone") { return true } } }
+    false
+}
+
+pub fn tick() -> AutoUpdateTickResult needs { sql.Db, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+    let s = settings()?
+    if !s.enabled { return AutoUpdateTickResult { skipped: true, reason: "auto-update is off" } }
+    if downloads_run()? { return AutoUpdateTickResult { skipped: true, reason: "a download still runs" } }
+    let all = code_tree.repos(workbench.Home.facts().code)
+    let found = std.tasks.par_map(all.view_of(), { p => { let b = beside(p); (b, if b == .Behind || b == .Own { (git_work.run(p, ["status", "--porcelain", "--untracked-files=no"], 1) ?? "?").trim() != "" } else { false }) } })
+    let out = AutoUpdateTickResult { checked: all.len().to_u32() }
+    let why: Vec<str> = []
+    let paths: Vec<str> = []
+    let work: Vec<proc.Work> = []
+    for i in 0..all.len() {
+        let (b, edited) = found[i]
+        if !(b == .Behind || b == .Own) { continue }
+        let name = (std.path.file_name(all[i]) ?? "").clone()
+        if left_alone(b, edited, s) is .Some(w) { why.push("$name $w"); continue }
+        let how = if s.ignore_local_changes { "--force" } else { "--no-commit" }
+        work.push(workbench.repo_work("pull", "${proc.quoted(workbench.Home.facts().lab)} repo pull $how ${proc.quoted(all[i])}", all[i]))
+        paths.push(name.clone())
+    }
+    out.reason = std.text.join(why, "; ")
+    let sids = proc.submit(workbench.Home.proc_place(), SCHEDULE, work, 3)?
+    let until = workbench.now_secs() + LONGEST_S
+    for i in 0..sids.len() {
+        let went = false
+        while workbench.now_secs() < until {
+            let state = proc.info(proc.open(workbench.Home.proc_place())?, sids[i])?.job.status
+            if proc.ended(state) { went = state is .Succeeded; break }
+            std.sys.Clock.sleep(std.time.seconds(2))
+        }
+        if went { out.updated.push(paths[i].clone()) } else { out.failed.push(paths[i].clone()) }
+    }
+    workbench.set_setting("autoupdate_last", std.json.encode(LastTime { repos: out.updated.len().to_u32(), at: workbench.now_secs() }))?
+    out
+}

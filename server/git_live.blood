@@ -34,7 +34,7 @@ priv const DEEP: u64 = 400
 
 priv fn logs_of(paths: Vec<str>) -> Vec<Vec<git_work.Commit>> needs { git_work.Look, std.sys.Fs, std.tasks.Tasks } { std.tasks.par_map(paths.view_of(), { p => git_work.Look.log(p, "", DEEP) ?? [] }) }
 
-pub layer GitApi.Live: GitApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+pub layer GitApi.Live: GitApi needs { workbench.Turns, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
     fn status(repo: str) -> GitStatus fails { rpcbin.Fault } {
         let path = workbench.repo_path(repo)?
         let s = git_work.Look.state(path, workbench.Home.facts().rules) catch { t => fail told(t) }
@@ -90,10 +90,14 @@ pub layer GitApi.Live: GitApi needs { workbench.Home, git_work.Look, std.sys.Fs,
     }
     fn commit(input: GitCommitRequest) -> str fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.repo)?
+        workbench.hold(path)?
+        defer workbench.Turns.leave(path)
         git_work.commit(path, input.message, input.files) catch { t => fail told(t) }
     }
     fn discard(input: GitFilesRequest) -> bool fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.repo)?
+        workbench.hold(path)?
+        defer workbench.Turns.leave(path)
         let now = git_work.Look.changes(path, []) catch { t => fail told(t) }
         let gone = [git_work.Change { path: c.path.clone(), kind: c.kind, staged: c.staged } for c in now if input.files.contains(c.path)]
         if gone.len() == 0 { fail workbench.wrong("none of these files has changed") }
@@ -102,12 +106,14 @@ pub layer GitApi.Live: GitApi needs { workbench.Home, git_work.Look, std.sys.Fs,
     }
     fn hunk_discard(input: GitHunkRequest) -> bool fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.repo)?
+        workbench.hold(path)?
+        defer workbench.Turns.leave(path)
         let _ = code_tree.inside(path, input.file) catch { o => fail workbench.wrong(o.text) }
         git_work.Look.discard_hunk(path, input.file, hunk_back(input.hunk)) catch { t => fail told(t) }
         true
     }
-    fn branch_switch(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; git_work.switch_to(path, input.branch) catch { t => fail told(t) }; true }
-    fn branch_create(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; git_work.branch_new(path, input.branch) catch { t => fail told(t) }; true }
-    fn branch_delete(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; git_work.branch_delete(path, input.branch, input.force ?? false) catch { t => fail told(t) }; true }
+    fn branch_switch(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; workbench.hold(path)?; defer workbench.Turns.leave(path); git_work.switch_to(path, input.branch) catch { t => fail told(t) }; true }
+    fn branch_create(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; workbench.hold(path)?; defer workbench.Turns.leave(path); git_work.branch_new(path, input.branch) catch { t => fail told(t) }; true }
+    fn branch_delete(input: GitBranchRequest) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(input.repo)?; workbench.hold(path)?; defer workbench.Turns.leave(path); git_work.branch_delete(path, input.branch, input.force ?? false) catch { t => fail told(t) }; true }
     fn fetch(repo: str) -> bool fails { rpcbin.Fault } { let path = workbench.repo_path(repo)?; git_work.fetch(path) catch { t => fail told(t) }; true }
 }

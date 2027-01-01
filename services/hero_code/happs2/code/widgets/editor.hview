@@ -23,7 +23,7 @@ component SourceBar(path: string, dirty: bool = false, readonly: bool = false, b
     event save()
     event revert()
     # Raised over the list scrolled under it, so it keeps its taps (#29).
-    El style="display:flex;flex-direction:column;position:relative;z-index:2"
+    El style="display:flex;flex-direction:column"
         Row gap=2 align=center wrap=true
             El (path + (dirty ? " ●" : "")) tag="b" style="font-size:13px" label=(dirty ? "Not saved" : "Saved")
             LangOf path
@@ -65,7 +65,7 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
     query committed = hero_system_sal.git.diff(input={at={path=repo}, paths=[rel]})
         when in_repo && show == "git"
         remote
-    El style="display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0;flex:1"
+    El style="display:flex;flex-direction:column;gap:8px;flex:1"
         if show == "text"
             TextEditor text<=>text lang=lang readonly=readonly base=pictures_at mode<=>mode full<=>full goto<=>goto link="source"
                 # Not `value`: hnav tells an input too when it writes `goto` back, and then it is that number.
@@ -79,7 +79,7 @@ component SourceEditor(path: string, original: string, root: blood_code/file/Fil
             SourceBar path dirty=dirty readonly=readonly busy=busy text=text show<=>show
                 on save: emit save()
                 on revert: emit revert()
-            El style="display:flex;flex-direction:column;flex:1;min-height:0;overflow:auto"
+            Column gap=2 grow=true scroll=true
                 if show == "changes"
                     if dirty
                         DiffView before=original after=text lang=lang mode="split"
@@ -117,7 +117,9 @@ component SourceControl(repo: string, path: string, closable: bool = false)
         remote
     query ai = blood_code.git_flow.ai_status()
         remote
-    let entries = st.?value.?entries.orValue([])
+    let entries = st.?fresh.?entries.orValue([])
+    # Whether a discard puts back or deletes is in the status: without it nothing is discarded.
+    let sure = st.?fresh.hasValue() && !st.loading && !st.?error.hasValue()
     let changed = entries.filter(e, e.code != "??" && !e.code.contains("D"))
     let untracked = entries.filter(e, e.code == "??")
     # New, and never committed: to discard it is to delete it.
@@ -155,11 +157,12 @@ component SourceControl(repo: string, path: string, closable: bool = false)
         remote
     state dropping: string = ""
     guard message.trim() != "" && !push.running "The commit message is not used yet"
-    # Here only: nothing goes to the forge.
+    # Here only: nothing goes to the forge. What is typed meanwhile stays.
+    state committed: string = ""
     action commit = call blood_code.git.commit(input={repo=repo, message=message.trim(), files=[]})
         remote
         on ok
-            set message = ""
+            if message == committed: set message = ""
             toast ok ("Committed as " + result.substring(0, math.least(7, size(result))) + ", not pushed")
             reload st
             reload head
@@ -186,8 +189,8 @@ component SourceControl(repo: string, path: string, closable: bool = false)
         on err
             set pulling = false
             toast error ("code.pull: " + err.message)
-    El style="display:flex;flex-direction:column;gap:8px;min-width:0"
-        El style="display:flex;flex-direction:column;gap:8px;min-width:0" label="Source control"
+    El style="display:flex;flex-direction:column;gap:8px"
+        El style="display:flex;flex-direction:column;gap:8px" label="Source control"
             Row gap=2 align=center
                 El "Source control" tag="b"
                 Spacer
@@ -216,8 +219,9 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                     Column fill=true
                         Link (e.code.trim() + "  " + e.path)
                             on click: emit open(file=e.path)
-                    IconButton "undo" label=("Discard the changes in " + e.path)
-                        on click: set dropping = e.path
+                    if sure
+                        IconButton "undo" label=("Discard the changes in " + e.path)
+                            on click: set dropping = e.path
             if changed.size() == 0
                 Text "none" tone=faint size=12
             Text ("Untracked " + string(untracked.size()) + " · Deleted " + string(deleted.size())) tone=mut size=12
@@ -226,15 +230,17 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                     Column fill=true
                         Link ("?  " + e.path)
                             on click: emit open(file=e.path)
-                    IconButton "undo" label=("Remove the new file " + e.path)
-                        on click: set dropping = e.path
+                    if sure
+                        IconButton "undo" label=("Remove the new file " + e.path)
+                            on click: set dropping = e.path
             for e in deleted key e.path max 200
                 Row gap=1 align=center
                     Column fill=true
                         Link ("D  " + e.path)
                             on click: emit leave(to="changes?repo=" + repo)
-                    IconButton "undo" label=("Bring back " + e.path)
-                        on click: set dropping = e.path
+                    if sure
+                        IconButton "undo" label=("Bring back " + e.path)
+                            on click: set dropping = e.path
             if size(entries) > 0
                 Link "See all differences"
                     on click: emit leave(to="changes?repo=" + repo)
@@ -252,7 +258,9 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                     if message.trim() == "" && !model_ok: set need_message = true
                     if message.trim() != "" || model_ok: set asking = true
             Button "Commit, not pushed" disabled=(entries.size() == 0 || message.trim() == "" || commit.running)
-                on click: commit()
+                on click
+                    set committed = message
+                    commit()
             Button "Pull…" disabled=(pull.running || busy)
                 on click: set pulling = true
             Text "Recent commits" tone=mut size=12
@@ -276,6 +284,7 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                 Field "Message"
                     TextArea value<=>message rows=3 placeholder=(model_ok ? "Empty: the model writes one" : "Required")
                 Pill ("commit model: " + (model_ok ? "available" : "not available" + (ai.?value.?model_reason.orValue("") != "" ? " (" + ai.?value.?model_reason.orValue("") + ")" : ""))) tone=(model_ok ? "success" : "warning")
+                PushWarning
                 Text push_does(st.?value.?branch.orValue("")) tone=mut size=12
             slot actions
                 Button "Cancel"
@@ -283,7 +292,9 @@ component SourceControl(repo: string, path: string, closable: bool = false)
                 Button ("Commit and push " + string(entries.size()) + (entries.size() == 1 ? " file" : " files")) tone=primary disabled=(push.running || (message.trim() == "" && !model_ok))
                     on click: push()
         Confirm open=(dropping != "") title=(made.exists(e, e.path == dropping) ? "Delete the new file " + dropping + "?" : "Discard the changes in " + dropping + "?") effect=(made.exists(e, e.path == dropping) ? "It was never committed: it is gone for good." : entries.exists(e, e.path == dropping && e.?orig_path.orValue("") != "") ? "It gets its old name back, " + entries.filter(e, e.path == dropping).map(e, e.?orig_path.orValue("")).first().orValue("") + ", with what was committed last. This cannot be undone." : "It becomes what was committed last. This cannot be undone.") object=[["Repository", repo], ["File", dropping]] verb=(made.exists(e, e.path == dropping) ? "Delete" : "Discard")
-            on confirm: discard(file=dropping)
+            on confirm
+                if sure: discard(file=dropping)
+                if !sure: toast error "The git status is not known now: nothing was discarded"
             on cancel: set dropping = ""
         Confirm open=pulling title=("Pull " + repo + "?") effect=pull_does(st.?value.?branch.orValue("")) object=[["Repository", repo]] verb="Pull" tone=primary
             on confirm: pull()

@@ -39,7 +39,7 @@ CodeFrame "activity"
     elif act.?value.hasValue()
         El style="display:flex;align-items:flex-end;gap:2px;height:120px"
             for d in per_day key d.day max 366
-                El title=(d.day + ": " + string(d.commits)) style=("flex:1;min-width:1px;border-radius:2px;background:var(--accent);height:" + string(d.commits == 0 ? 1 : 4 + d.commits * 116 / most) + "px")
+                El title=(d.day + ": " + string(d.commits)) style=("flex:1;border-radius:2px;background:var(--accent);height:" + string(d.commits == 0 ? 1 : 4 + d.commits * 116 / most) + "px")
         if size(per_day) > 0
             Row
                 Text per_day[0].day tone=faint size=12
@@ -48,7 +48,7 @@ CodeFrame "activity"
         Row gap=2 align=center
             Heading "Newest commits" size=16
             Select ([""] + recent.map(r, r.repo).distinct().sort()) labels=(["Every repository"] + recent.map(r, r.repo).distinct().sort()) value<=>repo width="240px"
-        Table rows as r key=(r.repo + "/" + r.commit.hash) search=false page_size=60 density=compact
+        Table rows as r key=(r.repo + "/" + r.commit.hash) search=false page_size=60
             on select: go changes(repo=key.substring(0, key.lastIndexOf("/")), vs=key.substring(key.lastIndexOf("/") + 1))
             Col "Repository" width="200px" by=r.repo
                 Text r.repo

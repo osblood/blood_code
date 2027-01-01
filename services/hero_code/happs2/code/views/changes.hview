@@ -61,8 +61,9 @@ query patch = hero_system_sal.git.diff(input={at={path=path}, from=side_from, to
     remote
     when path != "" && file != "" && (!on_commit || commit_ok)
 
-let untracked = st.?value.?entries.orValue([]).filter(e, !on_commit && e.?code.orValue("") == "??").map(e, e.path)
-let rows = files.?value.orValue([]).map(f, {path=f.path, status=(f.path in untracked ? "U" : f.?status.orValue("M")), add=f.?insertions.orValue(0), del=f.?deletions.orValue(0), binary=f.?binary.orValue(false), dir=(f.path.lastIndexOf("/") >= 0 ? f.path.substring(0, f.path.lastIndexOf("/") + 1) : "")}).sortBy(f, f.dir + "\u0001" + f.path)
+let untracked = st.?fresh.?entries.orValue([]).filter(e, !on_commit && e.?code.orValue("") == "??").map(e, e.path)
+# Only of this repository: a file of the one before has the same name here.
+let rows = files.?fresh.orValue([]).map(f, {path=f.path, status=(f.path in untracked ? "U" : f.?status.orValue("M")), add=f.?insertions.orValue(0), del=f.?deletions.orValue(0), binary=f.?binary.orValue(false), dir=(f.path.lastIndexOf("/") >= 0 ? f.path.substring(0, f.path.lastIndexOf("/") + 1) : "")}).sortBy(f, f.dir + "\u0001" + f.path)
 let dirs = rows.map(f, f.dir).distinct()
 let added = math.sum(rows.map(f, f.add) + [0])
 let removed = math.sum(rows.map(f, f.del) + [0])
@@ -80,29 +81,21 @@ let against = on_branch ? "against " + vs : on_commit ? "commit " + commit.?valu
 # Only what is shown against the last commit can be put back to it.
 let can_edit = vs == ""
 # A file that git was told of, and never committed: to discard it is to delete it.
-let cur_new = st.?value.?entries.orValue([]).exists(e, e.path == file && e.?code.orValue("").startsWith("A"))
-let old_name = st.?value.?entries.orValue([]).filter(e, e.path == file).map(e, e.?orig_path.orValue("")).first().orValue("")
+let cur_new = st.?fresh.?entries.orValue([]).exists(e, e.path == file && e.?code.orValue("").startsWith("A"))
+let old_name = st.?fresh.?entries.orValue([]).filter(e, e.path == file).map(e, e.?orig_path.orValue("")).first().orValue("")
 let waiting = st.?fresh.?entries.orValue([])
+# Whether a discard puts back or deletes is in the git status: without it nothing is discarded.
+let sure = st.?fresh.hasValue() && !st.loading && !st.?error.hasValue()
 
 action discard_file = call blood_code.git.discard(input={repo=repo, files=[file] + (old_name == "" ? [] : [old_name])})
     remote
     on ok
         set discarding = ""
-        toast ok ("Discarded the changes of " + file)
+        toast ok ((cur_untracked || cur_new ? "Deleted " : "Discarded the changes of ") + file)
         set file = ""
         reload st
         reload files
     on err: toast error ("Discard failed (git.discard): " + err.message)
-
-action delete_untracked = call blood_code.file.file_delete(input={path=repo + "/" + file})
-    remote
-    on ok
-        set discarding = ""
-        toast ok ("Deleted " + file)
-        set file = ""
-        reload st
-        reload files
-    on err: toast error ("Delete failed (file.file_delete): " + err.message)
 
 action discard_hunk(p: string) = call hero_system_sal.git.patch_apply(input={at={path=path}, patch=p, reverse=true, target="worktree"})
     remote
@@ -175,6 +168,9 @@ CodeFrame "changes"
             on change
                 set vs = value
                 set file = ""
+    if repo != "" && vs == ""
+        LoadError of=st method="hero_system_sal.git.status" retry=true
+            on retry: reload st
     if repo == ""
         EmptyState "Pick a repository: those with changes come first" icon="files"
     elif repos.?value.hasValue() && path == ""
@@ -185,7 +181,7 @@ CodeFrame "changes"
     elif files.?error.hasValue()
         LoadError error=files.?error.orValue({message="", code=0}) method="hero_system_sal.git.diff_files" retry=true of=files
             on retry: reload files
-    elif !files.?value.hasValue()
+    elif !files.?fresh.hasValue()
         Skeleton rows=8
     elif rows.size() == 0
         EmptyState ("No changes in " + repo + (on_commit ? " in this commit" : on_branch ? " against " + vs : " since " + st.?value.?head.orValue("").substring(0, 7))) icon="check"
@@ -200,7 +196,7 @@ CodeFrame "changes"
                             El tag="button" class=(f.path == file ? "ni on" : "ni") label=f.path
                                 on click: set file = f.path
                                 El f.status tag="b" style=("width:18px;color:" + (f.status == "U" || f.status == "A" ? "var(--ok)" : f.status == "D" ? "var(--danger)" : "var(--warn)"))
-                                El tag="span" style="flex:1;text-align:left;min-width:0"
+                                El tag="span" style="flex:1;text-align:left"
                                     Text (d == "" ? f.path : f.path.substring(size(d))) mono=true size=12
                                 El (f.binary ? "binary" : "+" + string(f.add) + (f.del > 0 ? " −" + string(f.del) : "")) tag="span" class="cnt"
             Panel (file == "" ? "Difference" : file)
@@ -212,7 +208,7 @@ CodeFrame "changes"
                             Text file mono=true weight=bold
                             Spacer
                             if can_edit
-                                Button (cur_untracked || cur_new ? "Delete file…" : "Discard file…") tone=danger size=sm
+                                Button (cur_untracked || cur_new ? "Delete file…" : "Discard file…") tone=danger size=sm disabled=(!sure || discard_file.running)
                                     on click: set discarding = "file"
                         if patch.?error.hasValue()
                             LoadError error=patch.?error.orValue({message="", code=0}) method="hero_system_sal.git.diff" retry=true of=patch
@@ -226,7 +222,7 @@ CodeFrame "changes"
                                 Column gap=1
                                     Row gap=2 align=center
                                         Spacer
-                                        if can_edit && !cur_untracked && !cur_new
+                                        if can_edit && sure && !cur_untracked && !cur_new
                                             Link ("Discard hunk " + string(i + 1) + "…")
                                                 on click
                                                     set hunk_at = i
@@ -244,8 +240,8 @@ CodeFrame "changes"
                 set busy = false
     Confirm open=(discarding == "file") title=(cur_untracked || cur_new ? "Delete " + file + "?" : "Discard the changes of " + file + "?") effect=(cur_untracked ? "The file is not in git: it is deleted from disk. There is no undo." : cur_new ? "This file is new and was never committed: it is deleted from disk. There is no undo." : old_name != "" ? "The file gets its old name back, " + old_name + ", with what was committed last. Your changes to it are lost; there is no undo." : "The file goes back to the last commit. Your changes to it are lost; there is no undo.") object=[["Repository", repo], ["File", file], ["Change", cur.map(f, f.status + " +" + string(f.add) + " −" + string(f.del)).first().orValue("")]] verb=(cur_untracked || cur_new ? "Delete file" : "Discard file")
         on confirm
-            if cur_untracked: delete_untracked()
-            if !cur_untracked: discard_file()
+            if sure: discard_file()
+            if !sure: toast error "The git status is not known now: nothing was discarded"
         on cancel: set discarding = ""
     Modal ("Discard one hunk of " + file + "?") open=(discarding == "hunk") width=720
         on close
@@ -266,6 +262,7 @@ CodeFrame "changes"
                         on click: discard_hunk(p=hunk_patch(head_text, h))
     Modal ("Commit and push " + repo) open=committing width=560
         on close: set committing = false
+        PushWarning
         Text push_does(st.?value.?branch.orValue("")) tone=mut
         Text (waiting.map(e, e.?code.orValue("").trim() + " " + e.path).slice(0, math.least([12, size(waiting)])).join("\n") + (size(waiting) > 12 ? "\n+" + string(size(waiting) - 12) + " more" : "")) mono=true size=12
         Field "Commit message" hint="Leave it empty and a message is written for you"

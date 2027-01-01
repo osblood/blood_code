@@ -44,7 +44,7 @@ action open_hit(path: string, at: int) = local
 CodeFrame "search"
     PageHead "Search" sub=(word == "" ? "In the text of every file" : hits.loading ? "Searching…" : hits.?value.hasValue() ? string(size(found)) + (size(found) == 1 ? " hit in " : " hits in ") + string(size(files)) + (size(files) == 1 ? " file" : " files") + (hits.?value.?truncated.orValue(false) ? " · there are more: say it more exactly" : "") : "")
     Row gap=2 align=center wrap=true
-        El style="flex:1;min-width:240px"
+        El style="flex:1"
             TextInput value<=>typed placeholder=(word == "" ? "Text to look for" : word) grow=true
                 on enter: start()
         Button "Search" tone=primary disabled=((typed.trim() == "" && word == "") || hits.loading)
@@ -62,7 +62,7 @@ CodeFrame "search"
     if hits.loading && word != ""
         Skeleton rows=8
     elif hits.?value.hasValue() && word != ""
-        Table found as h key=(h.path + ":" + string(h.line_number)) search=false page_size=100 density=compact
+        Table found as h key=(h.path + ":" + string(h.line_number)) search=false page_size=100
             on select: open_hit(path=key.substring(0, key.lastIndexOf(":")), at=int(key.substring(key.lastIndexOf(":") + 1)))
             Col "File" width="340px" by=h.rel_path
                 Text ((repo == "" ? "" : repo + "/") + h.rel_path) mono=true size=12

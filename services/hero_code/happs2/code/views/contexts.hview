@@ -296,7 +296,7 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
                                 set f_exts = k.of.all(e, e in bare_exts) ? f_exts.filter(e, !(bare(e.trim().lowerAscii()) in k.of)) : f_exts + k.of.filter(e, !(e in bare_exts))
                                 set touched = true
                 # Raised over the list scrolled under it, so it keeps its taps (#29).
-                El style="display:flex;flex-direction:column;position:relative;z-index:2"
+                El style="display:flex;flex-direction:column"
                     Row gap=2 align=center
                         Text "Files in the code folder" tone=mut size=12
                         Spacer
@@ -304,7 +304,7 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
                             Button "Close all folders" size=sm
                                 on click: set open_dirs = []
                         TextInput value<=>tree_q placeholder="Find files in all folders" width="260px"
-                El style="max-height:420px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px"
+                Column gap=0 max_height="420px" scroll=true padding=2 surface=card
                     if wanted != ""
                         LoadError of=hits method="blood_code.file.file_find" title="The search did not work" retry=true
                             on retry: reload hits
@@ -361,7 +361,7 @@ CodeFrame "contexts" count=ctxs.?value.orValue([]).size()
                             on click
                                 set f_paths = []
                                 set touched = true
-                    El style="max-height:160px;overflow:auto"
+                    Column gap=0 max_height="160px" scroll=true
                         for p in f_paths key p max 500
                             Row gap=1 align=center
                                 Text p mono=true size=12

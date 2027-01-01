@@ -1,8 +1,6 @@
-// "ui", "lib/ui_debug_api", "lib/ui_debug", "lib/hero_core", "lib/hero_theme", "lib/hero", "lib/hero_scene" and "lib/code_color" are
-// members for the old window ui/ only, and go with it.
 Workspace {
     toolchain: "0.0.29"
-    members: ["bin", "server", "ui", "lib/ui_debug_api", "lib/ui_debug", "lib/hero_core", "lib/hero_theme", "lib/hero", "lib/hero_scene", "integration_test", "lib/rpcbin", "lib/store", "lib/command_line", "lib/code_tree", "lib/git_work", "lib/proc", "lib/schema_read", "lib/skill_book", "lib/code_color", "lib/drive", "lib/foundry", "lib/build_master", "lib/router_calls"]
+    members: ["bin", "server", "integration_test", "lib/rpcbin", "lib/store", "lib/command_line", "lib/code_tree", "lib/git_work", "lib/proc", "lib/schema_read", "lib/skill_book", "lib/drive", "lib/foundry", "lib/build_master", "lib/router_calls"]
     grants: [
         Grant { source: .Blood, via: ["http", "schedule"], caps: [.Clock] },
         Grant { source: .Blood, via: ["http", "tls.io"], caps: [.Fs, .Net] },

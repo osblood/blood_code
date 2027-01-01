@@ -31,9 +31,6 @@ happ-test: happ-check ## The main work in the happ, on the real server, off the 
 	@$(MAKE) --no-print-directory -C $(BLOOD_LIB) build-mcp
 	@integration_test/happ_test.py $(BIN)/hnav $(PICTURES)
 
-# The old window hcode_ui, as long as ui/ is there. Without ui/ nothing of it is made or installed.
--include ui/ui.mk
-
 ##@ Documentation
 HDOCS ?= $(BIN)/hdocs
 .PHONY: docs-check docs-build

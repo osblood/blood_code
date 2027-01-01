@@ -22,7 +22,11 @@ fn build_rank(s: string) -> int = s == "failed" ? 0 : s == "running" ? 1 : s == 
 # What `lab repo pull` and `lab repo push` do, as tried: both commit first, and
 # a model merges what does not fit.
 fn pull_does(into: string) -> string = "Runs lab repo pull as a job. What is not committed is committed here first. Then the forge is merged into " + (into == "" ? "the branch" : into) + "; where both changed the same lines, a model merges them and commits that: read that commit afterwards. Nothing is pushed."
-fn push_does(on: string) -> string = "Runs lab repo push on " + (on == "" ? "the branch" : on) + " as a job: commits all changes, merges the forge in, and pushes. Where both changed the same lines, a model merges them, and that is pushed too without asking: pull first to read it before it goes."
+fn push_warns() -> string = "A model solves conflicts, and the result is pushed unread. To read it before it goes: pull first."
+fn push_does(on: string) -> string = "Runs lab repo push on " + (on == "" ? "the branch" : on) + " as a job: commits all changes, merges the forge in, and pushes. A repository that this one depends on is pushed first, when it is clean and has commits that the forge does not have. With a token that can only read, it goes to a fork of yours, with a pull request."
+component PushWarning()
+    Alert (push_warns()) tone=warning
+
 component JobFollow(sid: string, what: string = "")
     event close()
     # Once, when a job seen running is over.

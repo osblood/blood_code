@@ -104,7 +104,7 @@ CodeFrame "drives"
     if dir.loading
         Skeleton rows=8
     elif dir.?value.hasValue()
-        Table rows as e key=e.name search=false page_size=200 density=compact
+        Table rows as e key=e.name search=false page_size=200
             on select
                 if rows.exists(e, e.name == key && string(e.kind) == "dir"): into(to=joined(path, key))
                 if rows.exists(e, e.name == key && string(e.kind) != "dir"): open_file(p=joined(path, key))

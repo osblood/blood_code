@@ -17,7 +17,7 @@ make install   # builds hcode and installs it into ~/hero/bin
 make run       # starts (or restarts) the hcode service under hero_proc
 ```
 
-Verify that the service is healthy before opening a window:
+Verify that the service is healthy before you open the screens:
 
 ```bash
 hcode --status
@@ -34,55 +34,56 @@ Blood Code opens inside Hero Navigator:
 hnav --app ~/hero/code/blood_code/services/hero_code/happs2/code
 ```
 
-Choose the dark or the light theme at the top right. The old window is `hcode_ui`; the walkthrough below shows its pages, and the same pages are in Hero Navigator. Both show the same data.
-
-You can also pass `--light` to `hnav` to start in the light theme.
+Choose the dark or the light theme at the top right, or start with `--light`.
 
 ## Five-Minute Walkthrough
 
-Follow these five steps to get comfortable with the core daily workflow.
+These five steps are the work of a day.
 
-### Step 1: Review Your Workspace on Today
+### Step 1: See What Is Open
 
-The first page (**Overview** in Hero Navigator, **Today** in the old window) summarizes your entire `$PATH_CODE` workspace at a glance:
+The first page, **Overview**, shows your whole code folder (`$PATH_CODE`):
 
-- The top metric cards show how many repositories have uncommitted changes, how many are behind upstream, and how many `hero_proc` jobs are currently running or failed.
-- **Your open work** lists every dirty repository with its active branch and change count — click any row to jump straight into its files.
-- **Last commits** shows recent commit activity across all repositories.
+- The cards at the top count repositories with changes and those that are behind, builds, books, collections, jobs and skills. A click opens the page.
+- **Needs you** lists what went wrong, such as a failed job.
+- **Your open work** lists each repository with changes that are not committed or not pushed. Click one to go there.
 
 ### Step 2: Filter and Manage Repositories
 
-Click **Repositories** in the left navigation rail (or press `⌘K` and type `Repositories`).
+Click **Repositories** at the left, or press `⌘K` and type its name.
 
-<!-- mdbooklet:image width="100%" align="center" caption="Repositories view filtered to blood_* repos, showing Local/Foundry/Forge toggles, branch names, dirty badges, and per-repository action buttons." -->
-![Repositories view in Blood Code](./img/02_repositories.png)
+<!-- mdbooklet:image width="100%" align="center" caption="Repositories: each clone with its branch, whether it is in sync, its last build and its tags." -->
+![The page Repositories](./img/02_repositories.png)
 
-1. Toggle **Local**, **Foundry**, and **Forge** chips at the top to choose which repository sources appear.
-2. Type in **Filter repos…** (for example `blood_`) or enable **Changed only** to narrow the table.
-3. Click any repository's branch name to switch branches, create a new branch, or remove an old branch.
-4. Use the row action icons on the right to **Pull**, **Push**, **Build**, **Restart**, hide, or open the **More** menu (tags, info, delete). Check multiple rows to run a batch operation across several repositories in parallel via `hero_proc`.
+1. **Cloned here** lists what is on this Hero, **On the forge** what you can clone. Repositories of Foundry have a page of their own, **Foundry**.
+2. Type in the filter (for example `blood_`), or press **Changed only**.
+3. Click a repository for its page: branches, pull, push, build, tags and delete.
+4. Tick several rows to pull, push or build them in one go. Each one is a job in `hero_proc`.
 
-### Step 3: Open and Edit a File in the IDE
+### Step 3: Open and Edit a File
 
-Press `⌘K` from anywhere, type a repository name such as `blood_code`, and press `Enter`. Blood Code switches to the **IDE** and loads the repository file tree.
+Press `⌘K` anywhere, type the name of a repository such as `blood_code`, and press `Enter`; or pick it at the top of the page **Editor**.
 
-<!-- mdbooklet:image width="100%" align="center" caption="IDE view with README.md open in synchronized side-by-side Markdown mode alongside the file explorer and inline Source Control panel." -->
-![IDE side-by-side Markdown editor](./img/03_ide_markdown.png)
+<!-- mdbooklet:image width="100%" align="center" caption="Editor: the files of a repository, README.md, and source control at the right." -->
+![A Markdown file in the editor](./img/03_editor_markdown.png)
 
-1. Click `README.md` in **FILES** — Markdown opens in **Side by side** mode with lockstep scrolling (`⌘⇧V` cycles Code, Side by side, and Preview).
-2. Press `⌘E` to edit and `⌘S` to save; Blood Code warns before overwriting external disk changes.
-3. Use **SOURCE CONTROL** on the right to enter a message and click **Commit** or **Commit & push**.
-   A pull and a push both run `lab` as a job. Both commit what is open first. Where you and the forge changed the same lines, a model merges them and commits that, and a push sends it along: pull first when you want to read it before it goes.
+1. Click `README.md` in **FILES**. `⌘⇧V` goes through Editor, Split and Preview.
+2. Type, and press `⌘S` to save. When another program changed the file meanwhile, you are asked first.
+3. Under **Source control** at the right, write a message and press **Commit, not pushed** or **Commit and push…**.
+   A pull and a push both run `lab` as a job. Both commit what is open first. Where you and the forge changed the same lines, a model merges them and commits that, and a push sends it along unread: pull first when you want to read it before it goes.
+   A push also sends a repository that this one depends on, when that one is clean and has commits that the forge does not have. With a token that can only read, it goes to a fork of yours, with a pull request.
+
+While a pull or push of a repository runs, a commit, a discard, a switch of branch, a second push and a delete of it are refused. Try again when the job has ended.
 
 ### Step 4: Run a Script and Track Jobs
 
-1. Open **Terminal**, pick an engine (`bash`, `python3`, `node`, `git`, `lab`, or `blood`) and working folder.
-2. Enter a command (such as `lab repo list` or `make check`) and press `⌘Enter` to run it via `hero_proc`.
-3. Click **Open in Jobs** to inspect live output, copy the job ID, re-run, or stop a running task.
+1. Open **Scripts**, pick an engine (`bash`, `python3`, `node`, `git`, `lab`, or `blood`) and a folder.
+2. Write a command, such as `lab repo list` or `make check`, and press `⌘Enter`. It runs in `hero_proc`.
+3. Open **Jobs** to read its output, run it again, or stop it.
 
 ### Step 5: Build an AI Context Bundle
 
-1. Open **Contexts** under **Hero Experts**, click **New context**, and tick directories or files in `$PATH_CODE`.
-2. Check the live token estimate, then click **Save** and **Preview** before passing the bundle to an AI agent.
+1. Open **Contexts**, make a new one, and tick folders or files of `$PATH_CODE`.
+2. Look at the number of tokens, save, and read the preview before an agent gets it.
 
 <!-- mdbooklet:page-break -->

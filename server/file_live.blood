@@ -235,7 +235,8 @@ pub layer FileApi.Live: FileApi needs { workbench.Home, git_work.Look, rpcbin.Ca
     }
     fn dir_archive(input: FileArchiveRequest) -> FileArchiveResult fails { rpcbin.Fault } {
         let a = at(input.root, input.path)?
-        let pad = (input.scratchpad ?? "archives").clone()
+        let said = (input.scratchpad ?? "").trim()
+        let pad = if said == "" { "archives" } else { said.clone() }
         let folder = "${workbench.Home.facts().pads}/${workbench.scratchpad.canonical(pad)?}"
         std.sys.Fs.make_dir_all(folder) catch { _ => fail workbench.broken("$folder cannot be made") }
         let zip = input.format is .Some(.Zip)

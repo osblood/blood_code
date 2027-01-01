@@ -35,34 +35,40 @@ priv fn merge(branch: str) -> Result<workbench.git_flow.GitFlowResult, rpcbin.Fa
 test "a branch is merged, and one that does not fit leaves everything as it was" {
     provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
         let top = two_clones("merge")?
-        defer { std.sys.Fs.remove_tree(top) ?? () }
-        let hers = "$top/hers"
-        let mine = "$top/mine"
-        let _ = git(hers, "checkout -q -b more")?
-        commit(hers, "b.txt", "b\n")?
+        let turns: std.sync.Mutex<Set<str>> = std.sync.Mutex.new(Set.new())
+        defer { let _ = std.sync.Mutex.into_inner(move turns) }
+        merges(top, turns)?
+    }
+}
+
+priv fn merges(top: str, turns: std.sync.Mutex<Set<str>>) needs { git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { git_work.Trouble, std.sys.IoError, rpcbin.Fault } {
+    defer { std.sys.Fs.remove_tree(top) ?? () }
+    let hers = "$top/hers"
+    let mine = "$top/mine"
+    let _ = git(hers, "checkout -q -b more")?
+    commit(hers, "b.txt", "b\n")?
+    let _ = git(hers, "push -q origin more")?
+    provide { Home.Is(facts_in(top), no_place()), Turns.On(turns), workbench.git_flow.GitFlowApi.Live } {
+        assert merge("nothing")?.outcome == "skipped"
+        let r = merge("more")?
+        assert r.outcome == "merged" && r.committed && r.branch == "main" && std.sys.Fs.exists("$mine/b.txt")?
+        assert merge("more")?.outcome == "synced"
+        // Nothing of it went to the forge.
+        assert git(top, "--git-dir=$top/forge.git log --format=%s main")?.trim() == "test_a.txt"
+        // Work that is not committed is not put at risk.
+        commit(hers, "a.txt", "two\n")?
         let _ = git(hers, "push -q origin more")?
-        provide { Home.Is(facts_in(top), no_place()), workbench.git_flow.GitFlowApi.Live } {
-            assert merge("nothing")?.outcome == "skipped"
-            let r = merge("more")?
-            assert r.outcome == "merged" && r.committed && r.branch == "main" && std.sys.Fs.exists("$mine/b.txt")?
-            assert merge("more")?.outcome == "synced"
-            // Nothing of it went to the forge.
-            assert git(top, "--git-dir=$top/forge.git log --format=%s main")?.trim() == "test_a.txt"
-            // Work that is not committed is not put at risk.
-            commit(hers, "a.txt", "two\n")?
-            let _ = git(hers, "push -q origin more")?
-            std.sys.write_text("$mine/a.txt", "mine\n")?
-            assert merge("more") is .Err(_) && git(mine, "diff --name-only")?.trim() == "a.txt"
-            commit(mine, "a.txt", "mine\n")?
-            let head = git(mine, "rev-parse HEAD")?
-            let no = merge("more")
-            assert no is .Err(f) && f.text.contains("a.txt")
-            assert git(mine, "rev-parse HEAD")? == head && git(mine, "status --porcelain")? == "" && std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "mine\n"
-            assert merge("--abort") is .Err(_)
-            // No router runs at the place of this test.
-            let s = workbench.git_flow.GitFlowApi.ai_status()?
-            assert !s.model_ok && s.model_reason == .Some("hero_router does not run") && !s.agent_ok
-        }
+        std.sys.write_text("$mine/a.txt", "mine\n")?
+        assert merge("more") is .Err(_) && git(mine, "diff --name-only")?.trim() == "a.txt"
+        commit(mine, "a.txt", "mine\n")?
+        let head = git(mine, "rev-parse HEAD")?
+        let no = merge("more")
+        assert no is .Err(f) && f.text.contains("a.txt")
+        assert git(mine, "rev-parse HEAD")? == head && git(mine, "status --porcelain")? == "" && std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "mine\n"
+        assert merge("--abort") is .Err(_)
+        // No router runs at the place of this test.
+        let s = workbench.git_flow.GitFlowApi.ai_status()?
+        assert !s.model_ok && s.model_reason == .Some("hero_router does not run") && !s.agent_ok
     }
 }
 
@@ -97,23 +103,41 @@ test "auto-update leaves the work of a person alone" {
 test "to discard is to go back to the last commit, and a file that was never committed is deleted" {
     provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
         let top = two_clones("discard")?
-        defer { std.sys.Fs.remove_tree(top) ?? () }
-        let mine = "$top/mine"
-        std.sys.write_text("$mine/a.txt", "changed\n")?
-        for n in ["staged.txt", "new.txt", "stays.txt"] { std.sys.write_text("$mine/$n", "x\n")? }
-        let _ = git(mine, "add a.txt staged.txt")?
-        provide { Home.Is(facts_in(top), no_place()), workbench.git.GitApi.Live } {
-            for f in ["a.txt", "staged.txt", "new.txt"] { assert workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: [f.clone()] })? }
-            assert (try workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: ["none.txt"] })) is .Err(_)
-        }
-        assert std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "one\n"
-        assert !std.sys.Fs.exists("$mine/staged.txt")? && !std.sys.Fs.exists("$mine/new.txt")? && std.sys.Fs.exists("$mine/stays.txt")?
-        assert git(mine, "status --porcelain")?.trim() == "?? stays.txt"
-        // A renamed file is two: the old one comes back, and the new one goes.
-        let _ = git(mine, "mv a.txt b.txt")?
-        provide { Home.Is(facts_in(top), no_place()), workbench.git.GitApi.Live } { assert workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: ["b.txt", "a.txt"] })? }
-        assert std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "one\n" && !std.sys.Fs.exists("$mine/b.txt")?
+        let turns: std.sync.Mutex<Set<str>> = std.sync.Mutex.new(Set.new())
+        defer { let _ = std.sync.Mutex.into_inner(move turns) }
+        discards(top, turns)?
     }
+}
+
+priv fn discards(top: str, turns: std.sync.Mutex<Set<str>>) needs { git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { git_work.Trouble, std.sys.IoError, rpcbin.Fault } {
+    defer { std.sys.Fs.remove_tree(top) ?? () }
+    let mine = "$top/mine"
+    std.sys.write_text("$mine/a.txt", "changed\n")?
+    for n in ["staged.txt", "new.txt", "stays.txt"] { std.sys.write_text("$mine/$n", "x\n")? }
+    let _ = git(mine, "add a.txt staged.txt")?
+    provide { Home.Is(facts_in(top), no_place()), Turns.On(turns), workbench.git.GitApi.Live } {
+        for f in ["a.txt", "staged.txt", "new.txt"] { assert workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: [f.clone()] })? }
+        assert (try workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: ["none.txt"] })) is .Err(_)
+        // While another changes this repository nothing of it is discarded, committed or switched, and another repository is free.
+        assert Turns.take(mine)
+        let one = workbench.git.GitFilesRequest { repo: "mine", files: ["stays.txt"] }
+        assert (try workbench.git.GitApi.discard(one)) is .Err(rpcbin.Fault { code: -32602, .. }) && std.sys.Fs.exists("$mine/stays.txt")?
+        assert (try workbench.git.GitApi.commit(workbench.git.GitCommitRequest { repo: "mine", message: "no", files: [] })) is .Err(_)
+        assert (try workbench.git.GitApi.branch_create(workbench.git.GitBranchRequest { repo: "mine", branch: "no" })) is .Err(_)
+        assert workbench.git.GitApi.branch_create(workbench.git.GitBranchRequest { repo: "hers", branch: "yes" })?
+        Turns.leave(mine)
+        // Each gave its turn back, also the one that failed.
+        assert Turns.take(mine) && Turns.take("$top/hers")
+        Turns.leave(mine)
+        Turns.leave("$top/hers")
+    }
+    assert std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "one\n"
+    assert !std.sys.Fs.exists("$mine/staged.txt")? && !std.sys.Fs.exists("$mine/new.txt")? && std.sys.Fs.exists("$mine/stays.txt")?
+    assert git(mine, "status --porcelain")?.trim() == "?? stays.txt"
+    // A renamed file is two: the old one comes back, and the new one goes.
+    let _ = git(mine, "mv a.txt b.txt")?
+    provide { Home.Is(facts_in(top), no_place()), Turns.On(turns), workbench.git.GitApi.Live } { assert workbench.git.GitApi.discard(workbench.git.GitFilesRequest { repo: "mine", files: ["b.txt", "a.txt"] })? }
+    assert std.text.from_utf8_lossy(std.sys.Fs.read("$mine/a.txt")?) == "one\n" && !std.sys.Fs.exists("$mine/b.txt")?
 }
 
 test "a context takes the files of a scratchpad beside those of the code folder, and nothing from elsewhere" {
@@ -126,6 +150,34 @@ test "a context takes the files of a scratchpad beside those of the code folder,
         provide { Home.Is(Facts { pads: "$top/out/scratchpads", ..facts_in("$top/code") }, no_place()) } {
             assert workbench.context.packed(["r", "$top/out/scratchpads/p/b.md"], [])? == ["r/a.md", "scratchpads/p/b.md"]
             assert (try workbench.context.packed(["$top/out/secret.md"], [])) is .Err(_)
+        }
+    }
+}
+
+priv fn job_in(dir: str, tag: str) -> proc.jobs.JobInfo {
+    proc.jobs.JobInfo {
+        job: proc.jobs.Job { name: "$tag:r", sid: .Some("7"), status: .Running, tags: [TAG, tag.clone()] },
+        stat: proc.jobs.JobStats { job_sid: "7" }, spec: proc.jobs.ExecSpec { interpreter: .Bash, dir: dir.clone() },
+    }
+}
+
+test "a push is in the way of its own folder, and not of one with the same name elsewhere; a build is not" {
+    assert in_way([job_in("/c/a/r", "build"), job_in("/c/a/r", "push")], "/c/a/r") == "7"
+    assert in_way([job_in("/c/b/r", "push"), job_in("/c/a/r", "build")], "/c/a/r") == ""
+}
+
+test "a folder is packed in the pad `archives` when no pad is said, or an empty one" {
+    provide { std.sys.Host, std.tasks.PoolTasks, git_work.Look.Native } {
+        let top = "${std.sys.Fs.resolve(".")?}/target/test_pack"
+        std.sys.Fs.remove_tree(top) ?? ()
+        defer { std.sys.Fs.remove_tree(top) ?? () }
+        std.sys.Fs.make_dir_all("$top/code/r")?
+        std.sys.write_text("$top/code/r/a.txt", "a")?
+        provide { rpcbin.Caller.Is(rpcbin.SessionInfo { rpc_session: rpcbin.Bin { bytes: [] }, anonymous: true, ends_at: rpcbin.Time { secs: 0 } }), Home.Is(Facts { pads: "$top/pads", ..facts_in("$top/code") }, no_place()), workbench.file.FileApi.Live } {
+            for pad in [Option<str>.None, .Some("")] {
+                let r = workbench.file.FileApi.dir_archive(workbench.file.FileArchiveRequest { path: "r", scratchpad: pad.clone() })?
+                assert r.scratchpad == "archives" && r.size > 0 && std.sys.Fs.exists("$top/pads/archives/${r.filename}")?
+            }
         }
     }
 }

@@ -21,7 +21,7 @@ priv fn engine(name: str, says: str) -> EngineStatus needs { workbench.Home, git
     EngineStatus { name: name.clone(), available: false, description: .Some(says.clone()) }
 }
 
-pub layer SystemApi.Live: SystemApi needs { sql.Db, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
+pub layer SystemApi.Live: SystemApi needs { workbench.Turns, sql.Db, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
     fn ping() -> str fails { rpcbin.Fault } { workbench.VERSION.clone() }
     fn whoami() -> str fails { rpcbin.Fault } { workbench.Home.facts().user.clone() }
     fn shutdown(force: Option<bool>) -> bool fails { rpcbin.Fault } {

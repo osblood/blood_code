@@ -81,7 +81,7 @@ CodeFrame "build" crumbs=[{label="Builds", to="builds"}, {label=(repo == "" ? si
             Alert one.?value.?waits_for.orValue("") title="It waits" tone=info
         if one.?value.?error.orValue("") != ""
             Card "What went wrong"
-                Scroll axis="both" max_height="200px"
+                Scroll max_height="200px"
                     Code one.?value.?error.orValue("")
         if size(files) > 0
             Card "Files"
@@ -105,5 +105,5 @@ CodeFrame "build" crumbs=[{label="Builds", to="builds"}, {label=(repo == "" ? si
             if log == ""
                 Text (live ? "The log begins when a builder has it." : log_done ? "No log" : "Reading the log…") tone=mut
             else
-                Scroll axis="both" max_height="560px"
+                Scroll max_height="560px"
                     Code (whole || size(lines) <= few ? log : lines.slice(size(lines) - few, size(lines)).join("\n"))

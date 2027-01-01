@@ -14,6 +14,7 @@ from blood_ui import Ui
 
 HAPP = f"{ROOT}/services/hero_code/happs2/code"
 NAME = "test_code_happ"
+OTHER = "test_code_second"
 ONLY = os.environ.get("ONLY", "").split()
 MOD = "super" if sys.platform == "darwin" else "ctrl"
 REPO = os.path.expanduser(f"~/hero/code/{NAME}")
@@ -65,7 +66,7 @@ class Screen:
         self.ui("ui_click", on=self.wait(rf'^(\w+)\s+button "{label}"', find=find or "", seconds=seconds)[1], **how)
 
     def write(self, label, text):
-        self.ui("ui_click", on=self.wait(rf'^(\w+)\s+text field "{label}', find="")[1])
+        self.ui("ui_click", on=self.wait(rf'^(\w+)\s+text field "(?:{label})', find="")[1])
         self.ui("ui_key", keys=["ctrl+a"])
         self.ui("ui_type", text=text)
 
@@ -381,6 +382,48 @@ def discard(s):
     s.until(lambda: git("status", "--porcelain").split() == ["A", "made.txt", "M", "other.txt"])
 
 
+def no_status(s):
+    """Without the git status nothing can be discarded: it alone says that a staged new file would be deleted."""
+    s.press("[^\"]*made.txt[^\"]*", find="made.txt")
+    m = s.wait(r'button "(Delete|Discard) file…".*', find="file…")[0]
+    assert "disabled" in m, "a discard without knowing what it does: " + m
+    s.picture("no_status")
+    git("config", "--unset", "status.renames")
+    s.press("Try again")
+    s.press("Delete file…")
+    s.wait("never committed", find="never committed")
+    s.press("Cancel")
+
+
+def other_repo(s):
+    """Source control is of one repository: the message asks before it goes, and nothing of the first is in the second."""
+    s.wait("Discard the changes in kept.txt", find="Discard the changes in kept")
+    s.write("Commit message", "test of the first")
+    s.write("Pick|" + NAME, OTHER)
+    s.ui("ui_key", keys=["Enter"])
+    s.wait("not used yet", find="not used yet")
+    s.picture("other_repo")
+    s.press("Leave.*", find="Leave")
+    s.wait("No changes|Changed 0", find="Changed 0")
+    s.gone("Discard the changes in kept.txt")
+    assert "test of the first" not in s.ui("ui_elements")
+    assert "zebra_in_the_test" in open(f"{REPO}/kept.txt").read()
+
+
+def typed_on(s):
+    """What is typed while a commit runs stays; what was committed is cleared."""
+    hook = f"{REPO}/.git/hooks/pre-commit"
+    os.makedirs(os.path.dirname(hook), exist_ok=True)
+    open(hook, "w").write("#!/bin/sh\nsleep 3\n")
+    os.chmod(hook, 0o755)
+    s.write("Commit message", "test one")
+    s.press("Commit, not pushed")
+    s.type_in("test one", " and the next")
+    s.until(lambda: git("log", "-1", "--format=%s").strip() == "test one", 15)
+    s.wait("Committed as", find="Committed as")
+    s.wait("test one and the next", find="and the next")
+
+
 def delete(s):
     """A clone is deleted only with its name typed, and with what is only here in view: also of a branch that follows nothing."""
     s.press(f"Run on {NAME}")
@@ -556,6 +599,26 @@ def model(s):
     s.picture("model_in")
 
 
+def skill(s):
+    """To look at a skill in the editor asks nothing when one leaves; a change does. Nothing is saved."""
+    s.press("Edit", seconds=20)
+    s.wait("code editor", find="code editor")
+    s.press("Scratchpads")
+    time.sleep(2)
+    assert "is not saved" not in s.ui("ui_elements"), "a question though nothing was typed"
+    s.press("Skills")
+    s.press("Scratchpads")
+
+
+def lookup(s):
+    """A type is found by a part of its name, with what it is."""
+    s.ui("ui_click", on=s.wait(r'^(\w+)\s+\w[^"]*"[^"]*Look up a type', find="Look up a type", seconds=20)[1])
+    s.ui("ui_type", text="thin")
+    s.wait('"[^"]*Thing[^"]*"', find="Thing")
+    s.wait("Go to it", find="Go to it")
+    s.picture("lookup")
+
+
 def compared(s):
     """Beside another branch nothing can be discarded: that would go to another text than the one shown."""
     s.press("[^\"]*kept.txt[^\"]*", find="kept.txt", seconds=20)
@@ -603,7 +666,7 @@ def main():
     hnav, pictures = [*sys.argv[1:], *[os.path.expanduser("~/hero/bin/hnav"), ""][len(sys.argv) - 1:]]
     bad = 0
     with Ui() as ui:
-        for name, page, use in [c for c in [("files", f"editor?pad={NAME}", files), ("server", "mcps", server), ("paste", "mcps", paste), ("source", f"editor?repo={NAME}", source), ("search", f"search?repo={NAME}", search), ("schema", f"schemas?file={NAME}/oschemas/test/schema.oschema", schema), ("clones", "repos", clones), ("drive", f"drives?drive=scratchpads&path={NAME}", drive), ("script", "run", script), ("foundry", "foundry", foundry), ("context", "contexts", context), ("big", f"editor?pad={NAME}", big), ("save_bytes", f"editor?pad={NAME}&file={NAME}.bin", save_bytes), ("link", f"editor?repo={NAME}&file=docs/page.md", link), ("discard", f"changes?repo={NAME}", discard), ("delete", f"repo?name={NAME}", delete), ("delete_pushed", f"repo?name={NAME}", delete_pushed), ("pushes", f"editor?repo={NAME}", pushes), ("pulls", f"editor?repo={NAME}", pulls), ("keys", f"editor?repo={NAME}&file=docs/page.md", keys), ("folder_up", f"drives?drive=scratchpads&path={NAME}", folder_up), ("open_work", "main", open_work), ("new_context", "contexts", new_context), ("model", f"schemas?file={NAME}/oschemas/test/schema.oschema", model), ("compared", f"changes?repo={NAME}&vs=origin/side", compared), ("folder", f"editor?repo={NAME}&file=docs/page.md", folder), ("auto", "service?tab=auto", auto)] if not ONLY or c[0] in ONLY]:
+        for name, page, use in [c for c in [("files", f"editor?pad={NAME}", files), ("server", "mcps", server), ("paste", "mcps", paste), ("source", f"editor?repo={NAME}", source), ("search", f"search?repo={NAME}", search), ("schema", f"schemas?file={NAME}/oschemas/test/schema.oschema", schema), ("clones", "repos", clones), ("drive", f"drives?drive=scratchpads&path={NAME}", drive), ("script", "run", script), ("foundry", "foundry", foundry), ("context", "contexts", context), ("big", f"editor?pad={NAME}", big), ("save_bytes", f"editor?pad={NAME}&file={NAME}.bin", save_bytes), ("link", f"editor?repo={NAME}&file=docs/page.md", link), ("discard", f"changes?repo={NAME}", discard), ("no_status", f"changes?repo={NAME}", no_status), ("other_repo", f"editor?repo={NAME}", other_repo), ("typed_on", f"editor?repo={NAME}", typed_on), ("delete", f"repo?name={NAME}", delete), ("delete_pushed", f"repo?name={NAME}", delete_pushed), ("pushes", f"editor?repo={NAME}", pushes), ("pulls", f"editor?repo={NAME}", pulls), ("keys", f"editor?repo={NAME}&file=docs/page.md", keys), ("folder_up", f"drives?drive=scratchpads&path={NAME}", folder_up), ("open_work", "main", open_work), ("new_context", "contexts", new_context), ("model", f"schemas?file={NAME}/oschemas/test/schema.oschema", model), ("skill", "skill?name=blood", skill), ("lookup", f"schemas?file={NAME}/oschemas/test/schema.oschema", lookup), ("compared", f"changes?repo={NAME}&vs=origin/side", compared), ("folder", f"editor?repo={NAME}&file=docs/page.md", folder), ("auto", "service?tab=auto", auto)] if not ONLY or c[0] in ONLY]:
             ask("scratchpad", "create", {"input": {"name": NAME}})
             ask("mcp", "add", {"input": {"name": NAME, "transport": "stdio", "command": "true", "args": ["-y", "two words"], "env": {k: "test" for k in "ABCDE"}, "url": "", "headers": {}, "description": "", "tags": [], "enabled": False}})
             repository()
@@ -621,7 +684,9 @@ def main():
                     os.mkdir(f"{REPO}/docs")
                     open(f"{REPO}/docs/page.md", "w").write("# Page\n\nSee [the other file](../kept.txt).\n")
                     open(f"{REPO}/docs/more.md", "w").write("more\n")
-                if name == "discard":
+                if name == "no_status": git("config", "status.renames", "bogus")
+                if name == "other_repo": subprocess.run(["git", "clone", "-q", REPO, os.path.expanduser(f"~/hero/code/{OTHER}")], check=True)
+                if name in ("discard", "no_status"):
                     open(f"{REPO}/made.txt", "w").write("never committed\n")
                     git("add", "made.txt")
                 if name in ("delete", "delete_pushed"):
@@ -631,7 +696,7 @@ def main():
                     open(f"{REPO}/side.txt", "w").write("side\n")
                     git("add", "-A")
                     git("commit", "-q", "-m", "test side")
-                if name in ("discard", "delete"): ask("code", "list", {"input": {"force": True}})
+                if name in ("discard", "no_status", "other_repo", "delete"): [ask(d, "list", {"input": i}) for d, i in (("code", {"force": True}), ("dav", {"category": "repos", "force": True}))]
                 open(os.path.expanduser(f"~/hero/var/scratchpads/{NAME}/big.txt"), "w").write(LARGE)
                 s = Screen(ui, hnav, page, pictures)
                 try: use(s)
@@ -648,6 +713,7 @@ def main():
                 ask("scratchpad", "delete", {"name": NAME})
                 ask("mcp", "delete", {"name": NAME})
                 shutil.rmtree(REPO, ignore_errors=True)
+                shutil.rmtree(os.path.expanduser(f"~/hero/code/{OTHER}"), ignore_errors=True)
                 for d in ("refs/heads", "objects"):
                     if os.path.exists(f"{FORGE}/{d}"): os.chmod(f"{FORGE}/{d}", 0o755)
                 shutil.rmtree(FORGE, ignore_errors=True)
@@ -659,4 +725,4 @@ def main():
     sys.exit(bad > 0)
 
 
-main()
+if __name__ == "__main__": main()

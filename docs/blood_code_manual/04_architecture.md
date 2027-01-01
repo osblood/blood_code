@@ -8,7 +8,6 @@ Blood Code is organized as a single-service binary (`hcode`) with its screens as
 # Blood Code
 - Client Surfaces
   - hnav (embedded happs2/code .hview app)
-  - hcode_ui (the old window)
   - hcode CLI (--server, --start, --status, --health, --meta)
 - Service Layer (hcode --server)
   - Binary RPC over rpc_bin.sock
@@ -18,7 +17,6 @@ Blood Code is organized as a single-service binary (`hcode`) with its screens as
 - Repo-Owned Blood Libraries (lib/)
   - git_work (status, diffs, hunks, history)
   - code_tree (repos, collections, safe paths)
-  - code_color (multi-language syntax highlighting)
   - drive (VFS drives, locks, versioned writes)
   - foundry (Foundry repos, branches, commits)
   - proc (hero_proc jobs and structured logs)
@@ -43,23 +41,23 @@ Blood Code implements the `hero_code` service contract in Blood while introducin
 
 - **Binary RPC only (`rpc_bin.sock`):** Blood Code exposes no HTTP server of its own. Files and network drives travel over the shared Hero `vfs` interface, and `hero_router` bridges WebDAV requests when you open a network drive.
 - **Built-in `git` domain:** Status, history, commit inspection, branch management, and hunk-level discards run directly inside `blood_code` through its `git_work` library rather than hopping through `hero_system_sal`.
-- **First-class Foundry roots:** Repositories hosted in Hero Foundry open in the IDE just like local Git repositories, complete with branch selection and commit-on-save semantics.
-- **No Slides surface:** Slide decks are intentionally excluded from both the window and the contract so the workbench stays focused on code, schemas, books, and operational jobs.
+- **First-class Foundry roots:** Repositories hosted in Hero Foundry open in the editor just like local Git repositories, complete with branch selection and commit-on-save semantics.
+- **No Slides surface:** Slide decks are intentionally excluded from both the screens and the contract so the workbench stays focused on code, schemas, books, and operational jobs.
 - **Blood-aware builds:** Repositories containing a `package.lock` file build with `make`, while Rust and other Hero repositories build with `lab build`.
 
 ## Repo-Owned Blood Libraries
 
-Reusable functionality lives in eight standalone Blood packages under `lib/` (listed in `lib.own`) alongside shared packages synced from `blood_lib` via `lib.mk`:
+Reusable functionality lives in nine standalone Blood packages under `lib/` (listed in `lib.own`) alongside shared packages synced from `blood_lib` via `lib.mk`:
 
 | Library | Responsibility |
 |---|---|
-| `code_color` | Tokenizing and syntax-coloring Blood, Markdown, HTML, CSS, `.oschema`, `.otoml`, `.hflow`, `.hview`, YAML, and other languages. |
+| `build_master`, `router_calls` | The calls to the build master and to `hero_router`, made from their schemas. |
 | `code_tree` | Discovering Git repositories and `.collection_*` folders while enforcing strict path containment inside workspace roots. |
 | `drive` | Presenting local directories as versioned VFS drives with etag conflict checks, part uploads, locks, and path-traversal guards. |
 | `foundry` | Calling the local Hero Foundry service to browse files, switch branches, and commit edits on Foundry repositories. |
 | `git_work` | Reading working-copy status, commit history, unified diffs, and hunk ranges directly from Git repositories. |
 | `proc` | Submitting background jobs and reading structured log streams from `hero_proc`. |
-| `schema_read` | Lexing and parsing `.oschema` files into live outlines and diagnostics for the Schemas page and IDE. |
+| `schema_read` | Lexing and parsing `.oschema` files into live outlines and diagnostics for the Schemas page. |
 | `skill_book` | Scanning skill collections on disk, extracting frontmatter descriptions, and managing skill tags. |
 
 ## Domain Implementation Coverage

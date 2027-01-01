@@ -92,7 +92,7 @@ priv fn downloads_run() -> bool needs { workbench.Home, git_work.Look, std.sys.N
     false
 }
 
-pub fn tick() -> AutoUpdateTickResult needs { sql.Db, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
+pub fn tick() -> AutoUpdateTickResult needs { workbench.Turns, sql.Db, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } fails { rpcbin.Fault } {
     let s = settings()?
     if !s.enabled { return AutoUpdateTickResult { skipped: true, reason: "auto-update is off" } }
     if downloads_run()? { return AutoUpdateTickResult { skipped: true, reason: "a download still runs" } }
@@ -102,17 +102,22 @@ pub fn tick() -> AutoUpdateTickResult needs { sql.Db, workbench.Home, git_work.L
     let why: Vec<str> = []
     let paths: Vec<str> = []
     let work: Vec<proc.Work> = []
+    let held: Vec<str> = []
     for i in 0..all.len() {
         let (b, edited) = found[i]
         if !(b == .Behind || b == .Own) { continue }
         let name = (std.path.file_name(all[i]) ?? "").clone()
         if left_alone(b, edited, s) is .Some(w) { why.push("$name $w"); continue }
+        if (try workbench.hold(all[i])) is .Err(e) { why.push(e.text.clone()); continue }
+        held.push(all[i].clone())
         let how = if s.ignore_local_changes { "--force" } else { "--no-commit" }
         work.push(workbench.repo_work("pull", "${proc.quoted(workbench.Home.facts().lab)} repo pull $how ${proc.quoted(all[i])}", all[i]))
         paths.push(name.clone())
     }
     out.reason = std.text.join(why, "; ")
-    let sids = proc.submit(workbench.Home.proc_place(), SCHEDULE, work, 3)?
+    let asked = try proc.submit(workbench.Home.proc_place(), SCHEDULE, work, 3)
+    for p in held { workbench.Turns.leave(p) }
+    let sids = asked?
     let until = workbench.now_secs() + LONGEST_S
     for i in 0..sids.len() {
         let went = false

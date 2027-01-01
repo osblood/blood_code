@@ -284,7 +284,7 @@ CodeFrame "repos" count=all.size()
                     Column gap=0
                         El r.name tag="b"
                         Text r.?full_name.orValue("") tone=faint size=12
-                Col "Branch" width="160px" sort=false clamp=true
+                Col "Branch" width="160px" sort=false
                     Text r.?branch.orValue("") mono=true
                 Col "On this Hero" width="140px" sort=false
                     if r.local_path != ""
@@ -359,7 +359,7 @@ CodeFrame "repos" count=all.size()
                     Column gap=0
                         El r.name tag="b"
                         Text r.?full_name.orValue("not on the forge") tone=faint size=12
-                Col "Branch" width="160px" field="branch" clamp=true
+                Col "Branch" width="160px" field="branch"
                     Text r.?branch.orValue("") mono=true
                 Col "Sync" width="190px" field="sync"
                     Tooltip ("ahead " + string(r.?ahead.orValue(0)) + " · behind " + string(r.?behind.orValue(0)) + " · " + string(r.?dirty.orValue(0)) + " uncommitted file(s)")
@@ -372,7 +372,7 @@ CodeFrame "repos" count=all.size()
                 Col "Tags" width="140px" sort=false
                     TagList r.?tags.orValue([]) max=3
                 Col "" width="56px" sort=false
-                    MenuButton icon="more" size=sm quiet=true align=right title=("Actions for " + r.name)
+                    MenuButton icon="more" size=sm align=right title=("Actions for " + r.name)
                         menu
                             MenuItem "Open" icon="doc"
                                 on click: go repo(name=r.name)
@@ -400,7 +400,7 @@ CodeFrame "repos" count=all.size()
                                     on click: hide_one(path=r.path)
                 BulkAction "Pull" icon="refresh" once=true confirm={title="Pull {n} repositories?", effect=pull_does(""), verb="Pull {n}", tone="primary", type="{n}"}
                     on run: bulk(op="pull", targets=keys)
-                BulkAction "Push" icon="save" once=true confirm={title="Push {n} repositories?", effect="Each with the message below; empty: one is written. " + push_does(""), verb="Push {n}", type="{n}"}
+                BulkAction "Push" icon="save" once=true confirm={title="Push {n} repositories?", effect=push_warns() + " " + push_does("") + " Each with the message below; empty: one is written.", verb="Push {n}", type="{n}"}
                     on run: push_all(paths=keys)
                 BulkAction "Build" icon="play" once=true confirm={title="Build {n} repositories?", effect="One run of lab build, a job per repository. Nothing is installed or restarted.", verb="Build {n}", tone="primary", type="{n}"}
                     on run: bulk(op="build", targets=keys)
@@ -520,7 +520,7 @@ CodeFrame "repos" count=all.size()
                             Button "Clone" size=sm disabled=clone.running
                                 on click: clone(name=r.?full_name.orValue(r.name))
                     Col "" width="56px" sort=false
-                        MenuButton icon="more" size=sm quiet=true align=right title=("Actions for " + r.?full_name.orValue(r.name))
+                        MenuButton icon="more" size=sm align=right title=("Actions for " + r.?full_name.orValue(r.name))
                             menu
                                 if r.local_path == ""
                                     MenuItem "Clone" icon="save"

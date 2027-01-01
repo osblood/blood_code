@@ -69,7 +69,7 @@ CodeFrame "run"
         Alert ((what == "nushell" ? "Nushell (nu)" : what) + " is not installed on this Hero: a script in it cannot run.") tone=warning
     Heading "Ran before" size=16
     LoadError of=recent method="blood_code.job.list" title="The jobs could not be listed"
-    Table mine as j key=j.?sid.orValue("") search=false page_size=10 density=compact
+    Table mine as j key=j.?sid.orValue("") search=false page_size=10
         on select: set job = key
         Col "Job" width="80px" sort=false
             Text j.?sid.orValue("") mono=true size=12

@@ -139,7 +139,7 @@ CodeFrame "foundry" crumbs=(name == "" ? [] : [{label="Foundry", to="foundry"}, 
         if commits.loading && !commits.?value.hasValue()
             Skeleton rows=6
         elif commits.?value.hasValue()
-            Table commits.?value.orValue([]) as c key=c.hash search=false page_size=50 density=compact
+            Table commits.?value.orValue([]) as c key=c.hash search=false page_size=50
                 Col "Commit" sort=false
                     Text c.message
                 Col "Hash" width="110px" sort=false

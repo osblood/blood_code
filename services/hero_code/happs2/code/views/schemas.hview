@@ -174,10 +174,9 @@ action open_file(to: string, at: int) = local
         if !dirty && !(to in tabs): set tabs = tabs + [to]
 
 let diags = check.?value.?diagnostics.orValue([])
-let here = diags.filter(d, d.path == file).map(d, {line=d.line, column=d.column, severity=string(d.severity), message=d.message})
 let symbols = scope.?value.?symbols.orValue([]) + scope.?value.?builtins.orValue([])
 let outline = scope.?value.?symbols.orValue([]).filter(s, s.path == file).sortBy(s, s.line)
-let hover = card == "" ? "" : symbols.filter(s, s.name == card).map(s, "`" + s.signature + "`" + (s.doc != "" ? "\n\n" + s.doc : "")).first().orValue("")
+let looked_up = card.trim() == "" ? symbols.slice(0, 0) : symbols.filter(s, s.name.lowerAscii().contains(card.trim().lowerAscii())).slice(0, math.least([6, size(symbols.filter(s, s.name.lowerAscii().contains(card.trim().lowerAscii())))]))
 
 CodeFrame "schemas"
     Modal (short(file) + " was changed by another program") open=clash width=860
@@ -228,7 +227,7 @@ CodeFrame "schemas"
                 elif summary.?value.hasValue() && size(items) == 0
                     EmptyState (string(summary.?value.?files.orValue(0)) + " schema files, none in a repository's domain") sub="The tree lists the .oschema files of the repositories under the code root, by domain. Rescan reads the code root again."
                 else
-                    El style="max-height:680px;overflow:auto"
+                    Column gap=0 max_height="680px" scroll=true
                         Tree items lazy=true expanded<=>open_nodes selected=file loading=(dreading == "" ? [] : ["d:" + dreading]) failed=dfailed key="schema-tree"
                             on select: if !key.startsWith("r:") && !key.startsWith("d:"): open_file(to=key, at=-1)
         Panel "Editor"
@@ -252,8 +251,21 @@ CodeFrame "schemas"
                         on retry: reload content
                 else
                     Text (repo_of + " · domain " + short(domain_of) + " · " + string(check.?value.?types.orValue(0)) + " types, " + string(check.?value.?services.orValue(0)) + " services, " + string(check.?value.?methods.orValue(0)) + " methods in scope") tone=mut size=12
+                    # A type or a method of this domain: what it is, and where.
+                    TextInput value<=>card placeholder="Look up a type or method" width="320px"
+                    for s in looked_up key s.name + s.path + string(s.line) max 6
+                        Column gap=0
+                            Row gap=2 align=center
+                                Text s.signature mono=true size=12
+                                if s.path != ""
+                                    Link "Go to it"
+                                        on click: definition(path=file, name=s.name, body=text)
+                            if s.doc != ""
+                                Text s.doc tone=mut size=12
+                    if card.trim() != "" && size(looked_up) == 0 && scope.?value.hasValue()
+                        Text ("Nothing in this domain has “" + card.trim() + "” in its name") tone=mut size=12
                     for v in [file + "#" + string(version)] key v max 1
-                        CodeEditor value=text lang="oschema" diagnostics=here hover=hover goto<=>goto height="520px"
+                        CodeEditor value=text lang="oschema" goto<=>goto height="520px"
                             # First: hnav gives what it writes back to the first of `goto` and `input`.
                             on goto: set goto = -1
                             on input
@@ -262,17 +274,16 @@ CodeFrame "schemas"
                             on pause
                                 set checked = value
                                 set checked_of = file
-                            on hover: set card = word
-                            on definition: definition(path=file, name=word, body=text)
                     Accordion
                         AccordionItem ("Outline (" + string(size(outline)) + ")")
-                            El style="display:flex;flex-direction:column;gap:2px;max-height:260px;overflow:auto"
+                            Column gap=0.5 max_height="260px" scroll=true
                                 for s in outline key s.name + string(s.line) max 300
                                     El tag="button" class="hcu-mi" label=("Go to " + s.name)
                                         on click: open_file(to=file, at=s.line)
                                         El (string(s.kind) + "  " + s.name) tag="b" style="font-family:monospace"
                                         El (string(s.line) + (s.doc != "" ? " · " + s.doc : "")) tag="span" style="font-size:12px;color:var(--mut)"
-                    El style="border-top:1px solid var(--line);padding-top:6px;display:flex;flex-direction:column;gap:4px;max-height:200px;overflow:auto" label="Problems"
+                    Divider
+                    Column gap=1 max_height="200px" scroll=true
                         Text ("Problems " + string(diags.size()) + " · domain " + short(domain_of) + (check.loading ? " · checking…" : check.?value.hasValue() ? (check.?value.?ok.orValue(false) ? " · no errors" : "") : "")) tone=mut size=12
                         for d in diags key d.path + ":" + string(d.line) + ":" + string(d.column) + d.message max 200
                             El tag="button" class="hcu-mi" label=(short(d.path) + ":" + string(d.line))

@@ -17,7 +17,6 @@ It needs Blood 0.0.29, and `blood_lib`, `blood_oschema` and `hero_code` beside t
 |---|---|
 | `server` | the program: `<domain>_live.blood` are the methods |
 | `services/hero_code/happs2/code` | the screens, a happ: hcode carries it and hnav shows it |
-| [ui](ui/README.md) | the old window (`hcode_ui`). The happ takes its place, and this folder goes |
 | `services/hero_code` | the contract, copied from hero_code with `make contract`, without slides. Do not edit it here, except the domain `git` |
 | `integration_test` | the service that runs here, with what it makes taken away again |
 
@@ -28,7 +27,6 @@ What Blood did not have is ported from Rust, as libraries that another program c
 
 | Library | What it does |
 |---|---|
-| [code_color](lib/code_color/README.md) | colors for code: Markdown, HTML, CSS, oschema, otoml, hflow, hview, YAML and more, on top of `syntax` |
 | [code_tree](lib/code_tree/README.md) | finds repositories and collections, and keeps paths inside a folder |
 | [drive](lib/drive/README.md) | folders of this disk as a drive: pages, versions, uploads in parts, locks, and nothing that leads out |
 | [foundry](lib/foundry/README.md) | the repositories of Foundry: files, branches, commits |
@@ -44,7 +42,7 @@ What Blood did not have is ported from Rust, as libraries that another program c
 - **There are no slides**, not in the screens and not in the contract: `scripts/no_slides.py` takes them out after each copy.
 - **Files go over `vfs`, not over HTTP.** `vfs` is the interface that all services of a Hero share (hero_lib_osis,
   `services/vfs`). This program offers three drives with it: `repos`, `scratchpads` and `collections`. hero_router
-  makes WebDAV of that interface: the page WebDAV opens its network drive, which is at an address with a key on this
+  makes WebDAV of that interface: the page Drives opens its network drive, which is at an address with a key on this
   computer only (`router.drive_open` of hero_router). The features `blocks` and `changes` are not offered. The first level of a drive, a repository or a scratchpad itself, is not made, moved or
   deleted through it, and `.git` is only read.
 - **Repositories of Foundry are a root like any other.** The calls of `file` take `{kind: "foundry", name: "docs@draft"}`

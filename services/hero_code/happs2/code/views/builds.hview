@@ -102,7 +102,7 @@ CodeFrame "builds"
                 Column
                     Text b.repo weight=medium
                     if b.?error.orValue("") != ""
-                        Text b.?error.orValue("") tone=danger size=12 clamp=1
+                        Text b.?error.orValue("") tone=danger size=12
             Col "Of" width="190px" by=(b.git_ref + " " + b.commit)
                 Row gap=2
                     Text b.git_ref

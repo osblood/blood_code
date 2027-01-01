@@ -9,8 +9,10 @@ priv fn result(path: str, outcome: str) -> GitFlowResult needs { git_work.Look, 
 }
 
 /// `lab` does it, with its rules for commits and dependencies, and this waits for it.
-priv fn by_lab(op: str, name: str, message: str) -> GitFlowResult needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+priv fn by_lab(op: str, name: str, message: str) -> GitFlowResult needs { workbench.Turns, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net } fails { rpcbin.Fault } {
     let path = workbench.repo_path(name)?
+    workbench.hold(path)?
+    defer workbench.Turns.leave(path)
     let args: Vec<str> = ["repo", op.clone(), path.clone()]
     if message != "" { args.push("-m"); args.push(message.clone()) }
     let out = workbench.run(workbench.Home.facts().lab, args, path, 1800)?
@@ -18,7 +20,7 @@ priv fn by_lab(op: str, name: str, message: str) -> GitFlowResult needs { workbe
     result(path, "synced")
 }
 
-priv fn many(op: str, selector: str, message: str) -> Vec<GitFlowRow> needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process } fails { rpcbin.Fault } {
+priv fn many(op: str, selector: str, message: str) -> Vec<GitFlowRow> needs { workbench.Turns, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net } fails { rpcbin.Fault } {
     let names = [n.trim().clone() for n in selector.split(",") if n.trim() != ""]
     if names.len() == 0 { fail workbench.wrong("say which repositories") }
     if names.len() == 1 && names[0] == "all" { names = code_tree.repos(workbench.Home.facts().code) }
@@ -52,15 +54,19 @@ priv fn merge_in(path: str, branch: str) -> GitFlowResult needs { git_work.Look,
     r
 }
 
-pub layer GitFlowApi.Live: GitFlowApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+pub layer GitFlowApi.Live: GitFlowApi needs { workbench.Turns, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.tasks.Tasks } {
     fn push(input: GitFlowRepoRequest) -> GitFlowResult fails { rpcbin.Fault } { by_lab("push", input.repo_name, said(input.opts))? }
     fn pull(input: GitFlowRepoRequest) -> GitFlowResult fails { rpcbin.Fault } { by_lab("pull", input.repo_name, "")? }
     fn merge_branch(input: GitFlowMergeBranchRequest) -> GitFlowResult fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.repo_name)?
+        workbench.hold(path)?
+        defer workbench.Turns.leave(path)
         merge_in(path, input.branch) catch { t => fail workbench.broken(t.text) }
     }
     fn switch_branch(input: GitFlowSwitchRequest) -> GitFlowResult fails { rpcbin.Fault } {
         let path = workbench.repo_path(input.repo_name)?
+        workbench.hold(path)?
+        defer workbench.Turns.leave(path)
         let all = git_work.Look.branches(path) catch { t => fail workbench.broken(t.text) }
         let there = all.any({ b => b.name == input.branch || b.name == "origin/${input.branch}" })
         if all.any({ b => b.current && b.name == input.branch }) { return result(path, "already_on") }

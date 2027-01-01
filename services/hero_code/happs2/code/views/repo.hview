@@ -93,12 +93,12 @@ query lonely_log = hero_system_sal.git.log(input={at={path=path}, all=true, excl
 query stashes = hero_system_sal.git.stash_list(input={path=path})
     remote
     when path != "" && deleting
+state looked: bool = false
 let lonely = lonely_log.?fresh.orValue([])
 let stashed = stashes.?fresh.orValue([])
 let unknown = [st.?error.?message.orValue(""), far_heads.?error.?message.orValue(""), lonely_log.?error.?message.orValue(""), stashes.?error.?message.orValue("")].filter(e, e != "").first().orValue("")
 let known = unknown == "" && looked && !st.loading && !far_heads.loading && !lonely_log.loading && !stashes.loading && st.?fresh.hasValue() && far_heads.?fresh.hasValue() && lonely_log.?fresh.hasValue() && stashes.?fresh.hasValue()
 let only_here = size(st.?fresh.?entries.orValue([])) > 0 || size(lonely) > 0 || size(stashed) > 0
-state looked: bool = false
 action look_again() = local
     do
         set looked = true
@@ -246,7 +246,7 @@ action create_branch(b: string) = call blood_code.git_flow.switch_branch(input={
         rescan()
     on err: set notice = "Create and switch refused (git_flow.switch_branch): " + err.message
 
-action branch_delete(b: string) = call hero_system_sal.git.branch_delete(input={at={path=path}, name=b, force=false})
+action branch_delete(b: string) = call blood_code.git.branch_delete(input={repo=path, branch=b, force=false})
     remote
     confirm {title="Delete the local branch " + b + "?", effect="Removes it from this clone; the forge keeps its copy, if it has one. Refused when it holds commits no other branch has.", object=[["Repository", name], ["Branch", b]], verb="Delete branch"}
     on ok
@@ -448,7 +448,7 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                                 if full_name != "" && forge_branches.?value.hasValue() && !(b.name in forge_names)
                                     Pill "not on the forge" tone=warning
                         Col "" width="56px" sort=false
-                            MenuButton icon="more" size=sm quiet=true align=right title=("Actions for branch " + b.name)
+                            MenuButton icon="more" size=sm align=right title=("Actions for branch " + b.name)
                                 menu
                                     MenuItem "Switch…" disabled=b.?current.orValue(false) shortcut=(b.?current.orValue(false) ? "current" : "")
                                         on click: switch_to(b=b.name)
@@ -472,7 +472,7 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                                     if b == forge_branches.?value.?default.orValue("")
                                         Pill "default" tone=info
                             Col "" width="56px" sort=false
-                                MenuButton icon="more" size=sm quiet=true align=right title=("Actions for forge branch " + b)
+                                MenuButton icon="more" size=sm align=right title=("Actions for forge branch " + b)
                                     menu
                                         MenuItem "Make default…" disabled=(b == forge_branches.?value.?default.orValue("")) shortcut=(b == forge_branches.?value.?default.orValue("") ? "default" : "")
                                             on click: make_default(b=b)
@@ -519,6 +519,7 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                             set tag_edit = true
     Modal ("Push " + name) open=pushing
         on close: set pushing = false
+        PushWarning
         Text push_does(branch) tone=mut
         Field "Commit message" hint="Leave it empty and a message is written for you, or dictate it"
             TextInput value<=>message

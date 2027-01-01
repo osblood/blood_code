@@ -25,11 +25,11 @@ query body = blood_code.skills.get(name=name)
 let meta = sk.?value.?skills.orValue([]).filter(s, s.name == name)
 let text = body.?fresh.?markdown.orValue("")
 let path = body.?fresh.?path.orValue("")
+state was: string = ""
 let dirty = editing && draft != was
 guard dirty ("The skill " + name + " is not saved")
 
 # The skill is read again before it is written: another program may have changed it.
-state was: string = ""
 state theirs: string = ""
 state clash: bool = false
 action check(sent: string) = call blood_code.skills.get(name=name)
@@ -143,8 +143,8 @@ CodeFrame "skill" crumbs=[{label="Skills", to="skills"}, {label=name, to=""}]
             else
                 Row gap=4 align=start
                     Card
-                        El style="min-width:0;max-width:860px"
+                        El style="max-width:860px"
                             Markdown text
                                 on link: if link_path(folder_of(path), href) != "": go editor(open=link_path(folder_of(path), href))
-                    El style="width:240px;flex-shrink:0;position:sticky;top:0"
+                    El style="width:240px"
                         MarkdownToc text

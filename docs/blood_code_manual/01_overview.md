@@ -16,31 +16,28 @@ Coding agents add to it. They have skills and contexts, which are files that say
 
 | Page | What you do there |
 |---|---|
-| **Today** | see open work, the last commits, and what runs or failed |
+| **Overview** | see open work, the last commits, and what runs or failed |
 | **Repositories** | pull, push and build, one or many at once |
-| **IDE** | edit files with colors for the language. Markdown has its page beside it |
-| **Diffs** and **Search** | see what changed line by line, and search in all repositories |
-| **Skills**, **MCPs**, **Contexts** | keep what your agents know, and the tools that they may use |
-| **Terminal**, **Jobs**, **Logs** | run a script, and follow it |
-| **Books**, **Schemas**, **Scratchpads** | find manuals and the contracts of services, and keep loose notes |
-| **WebDAV** | open your code as a network drive |
+| **Editor** | edit files with colors for the language. Markdown has its page beside it |
+| **Changes** and **Search** | see what changed line by line, and search in all repositories |
+| **Skills**, **MCP servers**, **Contexts** | keep what your agents know, and the tools that they may use |
+| **Scripts**, **Jobs**, **Logs** | run a script, and follow it |
+| **Collections**, **Schemas**, **Scratchpads** | find manuals and the contracts of services, and keep loose notes |
+| **Drives** | open your code as a network drive |
 
-<!-- mdbooklet:image width="100%" align="center" caption="Blood Code Today dashboard in hcode_ui: open repositories, six-month commit activity heatmap, and recent commits across the workspace." -->
-![Blood Code Today dashboard](./img/01_today.png)
+<!-- mdbooklet:image width="100%" align="center" caption="Overview: how many repositories, jobs and skills there are, what needs you, and your open work." -->
+![The page Overview](./img/01_overview.png)
 
 ## Where You Open Your Workspace
 
-The screens are in Hero Navigator. The old window is still there, and goes when nobody needs it any more:
-
-1. **Hero Navigator App (`hnav`)** — `hcode` carries its own screens (`services/hero_code/happs2/code/`): Repositories, Changes, Editor, Search, Skills, Contexts, Collections, Schemas, Scratchpads, Drives, Foundry, Jobs, Scripts and Logs. They open next to your other Hero apps, and ask before something that is not saved is left.
-2. **The old window (`hcode_ui`)** — A window of its own over the same service. The pictures in this manual that name `hcode_ui` are of it.
+The screens are in Hero Navigator (`hnav`). `hcode` carries them itself (`services/hero_code/happs2/code/`): Overview, Repositories, Changes, Editor, Search, Skills, Contexts, Collections, Schemas, Scratchpads, Drives, Foundry, Jobs, Scripts and Logs. They open next to your other Hero apps, and ask before something that is not saved is left.
 
 ## How it fits together
 
-<!-- mdbooklet:image width="100%" align="center" caption="One service for the window, the Navigator and a network drive" -->
+<!-- mdbooklet:image width="100%" align="center" caption="One service for the Navigator and a network drive" -->
 ![Who uses Blood Code, and what the service works on](svg/parts.svg)
 
-1. You use the Navigator (`hnav`), or the old window `hcode_ui`, for the same work.
+1. You work in the Navigator (`hnav`). Any app that opens folders can use the network drive.
 2. Both call `hcode`, the service on your Hero. It can read your files and start scripts, so only this Hero and its admins may use it.
 3. Your repositories stay where they are, by default in `~/hero/code`. Your other editor and your terminal see the same files.
 4. Long work, such as a build, goes to `hero_proc`, the program that runs the jobs of a Hero. It goes on when you close the window.
@@ -53,7 +50,7 @@ The screens are in Hero Navigator. The old window is still there, and goes when 
 ## What makes it different
 
 - **All repositories, and not one.** Open work, search, pull and build go over all of them.
-- **Git and Foundry side by side.** You open and edit both in the same way. Diffs and Search are for Git only.
+- **Git and Foundry side by side.** You open and edit both in the same way. Changes and Search are for Git only.
 - **What agents know is part of it.** You tick files and folders for a context, and see about how many tokens that is. A token is a piece of a word, and a model can take only so many.
 - **Any app can open your code as a folder**, when it knows WebDAV.
 - **It looks before it saves.** When a terminal or an agent changed the file in the meantime, you hear it first.
@@ -74,7 +71,7 @@ Which parts are written is in [Architecture](04_architecture.md).
 | You want to | Read |
 |---|---|
 | install it, and do a first change | [Getting Started](02_getting_started.md) |
-| edit and search | [IDE and Search](03_workspace_features/01_ide_and_search.md) |
+| edit and search | [Editor and Search](03_workspace_features/01_ide_and_search.md) |
 | look at changes, or work with Foundry | [Git Diffs, History, and Foundry](03_workspace_features/02_git_diffs_and_foundry.md) |
 | keep skills and contexts, or open a drive | [Experts, Content, and Drives](03_workspace_features/03_experts_content_and_drives.md) |
 | know how it is made | [Architecture](04_architecture.md) |

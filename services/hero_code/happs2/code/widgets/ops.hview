@@ -15,8 +15,8 @@ component JobWhat(name: string, script: string, tags: [string])
     let first = script.split("\n").first().orValue("")
     let what = name == "code_job" || name == "" ? first : name
     Column gap=0
-        El what tag="b" title=script style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px"
-        El ((what == first ? name : first) + (size(tags.filter(t, t != "blood_code")) > 0 ? " · " + tags.filter(t, t != "blood_code").join(", ") : "")) tag="span" class="mut" title=script style="font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px"
+        El what tag="b" title=script style="text-overflow:ellipsis;white-space:nowrap;max-width:420px"
+        El ((what == first ? name : first) + (size(tags.filter(t, t != "blood_code")) > 0 ? " · " + tags.filter(t, t != "blood_code").join(", ") : "")) tag="span" class="mut" title=script style="font-size:12px;text-overflow:ellipsis;white-space:nowrap;max-width:420px"
 
 # The tabs of a screen: each a value of the screen's own `tab` state, so a
 # tab is part of the address (UI-R02).
@@ -179,7 +179,7 @@ component MethodDoc(domain: string, method: string)
             on kinds: set kinds = list
         Column gap=3
             Row gap=2 align=center wrap=true
-                El ("blood_code." + domain + "." + method) tag="h3" style="margin:0;font-family:monospace"
+                El ("blood_code." + domain + "." + method) tag="h3" style="font-family:monospace"
                 ReadsPill kind
                 Spacer
                 Button ("All of " + domain) size=sm

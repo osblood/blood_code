@@ -481,12 +481,12 @@ CodeFrame "editor" fill=true alone=wide
                 read_dir(d=d, of=tree_of)
     # Compact single-line editor toolbar: navigation toggle, root switcher,
     # current path, and repository actions (Changes, Terminal, Forge, SCM).
-    El style="display:flex;align-items:center;gap:8px;min-height:36px;padding-bottom:6px;border-bottom:1px solid var(--line)"
+    El style="display:flex;align-items:center;gap:8px"
         El style="display:flex;flex-direction:column;width:240px;flex:none"
-            Popup menu=true fit=true width=300 scroll=320
+            Popup menu=true width=300 scroll=320
                 # Raised over the list scrolled under it, so it keeps its taps (#29).
-                El style="display:flex;flex-direction:column;position:relative;z-index:2"
-                    TextInput value<=>pick_q placeholder=(has_root ? root_label : "Pick repository or scratchpad…") keep=true
+                El style="display:flex;flex-direction:column"
+                    TextInput value<=>pick_q placeholder=(has_root ? root_label : "Pick repository or scratchpad…")
                         on enter
                             if choices.size() > 0
                                 choose(key=choices.first().orValue({key="", label="", sub=""}).key)
@@ -505,7 +505,7 @@ CodeFrame "editor" fill=true alone=wide
                                 El c.label tag="b" style="font-weight:500;flex:1"
                                 El c.sub tag="span" style="font-size:12px;color:var(--mut)"
                         Text (string(choices.size()) + " of " + string(repos.?value.?resources.orValue([]).size() + pads.?value.orValue([]).size()) + " match · Enter opens the first") tone=faint size=12
-        El style="flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--mut)"
+        El style="flex:1 1 auto;text-overflow:ellipsis;white-space:nowrap;font-size:13px;color:var(--mut)"
             if has_root && (file != "" || dir != "")
                 Text (file != "" ? file : dir) tone=mut size=13 mono=true
         if has_root
@@ -535,7 +535,7 @@ CodeFrame "editor" fill=true alone=wide
                 Panel "" width=270
                     Column gap=2
                         Row gap=1 align=center
-                            El "FILES" tag="b" style="font-size:11px;letter-spacing:0.05em;color:var(--mut);flex:1;min-width:0"
+                            El "FILES" tag="b" style="font-size:11px;color:var(--mut);flex:1"
                             Button "+ File" size=sm
                                 on click
                                     set name = ""
@@ -575,7 +575,7 @@ CodeFrame "editor" fill=true alone=wide
                                     MenuSeparator
                                     MenuItem "Delete…" tone=danger disabled=(picked == "")
                                         on click: set deleting = picked
-                        TextInput value<=>q keep=true placeholder="Filter files (?text to grep)"
+                        TextInput value<=>q placeholder="Filter files (?text to grep)"
                             on enter
                                 if grep && size(needle) >= 2: set grep_for = needle
                                 if grep && size(needle) >= 2: reload hits
@@ -704,14 +704,16 @@ CodeFrame "editor" fill=true alone=wide
                             on link: if link_path(folder_of(file), href) != "": open_link(to=link_path(folder_of(file), href))
             if repo != "" && !scm_off && !wide
                 Panel "Source control" width=280
-                    SourceControl repo path=repo_path closable=true
-                        on open: pick_file(to=file)
-                        on leave: browse to
-                        on changed
-                            reload git
-                            reload stat
-                            reload content
-                        on close: set scm_off = true
+                    # One for each repository: nothing of the one before is shown, or done, in this one.
+                    for r in (repo_path == "" ? [] : [repo]) key r
+                        SourceControl repo=r path=(coderoot + "/" + r) closable=true
+                            on open: pick_file(to=file)
+                            on leave: browse to
+                            on changed
+                                reload git
+                                reload stat
+                                reload content
+                            on close: set scm_off = true
         SaveFile drive want<=>fetching
         SaveFile "scratchpads" want<=>packed
         for x in sending key x.path max 1

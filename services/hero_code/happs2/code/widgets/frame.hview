@@ -93,7 +93,7 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
     let groups = all_groups.filter(g, size(word) >= 2)
     AppShell clock=ui.today app="apps/code/views/main" nodes=([{name="local", kind="local", latency_ms=0, ok=true, hint="this Hero"}] + peers) search="Search repositories, files, books, jobs" query<=>q
         on search: set searching = true
-        CommandPalette open<=>searching query<=>q inline=true max=5 groups=groups placeholder="Search repositories, files, books, jobs"
+        CommandPalette open<=>searching query<=>q max=5 groups=groups placeholder="Search repositories, files, books, jobs"
             on run
                 if id.startsWith("page:"): nav(to=id.substring(5))
                 if id.startsWith("repo:"): nav(to="repo?name=" + quoted(id.substring(5)))
@@ -120,7 +120,7 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
                         on click: set slim = false
             if !slim && !alone
                 Side
-                    El style="display:flex;justify-content:flex-end;margin:0 0 4px"
+                    El style="display:flex;justify-content:flex-end"
                         IconButton "sidebar" label="Minimize navigation"
                             on click: set slim = true
                     CodeNav "Overview" on=(active == "main")

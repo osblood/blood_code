@@ -10,14 +10,37 @@ pub fn state_word(s: proc.jobs.Status) -> str {
     match s { .Running => "running", .Succeeded => "succeeded", .Failed => "failed", .Cancelled => "cancelled", .Stopping => "stopping", _ => "pending" }
 }
 
-/// One job in the folder of a repository. It answers its sid.
-/// The push or pull of a repository that still runs or waits, or "".
-pub fn under_way(path: str) -> str needs { Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
-    let name = std.path.file_name(path) ?? path
-    for state in ["running", "pending"] { for j in our_jobs(state, 500, 0)? { if j.job.name == "push:$name" || j.job.name == "pull:$name" { return j.job.sid.clone() ?? "?" } } }
+/// Who changes a repository has its turn: two at once would be in each other's way. Known by the whole path.
+pub shareable service Turns {
+    fn take(path: str) -> bool
+    fn leave(path: str)
+}
+
+pub layer Turns.On(list: std.sync.Mutex<Set<str>>): Turns {
+    fn take(path: str) -> bool { list.with { mut l => l.insert(path.clone()) } }
+    fn leave(path: str) { list.with { mut l => { let _ = l.remove(path) } } }
+}
+
+/// The push or pull in the folder `path` among these, or "".
+pub fn in_way(all: Vec<proc.jobs.JobInfo>, path: str) -> str {
+    for j in all { if j.spec.dir == path && (j.job.tags.contains("push") || j.job.tags.contains("pull")) { return j.job.sid.clone() ?? "?" } }
     ""
 }
 
+/// Takes the turn of a repository, or says who has it. To be given back with `Turns.leave`, after a job that was asked for is there.
+pub fn hold(path: str) needs { Turns, Home, git_work.Look, std.sys.Net } fails { rpcbin.Fault } {
+    let name = std.path.file_name(path) ?? path
+    if !Turns.take(path) { fail wrong("$name is being changed right now: try again in a moment") }
+    // Without hero_proc no job of it runs.
+    if (try proc.open(Home.proc_place())).is_err() { return }
+    // The waiting ones first: one that starts between the two looks is seen in the second.
+    for state in ["pending", "running"] {
+        let on = match try our_jobs(state, 500, 0) { .Ok(all) => in_way(all, path), .Err(e) => { Turns.leave(path); return fail e } }
+        if on != "" { Turns.leave(path); fail wrong("a push or pull of $name is still under way: job $on") }
+    }
+}
+
+/// One job in the folder of a repository. It answers its sid.
 pub fn repo_job(op: str, script: str, path: str) -> str needs { Home, git_work.Look, std.sys.Net, std.sys.Clock } fails { rpcbin.Fault } {
     let name = std.path.file_name(path) ?? path
     let sids = proc.submit(Home.proc_place(), RUN_GIT, [repo_work(op, script, path)], 5)?

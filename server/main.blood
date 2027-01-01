@@ -17,7 +17,7 @@ priv fn about(carried: rpcbin.Carried) -> command_line.About { command_line.Abou
 
 /// What runs for each call. Each write of a row is a transaction of its own: a call here can also wait for git or for
 /// a job, and nothing else could be written meanwhile.
-priv layer App(methods: Vec<rpcbin.Method>, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>): rpcbin.Handler needs { workbench.job.Watches, Outside, sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } {
+priv layer App(methods: Vec<rpcbin.Method>, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>): rpcbin.Handler needs { workbench.Turns, workbench.job.Watches, Outside, sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } {
     fn run(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> fails { rpcbin.Fault, rpcbin.Malformed } {
         may_call(who, methods[index].full)?
         provide { workbench.vfs.Drives.Of(desk, change, seen) } { answer(index, who, params)? }
@@ -43,7 +43,7 @@ priv fn may_call(who: rpcbin.SessionInfo, full: str) needs { workbench.Home, std
 }
 
 /// Every domain with the layer that does its work: `Rows.Stored` is made by `oschema`, `Api.Live` is yours.
-priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { workbench.job.Watches, Outside, sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
+priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> needs { workbench.Turns, workbench.job.Watches, Outside, sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
     provide { rpcbin.Caller.Is(who) } {
         provide {
             workbench.collections.CollectionsRows.Stored, workbench.context.ContextRows.Stored, workbench.mcp.McpRows.Stored, workbench.skills.SkillsRows.Stored,
@@ -58,7 +58,7 @@ priv fn answer(index: u64, who: rpcbin.SessionInfo, params: Vec<u8>) -> Vec<u8> 
 }
 
 /// The same for a stream.
-priv fn follow_for(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow needs { workbench.job.Watches, Outside, sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
+priv fn follow_for(index: u64, who: rpcbin.SessionInfo, query: rpcbin.Query) -> rpcbin.Follow needs { workbench.Turns, workbench.job.Watches, Outside, sql.Db, store.Place, workbench.Home, workbench.vfs.Drives, git_work.Look, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process, std.sys.Random, std.tasks.Tasks, std.sys.Stdio } fails { rpcbin.Fault, rpcbin.Malformed } {
     provide { rpcbin.Caller.Is(who) } {
         provide {
             workbench.collections.CollectionsRows.Stored, workbench.context.ContextRows.Stored, workbench.mcp.McpRows.Stored, workbench.skills.SkillsRows.Stored,
@@ -94,13 +94,15 @@ priv fn serve(server: rpcbin.Server, watch: std.sys.SignalWatcher) -> u8
     defer { let _ = std.sync.Mutex.into_inner(move seen) }
     let watched: std.sync.Mutex<Vec<workbench.job.Watched>> = std.sync.Mutex.new([])
     defer { let _ = std.sync.Mutex.into_inner(move watched) }
-    serve_with(server, bus, watch, desk, change, seen, watched)
+    let turns: std.sync.Mutex<Set<str>> = std.sync.Mutex.new(Set.new())
+    defer { let _ = std.sync.Mutex.into_inner(move turns) }
+    serve_with(server, bus, watch, desk, change, seen, watched, turns)
 }
 
-priv fn serve_with(server: rpcbin.Server, bus: rpcbin.Bus, watch: std.sys.SignalWatcher, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>, watched: std.sync.Mutex<Vec<workbench.job.Watched>>) -> u8
+priv fn serve_with(server: rpcbin.Server, bus: rpcbin.Bus, watch: std.sys.SignalWatcher, desk: std.sync.Mutex<drive.Desk>, change: std.sync.Mutex<u64>, seen: std.sync.Mutex<Map<str, workbench.vfs.Seen>>, watched: std.sync.Mutex<Vec<workbench.job.Watched>>, turns: std.sync.Mutex<Set<str>>) -> u8
     needs { std.os.Libc, Outside, sql.Db, store.Place, workbench.Home, git_work.Look, std.sys.Process, std.sys.Net, std.sys.Fs, std.sys.Clock, std.sys.Poll, std.sys.Random, std.sys.Stdio, std.sys.Signals, std.tasks.Tasks }
 {
-    provide { workbench.job.Watches.On(watched), workbench.job.Ears.Of(bus.state), rpcbin.Live.On(bus.state, bus.due) } {
+    provide { workbench.Turns.On(turns), workbench.job.Watches.On(watched), workbench.job.Ears.Of(bus.state), rpcbin.Live.On(bus.state, bus.due) } {
         scope {
             let teller = fork { workbench.job.keep_telling() }
             let code = provide { App(server.methods, desk, change, seen) } { rpcbin.serve_until_told(server, bus, watch) }

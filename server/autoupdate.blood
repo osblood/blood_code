@@ -124,7 +124,8 @@ pub fn tick() -> AutoUpdateTickResult needs { workbench.Turns, sql.Db, workbench
         while workbench.now_secs() < until {
             let state = proc.info(proc.open(workbench.Home.proc_place())?, sids[i])?.job.status
             if proc.ended(state) { went = state is .Succeeded; break }
-            std.sys.Clock.sleep(std.time.seconds(2))
+            // Not the sleep of the clock: that one does not hear that the service stops. The jobs go on in hero_proc.
+            if (try std.tasks.sleep(std.time.seconds(2))) is .Err(_) { fail workbench.wrong("the service stops; the downloads go on") }
         }
         if went { out.updated.push(paths[i].clone()) } else { out.failed.push(paths[i].clone()) }
     }

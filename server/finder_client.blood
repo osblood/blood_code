@@ -222,6 +222,7 @@ pub struct FinderCollection {
     pub name: str = ""
     pub root: FinderPlace
     pub repo: Option<FinderPlace> = .None
+    pub tags: Vec<str> = []
     pub elements: u32 = 0
     pub problem: Option<str> = .None
 }

@@ -50,8 +50,8 @@ ScanResult = {
   registry?:           RegistryScanResult       # ?=served from cache
 }
 
-# data=.collection_data_<kind>; navigator_apps=Hero Navigator apps
-CollectionType = "docs" | "md" | "persona" | "meeting" | "skills" | "data" | "html" | "navigator_apps"
+# The word of the marker .collection_<word>. data=.collection_data_<kind>; hflows=also .collection_hflow_tests, a flow is a test or one to run; happs=apps of Hero Navigator
+CollectionType = "docs" | "md" | "persona" | "meeting" | "skills" | "data" | "html" | "slides" | "hflows" | "happs"
 
 CollectionState = "ok" | "error"
 

@@ -12,12 +12,12 @@ pub struct Group { pub name: str, pub marker: str, pub path: str }
 
 priv fn type_of(marker: str) -> Option<(CollectionType, Option<str>)> {
     if marker.starts_with("data_") && marker.len() > 5 { return .Some((.Data, .Some(marker[5..].clone()))) }
-    let t: CollectionType = match marker { "docs" => .Docs, "md" => .Md, "persona" => .Persona, "meeting" => .Meeting, "skills" => .Skills, "data" => .Data, "html" => .Html, "navigator_apps" => .NavigatorApps, _ => return .None }
+    let t: CollectionType = match marker { "docs" => .Docs, "md" => .Md, "persona" => .Persona, "meeting" => .Meeting, "skills" => .Skills, "data" => .Data, "html" => .Html, "slides" => .Slides, "hflows" | "hflow_tests" => .Hflows, "happs" => .Happs, _ => return .None }
     .Some((t, .None))
 }
 
 pub fn type_word(t: CollectionType) -> str {
-    match t { .Docs => "docs", .Md => "md", .Persona => "persona", .Meeting => "meeting", .Skills => "skills", .Data => "data", .Html => "html", .NavigatorApps => "navigator_apps" }
+    match t { .Docs => "docs", .Md => "md", .Persona => "persona", .Meeting => "meeting", .Skills => "skills", .Data => "data", .Html => "html", .Slides => "slides", .Hflows => "hflows", .Happs => "happs" }
 }
 
 priv fn left_out(name: str) -> bool { code_tree.is_hidden(name) || code_tree.is_skipped(name) || name.starts_with("_") }

@@ -53,7 +53,13 @@ pub layer JobApi.Live: JobApi needs { Watches, workbench.Home, git_work.Look, st
             std.sys.Fs.read_text(full) catch { _ => fail workbench.wrong("the script '$p' cannot be read") }
         } else { fail workbench.wrong("inline_source or script_path is needed") }
         let asked = input.working_dir ?? ""
-        let dir = if asked == "" || asked == "." { code.clone() } else { code_tree.inside(code, asked) catch { o => fail workbench.wrong(o.text) } }
+        let dir = if asked == "" || asked == "." {
+            code.clone()
+        } else if asked.contains("/") && workbench.finder_resolve_path(workbench.Home.proc_place().router, asked) is .Some(resolved) {
+            resolved
+        } else {
+            code_tree.inside(code, asked) catch { o => fail workbench.wrong(o.text) }
+        }
         let sids = proc.submit(workbench.Home.proc_place(), workbench.RUN_JOB, [proc.Work { name: "script", script, dir, tag: workbench.TAG, interpreter: engine, env: if input.env_vars is .Some(e) { e.clone() } else { Map.new() }, timeout_ms: input.timeout_ms ?? (if engine is .Ai { 1_800_000 } else { 30_000 }) }], 50)?
         sids[0].clone()
     }

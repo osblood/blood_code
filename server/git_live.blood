@@ -37,8 +37,27 @@ priv fn logs_of(paths: Vec<str>) -> Vec<Vec<git_work.Commit>> needs { git_work.L
 pub layer GitApi.Live: GitApi needs { workbench.Turns, workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Clock, std.tasks.Tasks } {
     fn status(repo: str) -> GitStatus fails { rpcbin.Fault } {
         let path = workbench.repo_path(repo)?
+        let rname = std.path.file_name(path) ?? path.clone()
+        if workbench.finder_repo_info(workbench.Home.proc_place().router, rname) is .Some((fr, fch)) {
+            let mapped: Vec<GitChange> = [GitChange {
+                path: c.path.clone()
+                kind: match c.kind { .Changed => .Modified, .New => .Added, .Deleted => .Deleted, .Moved => .Renamed, .Clash => .Conflict }
+                staged: false
+            } for c in fch]
+            return GitStatus {
+                repo: rname
+                path: path.clone()
+                branch: fr.branch ?? ""
+                head: fr.head.clone()
+                upstream: ""
+                ahead: fr.ahead
+                behind: fr.behind
+                origin: git_work.Look.origin(path)
+                changes: mapped
+            }
+        }
         let s = git_work.Look.state(path, workbench.Home.facts().rules) catch { t => fail told(t) }
-        GitStatus { repo: std.path.file_name(path) ?? path.clone(), path: path.clone(), branch: s.branch.clone(), head: s.head.clone(), upstream: s.upstream.clone(), ahead: n32(s.ahead), behind: n32(s.behind), origin: git_work.Look.origin(path), changes: [change(c) for c in s.changes] }
+        GitStatus { repo: rname, path: path.clone(), branch: s.branch.clone(), head: s.head.clone(), upstream: s.upstream.clone(), ahead: n32(s.ahead), behind: n32(s.behind), origin: git_work.Look.origin(path), changes: [change(c) for c in s.changes] }
     }
     fn log(input: GitLogRequest) -> Vec<GitCommit> fails { rpcbin.Fault } {
         let limit = std.num.min((input.limit ?? 50).to_u64(), 1000)
@@ -61,6 +80,10 @@ pub layer GitApi.Live: GitApi needs { workbench.Turns, workbench.Home, git_work.
     }
     fn branches(repo: str) -> Vec<GitBranch> fails { rpcbin.Fault } {
         let path = workbench.repo_path(repo)?
+        let rname = std.path.file_name(path) ?? path.clone()
+        if workbench.finder_repo_branches(workbench.Home.proc_place().router, rname) is .Some(fbs) {
+            return [GitBranch { name: b.name.clone(), remote: false, current: b.current, head: b.commit.clone() } for b in fbs]
+        }
         let found = git_work.Look.branches(path) catch { t => fail told(t) }
         [GitBranch { name: b.name.clone(), remote: b.remote, current: b.current, head: b.head.clone() } for b in found]
     }

@@ -1,0 +1,235 @@
+/// Client bridge from `blood_code` (`hcode`) to `hfinder` for files (#30), repositories (#31), and `place_path`/`repo_checkout` (#32).
+namespace workbench
+
+@derive(rpcbin.Wire)
+pub struct FinderPlace {
+    pub vfs: str
+    pub path: str
+}
+
+@derive(rpcbin.Wire, Copy, Eq)
+pub enum FinderVfsKind { File, Dir }
+
+@derive(rpcbin.Wire)
+pub struct FinderVfsEntry {
+    pub name: str = ""
+    pub kind: FinderVfsKind
+    pub size: u64 = 0
+    pub etag: str = ""
+    pub modified: rpcbin.Time
+    pub mime: Option<str> = .None
+    pub writable: bool = false
+}
+
+@derive(rpcbin.Wire)
+pub struct FinderVfsEntries { pub items: Vec<FinderVfsEntry> = [], pub next: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+priv struct FDirListReq { priv vfs: str, priv path: str, priv after: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+priv struct FVfsPath { priv vfs: str, priv path: str }
+
+@derive(rpcbin.Wire)
+priv struct FFileReadReq { priv vfs: str, priv path: str, priv etag: str, priv offset: u64, priv size: u32 }
+
+@derive(rpcbin.Wire)
+priv struct FVfsCheck { priv etag: Option<str> = .None, priv absent: bool = false, priv lock: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+priv struct FFilePutReq { priv vfs: str, priv path: str, priv data: rpcbin.Bin, priv check: FVfsCheck }
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "place")
+priv shareable service FinderPlaceRpc {
+    @rpcbin.Op(errors: "error -32001 #0{\"error\"?:#1{\"message\":str,\"state\":enum[\"ok\", \"stopped\", \"signed_out\", \"unreachable\"],},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn place_find(address: str) -> FinderPlace fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn place_path(place: FinderPlace) -> str fails { rpcbin.Fault }
+}
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "vfs")
+priv shareable service FinderVfsRpc {
+    @rpcbin.Op(errors: "error -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn dir_list(req: FDirListReq) -> FinderVfsEntries fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn entry_get(req: FVfsPath) -> FinderVfsEntry fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"etag\"?:str,\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn file_read(req: FFileReadReq) -> rpcbin.Bin fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32004 #0{\"error\"?:#1{\"message\":str,},}\nerror -32003 #0{\"error\"?:#1{\"holder\":str,\"message\":str,},}\nerror -32002 #0{\"error\"?:#1{\"etag\"?:str,\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn file_put(req: FFilePutReq) -> FinderVfsEntry fails { rpcbin.Fault }
+}
+
+@derive(rpcbin.Wire, Copy, Eq)
+pub enum FinderRepoKind { Checkout, Foundry, Forge }
+
+@derive(rpcbin.Wire, Copy, Eq)
+pub enum FinderRepoCan { Remote, Branches, Switch, Parts, Tools }
+
+@derive(rpcbin.Wire)
+pub struct FinderRepo {
+    pub root: FinderPlace
+    pub kind: FinderRepoKind
+    pub name: str = ""
+    pub group: Option<str> = .None
+    pub branch: Option<str> = .None
+    pub head: str = ""
+    pub ahead: u32 = 0
+    pub behind: u32 = 0
+    pub waiting: u32 = 0
+    pub can: Vec<FinderRepoCan> = []
+    pub also_at: Vec<FinderPlace> = []
+}
+
+@derive(rpcbin.Wire, Copy, Eq)
+pub enum FinderChangeKind { Changed, New, Deleted, Moved, Clash }
+
+@derive(rpcbin.Wire)
+pub struct FinderChange { pub path: str, pub kind: FinderChangeKind, pub was: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+pub struct FinderCommit { pub id: str, pub at: rpcbin.Time, pub author: str = "", pub message: str = "", pub files: Vec<FinderChange> = [] }
+
+@derive(rpcbin.Wire)
+pub struct FinderCommitPage { pub items: Vec<FinderCommit> = [], pub next: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+pub struct FinderBranch { pub name: str = "", pub r#default: bool = false, pub protected: bool = false, pub current: bool = false, pub commit: str = "" }
+
+@derive(rpcbin.Wire)
+priv struct FCommitReq { priv root: FinderPlace, priv message: str = "", priv paths: Vec<str> = [] }
+
+@derive(rpcbin.Wire)
+priv struct FCommitListReq { priv root: FinderPlace, priv path: Option<str> = .None, priv after: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+priv struct FBranchReq { priv root: FinderPlace, priv name: str }
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "repo")
+priv shareable service FinderRepoRpc {
+    @rpcbin.Op(errors: "error -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn repo_get(place: FinderPlace) -> FinderRepo fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn change_list(root: FinderPlace) -> Vec<FinderChange> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,\"paths\":[str],},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn changes_commit(req: FCommitReq) -> str fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn commit_list(req: FCommitListReq) -> FinderCommitPage fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n", reads: true)
+    fn branch_list(root: FinderPlace) -> Vec<FinderBranch> fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32003 #0{\"error\"?:#1{\"message\":str,\"paths\":[str],},}\nerror -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn branch_make(req: FBranchReq) -> FinderRepo fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32002 #0{\"error\"?:#1{\"message\":str,\"paths\":[str],},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn branch_switch(req: FBranchReq) -> FinderRepo fails { rpcbin.Fault }
+    @rpcbin.Op(errors: "error -32003 #0{\"error\"?:#1{\"message\":str,\"paths\":[str],},}\nerror -32002 #0{\"error\"?:#1{\"message\":str,},}\nerror -32001 #0{\"error\"?:#1{\"message\":str,},}\nerror -32000 #0{\"error\"?:#1{\"message\":str,},}\n")
+    fn branch_delete(req: FBranchReq) -> bool fails { rpcbin.Fault }
+}
+
+priv fn open_hfinder(router: rpcbin.Peer, sock: str) -> rpcbin.Peer needs { std.sys.Net } fails { rpcbin.Fault } {
+    let ask = rpcbin.LocalSession {
+        r#service: "hfinder"
+        clients: [rpcbin.ClientVersion { r#service: "hfinder", commit: rpcbin.Bin { bytes: [] } }]
+    }
+    let opened = provide { rpcbin.Sessions.Remote(router) } { rpcbin.Sessions.session_open_local(ask)? }
+    rpcbin.Peer { r#service: "hfinder", path: sock.clone(), session: opened.rpc_session.bytes }
+}
+
+priv fn close_hfinder(router: rpcbin.Peer, peer: rpcbin.Peer) needs { std.sys.Net } {
+    let _ = provide { rpcbin.Sessions.Remote(router) } {
+        rpcbin.Sessions.session_close(rpcbin.Bin { bytes: peer.session.clone() }) ?? false
+    }
+}
+
+priv fn hfinder_sock_from(router_sock: str) -> str {
+    let base = (try std.path.parent((try std.path.parent(router_sock)).ok() ?? "")).ok() ?? ""
+    if base == "" { return "" }
+    "$base/hfinder/rpc_bin.sock"
+}
+
+/// Resolve any hfinder address (local, Foundry, or another Hero) to a real filesystem path when available (#32).
+pub fn finder_resolve_path(router: rpcbin.Peer, address: str) -> Option<str> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let place = (try { provide { FinderPlaceRpc.Remote(peer) } { FinderPlaceRpc.place_find(address)? } }).ok() ?? return .None
+    (try { provide { FinderPlaceRpc.Remote(peer) } { FinderPlaceRpc.place_path(place)? } }).ok()
+}
+
+/// Read a text file from any hfinder place (local disk, Foundry, or another Hero) (#30).
+pub fn finder_read_text(router: rpcbin.Peer, address: str) -> Option<str> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let place = (try { provide { FinderPlaceRpc.Remote(peer) } { FinderPlaceRpc.place_find(address)? } }).ok() ?? return .None
+    let info = (try { provide { FinderVfsRpc.Remote(peer) } { FinderVfsRpc.entry_get(FVfsPath { vfs: place.vfs.clone(), path: place.path.clone() })? } }).ok() ?? return .None
+    let chunk = (try { provide { FinderVfsRpc.Remote(peer) } { FinderVfsRpc.file_read(FFileReadReq { vfs: place.vfs, path: place.path, etag: info.etag, offset: 0, size: info.size.to_u32() })? } }).ok() ?? return .None
+    (try std.text.from_utf8(chunk.bytes)).ok()
+}
+
+/// Query repository status via `hfinder.repo` (#31).
+pub fn finder_repo_info(router: rpcbin.Peer, repo_name: str) -> Option<(FinderRepo, Vec<FinderChange>)> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let root = FinderPlace { vfs: "local/hfinder/disk:code", path: repo_name.clone() }
+    let info = (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.repo_get(root.clone())? } }).ok() ?? return .None
+    let changes = (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.change_list(root)? } }).ok() ?? []
+    .Some((info, changes))
+}
+
+/// Query commits via `hfinder.repo` (#31).
+pub fn finder_repo_commits(router: rpcbin.Peer, repo_name: str) -> Option<Vec<FinderCommit>> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let root = FinderPlace { vfs: "local/hfinder/disk:code", path: repo_name.clone() }
+    let page = (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.commit_list(FCommitListReq { root })? } }).ok() ?? return .None
+    .Some(page.items)
+}
+
+/// Query branches via `hfinder.repo` (#31).
+pub fn finder_repo_branches(router: rpcbin.Peer, repo_name: str) -> Option<Vec<FinderBranch>> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let root = FinderPlace { vfs: "local/hfinder/disk:code", path: repo_name.clone() }
+    (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.branch_list(root)? } }).ok()
+}
+
+/// Commit via `hfinder.repo` (#31).
+pub fn finder_repo_commit(router: rpcbin.Peer, repo_name: str, message: str, paths: Vec<str>) -> Option<str> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let root = FinderPlace { vfs: "local/hfinder/disk:code", path: repo_name.clone() }
+    (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.changes_commit(FCommitReq { root, message: message.clone(), paths: paths.clone() })? } }).ok()
+}
+
+test "hcode bridge talks live to hfinder for place_path, files, and repo" {
+    provide { std.sys.Host } {
+        let router = rpcbin.router()
+        let sock = hfinder_sock_from(router.path)
+        if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return }
+        // #32: place_path resolves a local disk place through hfinder
+        let p = finder_resolve_path(router, "local/hfinder/disk:code/blood_finder")
+        assert p.is_some()
+        // #30: read a real file through hfinder
+        let txt = finder_read_text(router, "local/hpub/blood/site.toml")
+        assert txt.is_some()
+        // #31: query repo status, commits, and branches through hfinder.repo
+        let info = finder_repo_info(router, "blood_finder")
+        assert info.is_some()
+        let commits = finder_repo_commits(router, "blood_finder")
+        assert commits.is_some()
+        let branches = finder_repo_branches(router, "blood_finder")
+        assert branches.is_some()
+    }
+}

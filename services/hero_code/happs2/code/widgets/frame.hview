@@ -87,7 +87,7 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
     let skill_rows = found_skills.?value.?skills.orValue([]).filter(s, s.name.lowerAscii().contains(word)).map(s, {id=s.name, label=s.name, hint=s.?collection.orValue(""), state=""})
     let job_rows = found_jobs.?value.orValue([]).filter(j, j.?sid.orValue("").lowerAscii().contains(word) || j.?name.orValue("").lowerAscii().contains(word)).map(j, {id=j.?sid.orValue(""), label=j.?name.orValue(""), hint=j.?sid.orValue(""), state=j.?status.orValue("")})
     let file_rows = found_files.?value.?entries.orValue([]).filter(f, string(f.kind) == "file").map(f, {id=f.path, label=f.name, hint=f.path.replace(f.name, ""), state=""})
-    let pages = ["main", "repos", "changes", "activity", "foundry", "builds", "editor", "search", "run", "scratchpads", "contexts", "drives", "collections", "schemas", "skills", "mcps", "jobs", "logs", "service", "help"]
+    let pages = ["main", "repos", "changes", "activity", "foundry", "builds", "editor", "search", "run", "scratchpads", "contexts", "schemas", "skills", "mcps", "jobs", "logs", "service", "help"]
     let page_rows = pages.map(p, {id=p, label=(p == "main" ? "Overview" : p == "repos" ? "Repositories" : p == "mcps" ? "MCP servers" : p == "run" ? "Scripts" : p.substring(0, 1).upperAscii() + p.substring(1)), hint="page", state=""}).filter(p, p.label.lowerAscii().contains(word))
     let all_groups = [{id="page", label="Pages", items=page_rows, total=size(page_rows), loading=false, error=""}, {id="repo", label="Repositories", items=repo_rows, total=size(repo_rows), loading=found_repos.loading, error=found_repos.?error.?message.orValue("")}, {id="file", label="Files", items=file_rows, total=size(file_rows), loading=found_files.loading, error=found_files.?error.?message.orValue("")}, {id="book", label="Books", items=book_rows, total=size(book_rows), loading=found_books.loading, error=found_books.?error.?message.orValue("")}, {id="skill", label="Skills", items=skill_rows, total=size(skill_rows), loading=found_skills.loading, error=found_skills.?error.?message.orValue("")}, {id="job", label="Jobs", items=job_rows, total=size(job_rows), loading=found_jobs.loading, error=found_jobs.?error.?message.orValue("")}]
     let groups = all_groups.filter(g, size(word) >= 2)
@@ -145,14 +145,10 @@ component CodeFrame(active: string, crumbs: [{label: string, to: string}] = [], 
                         on click: nav(to="scratchpads")
                     CodeNav "Contexts" on=(active == "contexts") count=(active == "contexts" ? count : -1)
                         on click: nav(to="contexts")
-                    CodeNav "Drives" on=(active == "drives")
-                        on click: nav(to="drives")
                     Section "Knowledge"
                     # The Navigator has the books, and reads them.
                     CodeNav "Books ↗"
                         on click: launch "blood.books"
-                    CodeNav "Collections" on=(active in ["collections", "collection"]) count=(active in ["collections", "collection"] ? count : -1)
-                        on click: nav(to="collections")
                     CodeNav "Schemas" on=(active == "schemas")
                         on click: nav(to="schemas")
                     Section "Agents"

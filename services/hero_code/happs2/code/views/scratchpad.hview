@@ -143,8 +143,8 @@ CodeFrame "scratchpad" crumbs=[{label="Scratchpads", to="scratchpads"}, {label=n
             menu
                 MenuItem "Download as one file"
                     on click: pack()
-                MenuItem "Open in Drives"
-                    on click: go drives(drive="scratchpads", path=name)
+                MenuItem "Open in hfinder"
+                    on click: launch "hfinder"
                 MenuSeparator
                 MenuItem "Delete the scratchpad…" tone=danger
                     on click: remove()

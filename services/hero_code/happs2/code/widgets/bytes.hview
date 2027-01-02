@@ -1,7 +1,7 @@
 # The bytes of a file, from and to a drive of hcode, in pieces. They travel
 # as base64 and are never made a text: a file comes out as it went in.
 
-use blood_code.vfs
+use hfinder.vfs
 
 # Saves the file `want` of a drive on this computer. "" is nothing to do.
 component SaveFile(vfs: string, most: int = 33000000)
@@ -17,7 +17,7 @@ component SaveFile(vfs: string, most: int = 33000000)
             set data = ""
             set begun = ""
             set want = ""
-    action begin(p: string) = call blood_code.vfs.entry_get(req={vfs=vfs, path=p})
+    action begin(p: string) = call hfinder.vfs.entry_get(req={vfs=vfs, path=p})
         remote
         on ok
             set data = ""
@@ -31,7 +31,7 @@ component SaveFile(vfs: string, most: int = 33000000)
             if result.size > 0 && result.size <= most: more()
         on err: stop(why=err.message)
     # 999,999 is a multiple of three: the base64 of one piece fits on the next.
-    action more = call blood_code.vfs.file_read(req={vfs=vfs, path=want, etag=etag, offset=at, size=math.least([999999, total - at])})
+    action more = call hfinder.vfs.file_read(req={vfs=vfs, path=want, etag=etag, offset=at, size=math.least([999999, total - at])})
         remote
         on ok
             set data = data + base64.of(result)
@@ -60,7 +60,7 @@ component SendFile(vfs: string, path: string, data: string, fresh: bool = false)
     state id: string = ""
     state begun: bool = false
     let total = size(data) / 4 * 3 - (data.endsWith("==") ? 2 : data.endsWith("=") ? 1 : 0)
-    action begin = call blood_code.vfs.upload_open(req={vfs=vfs, path=path, check={absent=fresh}})
+    action begin = call hfinder.vfs.upload_open(req={vfs=vfs, path=path, check={absent=fresh}})
         remote
         on ok
             set id = result.id
@@ -69,14 +69,14 @@ component SendFile(vfs: string, path: string, data: string, fresh: bool = false)
             if total > 0: piece()
         on err: emit failed(why=err.message)
     # A call holds 2 MB, and a byte is up to four signs in it.
-    action piece = call blood_code.vfs.upload_write(req={upload=id, offset=at, data=base64.bytes(data.substring(at / 3 * 4, math.least([at / 3 * 4 + 600000, size(data)])))})
+    action piece = call hfinder.vfs.upload_write(req={upload=id, offset=at, data=base64.bytes(data.substring(at / 3 * 4, math.least([at / 3 * 4 + 600000, size(data)])))})
         remote
         on ok
             set at = at + 450000
             if at < total: piece()
             if at >= total: finish()
         on err: emit failed(why=err.message)
-    action finish = call blood_code.vfs.upload_commit(req={upload=id, size=total})
+    action finish = call hfinder.vfs.upload_commit(req={upload=id, size=total})
         remote
         on ok: emit done()
         on err: emit failed(why=err.message)

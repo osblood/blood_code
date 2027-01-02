@@ -177,7 +177,7 @@ pub fn finder_repo_info(router: rpcbin.Peer, repo_name: str) -> Option<(FinderRe
     let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
     defer { close_hfinder(router, peer) }
     let root = FinderPlace { vfs: "local/hfinder/disk:code", path: repo_name.clone() }
-    let info = (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.repo_get(root.clone())? } }).ok() ?? return .None
+    let info = (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.repo_get(root)? } }).ok() ?? return .None
     let changes = (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.change_list(root)? } }).ok() ?? []
     .Some((info, changes))
 }

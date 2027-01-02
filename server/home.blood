@@ -105,11 +105,19 @@ pub fn set_setting(name: str, value: str) needs { sql.Db } fails { rpcbin.Fault 
 /// A list of words as it is kept in a table.
 pub fn words_of(json: str) -> Vec<str> { std.json.decode<Vec<str>>(json) ?? [] }
 
-/// Every collection of this machine, each repository looked at by a task of its own.
-pub fn collections_here() -> Vec<code_tree.Collection> needs { Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
-    let from = code_tree.repos(Home.facts().code)
-    let parts = std.tasks.par_map(from.view_of(), { p => code_tree.collections(p) })
+/// Collections are owned exclusively by `hfinder`; ask `hfinder.collection` instead of scanning disk here.
+pub fn collections_here() -> Vec<code_tree.Collection> needs { Home, std.sys.Fs, std.sys.Net } {
+    let code_root = Home.facts().code
+    let found = finder_collections(Home.proc_place().router) ?? []
     let out: Vec<code_tree.Collection> = []
-    for p in parts { for c in p { if c.kind != "slides" { out.push(code_tree.Collection { kind: c.kind.clone(), name: c.name.clone(), path: c.path.clone() }) } } }
+    for c in found {
+        let kind_str = match c.kind {
+            .Docs => "docs", .Slides => "slides", .Md => "md", .Html => "html",
+            .Skills => "skills", .Persona => "persona", .Meeting => "meeting",
+            .Data => "data", .Happs => "happs", .Hflows => "hflows",
+        }
+        let full = if c.root.path == "" { code_root.clone() } else { "$code_root/${c.root.path}" }
+        out.push(code_tree.Collection { kind: kind_str, name: c.name.clone(), path: full })
+    }
     out
 }

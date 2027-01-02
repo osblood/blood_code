@@ -12,7 +12,6 @@ use blood_code.code
 use blood_code.skills
 use blood_code.builds
 use blood_doc_generator.books
-use blood_code.collections
 
 query stats = blood_code.system.stats()
     refresh every 10s
@@ -29,10 +28,6 @@ query repos = blood_code.code.list(input={force=false})
 query skills = blood_code.skills.list(force=false)
     remote
 query books = blood_doc_generator.books.doc_overview()
-    remote
-query cols = blood_code.collections.registered()
-    remote
-query clash = blood_code.collections.conflicts()
     remote
 
 # Memory, sampled each time the stats come in, the last hour (360 × 10 s).
@@ -58,9 +53,6 @@ let behind_rows = repo_rows.filter(r, r.?behind.orValue(0) > 0)
 let book_rows = books.?value.orValue([])
 let built = book_rows.filter(b, b.?built.orValue(false)).size()
 let book_stale = book_rows.filter(b, b.?built.orValue(false) && b.?stale.orValue(false)).size()
-let col_rows = cols.?value.orValue([])
-let col_error = col_rows.filter(c, string(c.state) == "error").size()
-let clashes = clash.?value.orValue([])
 let running = stats.?value.?jobs.?running.orValue(0)
 let failed = stats.?value.?jobs.?failed.orValue(0)
 let total_jobs = stats.?value.?jobs.?total.orValue(0)
@@ -69,7 +61,7 @@ let up = stats.?value.?uptime_secs.orValue(0)
 let up_text = up >= 86400 ? string(up / 86400) + " d " + string((up % 86400) / 3600) + " h" : up >= 3600 ? string(up / 3600) + " h " + string((up % 3600) / 60) + " min" : string(up / 60) + " min"
 let interval = auto.?value.?settings.?interval_mins.orValue(0)
 # What needs the person (comment 3): each a link to where it is fixed.
-let needs = [{id="jobs", text=string(failed) + (failed == 1 ? " job failed" : " jobs failed"), tone="danger", to="jobs?status=failed"}].filter(n, failed > 0) + clashes.map(c, {id="clash:" + c.name + c.type + c.message, text=c.name + ": " + c.message, tone="danger", to="collections?tab=conflicts"}) + behind_rows.map(r, {id="behind:" + r.name, text=r.name + ": " + string(r.?behind.orValue(0)) + (r.?behind.orValue(0) == 1 ? " commit behind" : " commits behind"), tone="warning", to="repo?name=" + r.name})
+let needs = [{id="jobs", text=string(failed) + (failed == 1 ? " job failed" : " jobs failed"), tone="danger", to="jobs?status=failed"}].filter(n, failed > 0) + behind_rows.map(r, {id="behind:" + r.name, text=r.name + ": " + string(r.?behind.orValue(0)) + (r.?behind.orValue(0) == 1 ? " commit behind" : " commits behind"), tone="warning", to="repo?name=" + r.name})
 
 CodeFrame "main"
     PageHead "Hero Code" sub=("on node " + node + " · version " + stats.?value.?version.orValue("…") + " · up " + up_text + (me.?value.hasValue() ? " · signed in as " + me.?value.orValue("") : ""))
@@ -80,7 +72,6 @@ CodeFrame "main"
             # The Navigator has the books, and reads them.
             StatCard "Books" value=(books.?error.hasValue() ? "—" : books.?value.hasValue() ? string(book_rows.size()) : "…") hint=(books.?error.hasValue() ? "could not be read" : string(built) + " built · " + string(book_stale) + " of them stale") loading=(books.loading && !books.?value.hasValue()) muted=books.?error.hasValue()
                 on click: launch "blood.books"
-            StatCard "Collections" value=(cols.?error.hasValue() ? "—" : cols.?value.hasValue() ? string(col_rows.size()) : "…") hint=(cols.?error.hasValue() ? "could not be read" : string(col_error) + " in error" + (clash.?error.hasValue() ? "" : " · " + string(clashes.size()) + " conflicts")) tone=(col_error + clashes.size() > 0 ? "warning" : "") loading=(cols.loading && !cols.?value.hasValue()) muted=cols.?error.hasValue() href="collections"
             StatCard "Jobs" value=(string(running) + " running") hint=(string(failed) + " failed · " + string(total_jobs) + " in all") tone=(failed > 0 ? "danger" : "") word=(failed > 0 ? "failed" : "") loading=(!stats.?value.hasValue()) href=(failed > 0 ? "jobs?status=failed" : "jobs")
             StatCard "Skills" value=(skills.?value.hasValue() ? string(skills.?value.?skills.orValue([]).size()) : "…") hint=(skills.?value.?repo_present.orValue(false) ? "hero_skills on " + skills.?value.?branch.orValue("?") : "hero_skills not checked out") loading=(skills.loading && !skills.?value.hasValue()) href="skills"
         Grid columns=2 gap=3
@@ -91,7 +82,7 @@ CodeFrame "main"
                         Link n.text
                             on click: browse n.to
                 empty
-                    if repos.loading || books.loading || clash.loading
+                    if repos.loading || books.loading
                         Skeleton rows=3
                     else
                         Text "Nothing needs you." tone=mut

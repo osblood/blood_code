@@ -94,13 +94,10 @@ component FileRoots(root: string = "")
         remote
     query pads = blood_code.dav.list(input={category="scratch", force=false})
         remote
-    query cols = blood_code.collections.registered()
-        remote
     let node = ui.node == "" ? "local" : ui.node
-    let rows = [{id="repos", label="Repositories", n=size(repos.?value.?resources.orValue([])), ready=repos.?value.hasValue(), path="repos"}, {id="scratch", label="Scratchpads", n=size(pads.?value.?resources.orValue([])), ready=pads.?value.hasValue(), path="scratchpads"}, {id="collections", label="Collections", n=size(cols.?value.orValue([])), ready=cols.?value.hasValue(), path="collections"}]
-    let picked = root == "repos" ? repos.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "scratch" ? pads.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "collections" ? cols.?value.orValue([]).map(c, {name=c.?name.orValue(""), path=string(c.?sid.orValue("c000")) + " · " + c.?path.orValue("")}) : [{name="", path=""}].filter(x, x.name != "")
+    let rows = [{id="repos", label="Repositories", n=size(repos.?value.?resources.orValue([])), ready=repos.?value.hasValue(), path="repos"}, {id="scratch", label="Scratchpads", n=size(pads.?value.?resources.orValue([])), ready=pads.?value.hasValue(), path="scratchpads"}]
+    let picked = root == "repos" ? repos.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : root == "scratch" ? pads.?value.?resources.orValue([]).map(r, {name=r.name, path=r.path}) : [{name="", path=""}].filter(x, x.name != "")
     let label = rows.filter(r, r.id == root).map(r, r.label).first().orValue("")
-    let dir = rows.filter(r, r.id == root).map(r, r.path).first().orValue("")
     Column gap=3
         LoadError of=repos method="blood_code.dav.list" node=node title="The repositories root could not be read" retry=true
             on retry: reload repos
@@ -114,13 +111,13 @@ component FileRoots(root: string = "")
                 else
                     Text "…" tone=faint
             Col ""
-                Link "Open in Drives"
-                    on click: go drives(drive=r.path)
+                Link "Open in hfinder"
+                    on click: launch "hfinder"
         if root != ""
             Card (label + " · " + string(size(picked)) + " items")
                 Row gap=2 align=center wrap=true
-                    Link "Open in Drives"
-                        on click: go drives(drive=dir)
+                    Link "Open in hfinder"
+                        on click: launch "hfinder"
                     Spacer
                     Button "Close" size=sm
                         on click: emit open(root="")

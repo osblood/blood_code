@@ -151,8 +151,8 @@ CodeFrame "scratchpads" count=all.size()
                             menu
                                 MenuItem "Open"
                                     on click: go scratchpad(name=p.canonical_name)
-                                MenuItem "Open in Drives"
-                                    on click: go drives(drive="scratchpads", path=p.canonical_name)
+                                MenuItem "Open in hfinder"
+                                    on click: launch "hfinder"
                                 MenuItem "Download as one file"
                                     on click: pack(name=p.canonical_name)
                                 MenuItem "Edit…"

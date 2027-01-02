@@ -393,8 +393,8 @@ CodeFrame "repo" crumbs=[{label="Repositories", to="repos"}, {label=name, to=""}
                     KeyValue [["Forge", forge_url == "" ? "not on the forge" : forge_url], ["On disk", path], ["In this app", "repo?name=" + name]]
                     Row gap=2 wrap=true
                         CopyButton path label="Copy the path" what=("the folder of " + name) size=sm
-                        Button "Open in Drives" size=sm
-                            on click: go drives(drive="repos", path=name)
+                        Button "Open in hfinder" size=sm
+                            on click: launch "hfinder"
                         if forge_url != ""
                             CopyButton forge_url label="Copy forge address" what=("the forge address of " + name) size=sm
                         Button "Open in editor" size=sm

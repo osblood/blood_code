@@ -8,7 +8,6 @@ priv fn places(category: str) -> Vec<(str, str, str)> needs { workbench.Home, gi
     match category {
         "scratch" => for e in std.sys.Fs.list(f.pads) ?? [] { if e.kind is .Dir { out.push((e.name.clone(), "${f.pads}/${e.name}", "")) } },
         "repos" => for p in code_tree.repos(f.code) { out.push((code_tree.name_fix(std.path.file_name(p) ?? p), p.clone(), "")) },
-        "collections" | "named" => for c in workbench.collections_here() { out.push((c.name.clone(), c.path.clone(), c.kind.clone())) },
         "sid" => return rpcbin.not_made("list of sid")?,
         _ => fail workbench.wrong("there is no category '$category'"),
     }

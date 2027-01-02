@@ -6,7 +6,7 @@ priv const REPO: str = "hero_skills"
 priv fn branch_of(path: str) -> Option<str> needs { git_work.Look, std.sys.Fs } { if (try git_work.Look.state(path, [])).ok() is .Some(s) { .Some(s.branch.clone()) } else { .None } }
 
 /// The skills of hero_skills, and of every collection of the kind `skills`. The first with a name wins.
-priv fn every() -> Vec<skill_book.Skill> needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } {
+priv fn every() -> Vec<skill_book.Skill> needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.tasks.Tasks } {
     let f = workbench.Home.facts()
     let places: Vec<(str, str)> = [("${f.code}/$REPO/skills", REPO.clone())]
     for c in workbench.collections_here() { if c.kind == "skills" && c.path != places[0].0 { places.push((c.path.clone(), c.name.clone())) } }
@@ -17,12 +17,12 @@ priv fn every() -> Vec<skill_book.Skill> needs { workbench.Home, git_work.Look, 
     out
 }
 
-priv fn one(name: str) -> skill_book.Skill needs { workbench.Home, git_work.Look, std.sys.Fs, std.tasks.Tasks } fails { rpcbin.Fault } {
+priv fn one(name: str) -> skill_book.Skill needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.tasks.Tasks } fails { rpcbin.Fault } {
     for s in every() { if s.name == name { return s.clone() } }
     fail workbench.missing("there is no skill '$name'")
 }
 
-pub layer SkillsApi.Live: SkillsApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Process, std.tasks.Tasks } {
+pub layer SkillsApi.Live: SkillsApi needs { workbench.Home, git_work.Look, std.sys.Fs, std.sys.Net, std.sys.Process, std.tasks.Tasks } {
     fn checkout(branch: Option<str>) -> SkillsCheckoutResult fails { rpcbin.Fault } {
         let f = workbench.Home.facts()
         let path = "${f.code}/$REPO"

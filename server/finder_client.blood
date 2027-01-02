@@ -213,6 +213,42 @@ pub fn finder_repo_commit(router: rpcbin.Peer, repo_name: str, message: str, pat
     (try { provide { FinderRepoRpc.Remote(peer) } { FinderRepoRpc.changes_commit(FCommitReq { root, message: message.clone(), paths: paths.clone() })? } }).ok()
 }
 
+@derive(rpcbin.Wire, Copy, Eq)
+pub enum FinderCollectionKind { Docs, Slides, Md, Html, Skills, Persona, Meeting, Data, Happs, Hflows }
+
+@derive(rpcbin.Wire)
+pub struct FinderCollection {
+    pub kind: FinderCollectionKind
+    pub name: str = ""
+    pub root: FinderPlace
+    pub repo: Option<FinderPlace> = .None
+    pub elements: u32 = 0
+    pub problem: Option<str> = .None
+}
+
+@derive(rpcbin.Wire)
+pub struct FinderCollectionPage { pub items: Vec<FinderCollection> = [], pub next: Option<str> = .None }
+
+@derive(rpcbin.Wire)
+priv struct FColListReq { priv kind: Option<FinderCollectionKind> = .None, priv text: Option<str> = .None, priv after: Option<str> = .None }
+
+@derive(rpcbin.Api)
+@rpcbin.Api(domain: "collection")
+priv shareable service FinderCollectionRpc {
+    @rpcbin.Op(reads: true)
+    fn collection_list(req: FColListReq) -> FinderCollectionPage fails { rpcbin.Fault }
+}
+
+/// Query all collections from `hfinder.collection` (#37).
+pub fn finder_collections(router: rpcbin.Peer) -> Option<Vec<FinderCollection>> needs { std.sys.Fs, std.sys.Net } {
+    let sock = hfinder_sock_from(router.path)
+    if sock == "" || (try std.sys.Fs.exists(sock)).ok() != .Some(true) { return .None }
+    let peer = open_hfinder(router, sock) catch { rpcbin.Fault { .. } => return .None }
+    defer { close_hfinder(router, peer) }
+    let page = (try { provide { FinderCollectionRpc.Remote(peer) } { FinderCollectionRpc.collection_list(FColListReq {})? } }).ok() ?? return .None
+    .Some(page.items)
+}
+
 test "hcode bridge talks live to hfinder for place_path, files, and repo" {
     provide { std.sys.Host } {
         let router = rpcbin.router()
@@ -231,5 +267,8 @@ test "hcode bridge talks live to hfinder for place_path, files, and repo" {
         assert commits.is_some()
         let branches = finder_repo_branches(router, "blood_finder")
         assert branches.is_some()
+        // #37: query collections through hfinder.collection
+        let cols = finder_collections(router)
+        assert cols.is_some()
     }
 }

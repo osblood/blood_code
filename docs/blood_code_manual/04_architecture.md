@@ -47,7 +47,7 @@ Blood Code implements the `hero_code` service contract in Blood while introducin
 
 ## Repo-Owned Blood Libraries
 
-Reusable functionality lives in nine standalone Blood packages under `lib/` (listed in `lib.own`) alongside shared packages synced from `blood_lib` via `lib.mk`:
+Reusable functionality lives in nine standalone Blood packages under `lib/` (listed in `lib.own`) alongside shared packages synced from `blood_lib` by hlab:
 
 | Library | Responsibility |
 |---|---|

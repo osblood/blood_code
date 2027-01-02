@@ -1,0 +1,34 @@
+# What is in this repo. hlab has the rules: `hlab make` lists what it can do here.
+# blood_code: the contract is that of hero_code, the service has a name of its own
+# The program is hcode: the server and the command line, from bin/. Its screens are a happ, in hnav.
+# The service keeps the name blood_code: hcode --server runs it.
+
+[[program]]
+name = "hcode"
+dir = "server"
+
+[[task]]
+name = "contract"
+line = "Copy the contract again from ../hero_code, the shared `vfs` from ../hero_lib_osis, and the calls of Foundry from ../blood_foundry. `git` and `builds` are ours and stay, slides go out. Commit it by itself"
+run = [["rsync", "-a", "--delete", "--exclude=/oschemas/git", "--exclude=/oschemas/builds", "--exclude=/oschemas/vfs", "--exclude=/happs", "--exclude=/happs2", "../hero_code/services/hero_code/", "services/hero_code/"], ["rsync", "-a", "--delete", "../hero_lib_osis/services/vfs/oschemas/vfs/", "services/hero_code/oschemas/vfs/"], ["scripts/no_slides.py"], ["scripts/foundry_api.py"], ["git", "status", "--short", "services"]]
+
+[[task]]
+name = "clients"
+line = "Make the calls to the build master and to hero_router again, from ../blood_buildmaster and ../hero_router. Needed when its schemas change: the id of a method comes from their shape"
+run = [["../blood_lib/scripts/calls.py", "lib/build_master/api.blood", "build_master", "blood_buildmaster/services/blood_buildmaster/oschemas", "blood_buildmaster", "build:build_search,build_get,build_log_read,build_start,build_cancel,queue_state", "releases:branches_state", "builders:builders_state"], ["../blood_lib/scripts/calls.py", "lib/router_calls/api.blood", "router_calls", "hero_router/services/hero_router/oschemas", "hero_router", "aimodels:ai_chat", "secrets:secret_get_by_key"]]
+
+[[task]]
+name = "happ"
+line = "Open the happ of this checkout in hnav. The server must run: make run"
+run = [["scripts/happ.sh"]]
+
+[[task]]
+name = "happ-check"
+line = "Is every screen of the happ right, without opening it"
+run = [["scripts/happ_check.sh"]]
+
+[[task]]
+name = "happ-test"
+line = "The main work in the happ, on the real server, off the screen. PICTURES=<folder> keeps what it saw"
+after = ["happ-check"]
+run = [["scripts/happ_test.sh"]]
